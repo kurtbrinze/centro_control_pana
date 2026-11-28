@@ -149,7 +149,22 @@
       const dias = Math.round((deIso(hasta) - deIso(desde)) / DIA) + 1;
       if (dias >= 6) {
         const tipo = esDespacho ? 'despacho' : 'bodega';
-        return { file, tipo, desde, hasta, lineas, periodo: corta(desde) + ' al ' + corta(hasta), ruta: `${TIPOS[tipo].carpeta}/${esDespacho ? 'Despacho' : 'Bodega'}_${desde}_al_${hasta}.xlsx` };
+        /* Precio promedio a Walmart por clave (líneas con Store Number): Monto Factura ÷ Cantidad. */
+        let precios = null;
+        if (!esDespacho) {
+          const iS = enc.indexOf('storenumber'), iM = enc.indexOf('montofactura'), iQ = enc.indexOf('cantidad'), iC = enc.indexOf('codigoqsystems');
+          if (iS >= 0 && iM >= 0) {
+            const acc = {};
+            for (let i = hi + 1; i < filas.length; i++) {
+              const f = filas[i]; if (!f) continue;
+              const st = String(f[iS] ?? '').trim(), q = +f[iQ] || 0, m = +f[iM] || 0, c = String(f[iC] ?? '').trim();
+              if (!c || !st || st === '0' || q <= 0 || m <= 0) continue;
+              const a = acc[c] || (acc[c] = [0, 0]); a[0] += m; a[1] += q;
+            }
+            precios = Object.fromEntries(Object.entries(acc).map(([c, [m, q]]) => [c, Math.round(m / q * 100) / 100]));
+          }
+        }
+        return { file, tipo, desde, hasta, lineas, precios, periodo: corta(desde) + ' al ' + corta(hasta), ruta: `${TIPOS[tipo].carpeta}/${esDespacho ? 'Despacho' : 'Bodega'}_${desde}_al_${hasta}.xlsx` };
       }
       return { file, tipo: 'diario', desde, hasta, lineas, periodo: corta(hasta) + (esDespacho ? ' · despacho' : ''), ruta: `${TIPOS.diario.carpeta}/${hasta.slice(0, 7)}/${limpio(file.name)}` };
     }
@@ -193,7 +208,7 @@
     const filas = pendientes.map((r, i) => {
       if (r.leyendo) return `<tr><td>${esc(r.file.name)}</td><td colspan="4" class="muted">Leyendo…</td></tr>`;
       const sel = `<select data-tipo="${i}">${Object.entries(TIPOS).map(([k, t]) => `<option value="${k}"${k === r.tipo ? ' selected' : ''}>${esc(t.corto)}</option>`).join('')}</select>`;
-      const est = r.guardado ? '<span class="pill g">Guardado</span>' : r.error ? `<span class="pill r" title="${esc(r.error)}">Error</span>` : r.reemplaza ? '<span class="pill a">Reemplaza</span>' : '<span class="pill">Nuevo</span>';
+      const est = r.guardado ? '<span class="pill g">Guardado</span>' + (r.desv === 'ok' ? ' <span class="pill g" title="Copia en IA Analisis Desviaciones">+ Desviaciones</span>' : r.desv === 'permiso' || r.desv === 'error' ? ' <span class="pill a" title="No se pudo dejar la copia en la carpeta de Desviaciones">Sin copia en Desviaciones</span>' : '') : r.error ? `<span class="pill r" title="${esc(r.error)}">Error</span>` : r.reemplaza ? '<span class="pill a">Reemplaza</span>' : '<span class="pill">Nuevo</span>';
       return `<tr><td>${esc(r.file.name)}<div class="muted" style="font-size:12px">${num(r.file.size / 1024 / 1024, 1)} MB${r.lineas ? ' · ' + num(r.lineas) + ' líneas' : ''}${r.nota ? ' · ' + esc(r.nota) : ''}</div></td>
         <td>${sel}</td><td>${esc(r.periodo || '—')}</td><td class="mono">Crudos/${esc(r.ruta)}</td><td class="r">${est} <button class="btn sec mini" data-quitar="${i}" title="Quitar">✕</button></td></tr>`;
     }).join('');
@@ -217,6 +232,11 @@
         await escribir(r.ruta, r.file);
         r.guardado = true; r.error = null; ok++;
         registrar(r);
+        if (r.tipo === 'bodega' && r.precios && Object.keys(r.precios).length) {
+          const cur = lsGet('rz.preciosWM', null);
+          if (!cur || r.hasta >= (cur.hasta || '')) lsSet('rz.preciosWM', { desde: r.desde, hasta: r.hasta, precios: r.precios, archivo: r.ruta });
+        }
+        if (r.tipo === 'oh' || r.tipo === 'dev') r.desv = await copiarADesviaciones(r);
       } catch (e) { r.error = e.message || String(e); }
     }
     pintarLista();
@@ -227,6 +247,30 @@
     const semanales = pendientes.some((r) => r.guardado && (r.tipo === 'bodega' || r.tipo === 'despacho'));
     m.className = 'msg';
     m.innerHTML = `${ok} ${ok === 1 ? 'archivo guardado' : 'archivos guardados'}.` + (semanales ? ' Pedidos lee los crudos semanales al abrirlo en esta laptop; después aplica los promedios en Producción → Promedios.' : '');
+  }
+
+  /* ---------- copia para Desviaciones ----------
+     Desviaciones lee Venta Semanal y Devoluciones de su carpeta «IA Analisis Desviaciones».
+     Dentro del centro vive en el mismo sitio: se usa la carpeta que ya eligió (IndexedDB
+     'analisis-desviaciones', clave 'dir') y se deja ahí una copia, sin crear la base si no existe. */
+  async function carpetaDesviaciones() {
+    try {
+      const d = await new Promise((ok, mal) => { const r = indexedDB.open('analisis-desviaciones', 1); r.onupgradeneeded = () => r.transaction.abort(); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
+      if (!d.objectStoreNames.contains('kv')) { d.close(); return null; }
+      return await new Promise((ok) => { const r = d.transaction('kv').objectStore('kv').get('dir'); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); });
+    } catch (_) { return null; }
+  }
+  async function copiarADesviaciones(r) {
+    const h = await carpetaDesviaciones(); if (!h) return 'sin';
+    try {
+      const m = { mode: 'readwrite' };
+      let p = await h.queryPermission(m); if (p !== 'granted') p = await h.requestPermission(m);
+      if (p !== 'granted') return 'permiso';
+      const sub = await h.getDirectoryHandle(r.tipo === 'oh' ? 'Venta Semanal' : 'Devoluciones', { create: true });
+      const fh = await sub.getFileHandle(r.ruta.split('/').pop(), { create: true });
+      const w = await fh.createWritable(); await w.write(r.file); await w.close();
+      return 'ok';
+    } catch (_) { return 'error'; }
   }
 
   /* ---------- registro: lo último de cada tipo ---------- */
@@ -361,7 +405,8 @@
     s.filas.forEach(([t, nom, it, desc, v, d]) => {
       venta += v; dev += d;
       const c = cl.get(it) || ('Item ' + it);
-      const a = porClave[c] || (porClave[c] = { clave: c, desc: cl.get(it) ? '' : desc, venta: 0, dev: 0 }); a.venta += v; a.dev += d;
+      const a = porClave[c] || (porClave[c] = { clave: c, desc: cl.get(it) ? '' : desc, venta: 0, dev: 0, q: 0 }); a.venta += v; a.dev += d;
+      const pr = (lsGet('rz.preciosWM', {}) || {}).precios || {}; if (pr[c] != null) a.q += d * pr[c];
       const b = porTienda[t] || (porTienda[t] = { tienda: t, nombre: nom, venta: 0, dev: 0 }); b.venta += v; b.dev += d;
     });
     return { venta, dev, claves: Object.values(porClave).sort((a, b) => b.dev - a.dev), tiendas: Object.values(porTienda).sort((a, b) => b.dev - a.dev) };
@@ -374,13 +419,13 @@
     if (!semDev || !todas[semDev]) semDev = sems[0];
     const s = todas[semDev], r = resumenDev(s);
     const sinClave = r.claves.filter((c) => /^Item /.test(c.clave)).length;
-    const fila = (x, a) => `<tr><td>${a}</td><td class="r">${num(x.venta)}</td><td class="r">${num(x.dev)}</td><td class="r"><span class="pill ${x.venta && x.dev / x.venta >= 0.15 ? 'r' : x.venta && x.dev / x.venta >= 0.08 ? 'a' : ''}">${x.venta ? pct(x.dev / x.venta) : 'sin venta'}</span></td></tr>`;
-    el.innerHTML = `<div class="fila" style="justify-content:space-between"><div><h2>Devoluciones contra venta</h2><p class="sub" style="margin:0">Semana Walmart ${esc(s.sem)} · ${corta(s.desde)} al ${corta(s.hasta)}. Devolución = devuelto ÷ vendido (POS).</p></div>
+    const fila = (x, a, q) => `<tr><td>${a}</td><td class="r">${num(x.venta)}</td><td class="r">${num(x.dev)}</td><td class="r"><span class="pill ${x.venta && x.dev / x.venta >= 0.15 ? 'r' : x.venta && x.dev / x.venta >= 0.08 ? 'a' : ''}">${x.venta ? pct(x.dev / x.venta) : 'sin venta'}</span></td>${q !== undefined ? `<td class="r">${q}</td>` : ''}</tr>`;
+    el.innerHTML = `<div class="fila" style="justify-content:space-between"><div><h2>Devoluciones contra venta</h2><p class="sub" style="margin:0">Semana Walmart ${esc(s.sem)} · ${corta(s.desde)} al ${corta(s.hasta)}. Devolución = devuelto ÷ vendido (POS). La tendencia de varias semanas está en <b>Desviaciones → Devoluciones</b>.</p></div>
       <select id="dSem">${sems.map((x) => `<option${x === semDev ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
       <div class="kpis"><div class="kpi"><small>Vendido</small><b>${num(r.venta)}</b></div><div class="kpi"><small>Devuelto</small><b>${num(r.dev)}</b></div><div class="kpi"><small>Devolución</small><b>${pct(r.venta ? r.dev / r.venta : null)}</b></div></div>
       ${sinClave ? `<p class="msg">${sinClave} item(s) sin clave: agrégalos en <b>Items Walmart</b>.</p>` : ''}
       <div class="dos">
-        <div><table class="tb"><thead><tr><th>Clave</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th></tr></thead><tbody>${r.claves.map((c) => fila(c, esc(c.clave) + (c.desc ? ` <span class="muted">${esc(c.desc)}</span>` : ''))).join('')}</tbody></table></div>
+        <div><table class="tb"><thead><tr><th>Clave</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Valor</th></tr></thead><tbody>${r.claves.map((c) => fila(c, esc(c.clave) + (c.desc ? ` <span class="muted">${esc(c.desc)}</span>` : ''), c.q ? 'Q' + num(c.q) : '—')).join('')}</tbody></table></div>
         <div><table class="tb"><thead><tr><th>Tienda (15 con más devolución)</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th></tr></thead><tbody>${r.tiendas.slice(0, 15).map((t) => fila(t, esc(t.tienda) + ' ' + esc(t.nombre))).join('')}</tbody></table></div>
       </div>`;
     $('#dSem').onchange = (e) => { semDev = e.target.value; pintarDev(); };
