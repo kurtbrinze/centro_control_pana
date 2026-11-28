@@ -1,0 +1,428 @@
+/* Documentos · Centro de Control
+   Recibe los crudos que Kurt genera (los baja a Descargas), reconoce cada uno
+   y lo guarda en su carpeta dentro de Crudos (OneDrive):
+     Semanal bodega/      Bodega_AAAA-MM-DD_al_AAAA-MM-DD.xlsx   (4 semanas, sábado a viernes)
+     Semanal despacho/    Despacho_AAAA-MM-DD_al_AAAA-MM-DD.xlsx
+     Despachos diarios/AAAA-MM/  el nombre original (AM, cierre…)
+     Walmart venta/       OH_WM<semana>.xlsx      (OH Semana Ant: venta POS por tienda e item)
+     Devoluciones Walmart/ Dev_SMWM_<semana>.xlsx
+     Otros/               lo que no se reconoce
+     Tablas/Item_NBR.json la tabla Item NBR → clave
+   Sólo en la laptop (Chrome/Edge): necesita permiso para escribir en la carpeta.
+   La carpeta se guarda en IndexedDB 'centro_docs' (clave 'crudos'); Pedidos, que
+   vive en el mismo sitio dentro del centro, la reutiliza para los crudos semanales. */
+(function () {
+  'use strict';
+  const $ = (s, r = document) => r.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (v, d = 0) => (v == null || !isFinite(v) ? '—' : Number(v).toLocaleString('es-GT', { maximumFractionDigits: d }));
+  const pct = (v, d = 1) => (v == null || !isFinite(v) ? '—' : num(v * 100, d) + ' %');
+  const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
+
+  /* ---------- fechas ---------- */
+  const DIA = 86400000;
+  const iso = (f) => f.getFullYear() + '-' + String(f.getMonth() + 1).padStart(2, '0') + '-' + String(f.getDate()).padStart(2, '0');
+  const deIso = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+  const sumar = (f, n) => new Date(f.getFullYear(), f.getMonth(), f.getDate() + n, 12);
+  const hoy = () => { const h = new Date(); return new Date(h.getFullYear(), h.getMonth(), h.getDate(), 12); };
+  const corta = (s) => { if (!s) return '—'; const f = deIso(s); return ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'][f.getDay()] + ' ' + String(f.getDate()).padStart(2, '0') + '/' + String(f.getMonth() + 1).padStart(2, '0'); };
+  function inicioWM(y) { const f = new Date(y, 1, 1, 12); let d = 6 - f.getDay(); if (d > 3) d -= 7; return sumar(f, d); }
+  function semWM(f) { let y = f.getFullYear(); if (f < inicioWM(y)) y--; const w = Math.floor(Math.round((f - inicioWM(y)) / DIA) / 7) + 1; return String(y) + String(w).padStart(2, '0'); }
+  /* La semana completa (sábado a viernes) anterior a la fecha f. */
+  function semanaAnterior(f) { const sab = sumar(f, -((f.getDay() + 1) % 7)); return { desde: iso(sumar(sab, -7)), hasta: iso(sumar(sab, -1)) }; }
+  /* El último viernes cerrado: el de la semana anterior completa. */
+  const ultimoViernes = () => semanaAnterior(hoy()).hasta;
+  function serialAIso(v) {
+    if (typeof v === 'number' && isFinite(v) && v > 30000) return new Date(Math.round((v - 25569) * DIA)).toISOString().slice(0, 10);
+    if (v instanceof Date) return iso(v);
+    const s = String(v ?? '').trim();
+    let r = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (r) return r[1] + '-' + r[2] + '-' + r[3];
+    r = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (r) return r[3] + '-' + r[2].padStart(2, '0') + '-' + r[1].padStart(2, '0');
+    return null;
+  }
+
+  /* ---------- carpeta Crudos ---------- */
+  const DB = 'centro_docs', STORE = 'carpetas';
+  const soporta = () => typeof window.showDirectoryPicker === 'function';
+  function db() {
+    return new Promise((ok, mal) => {
+      const r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+      r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error);
+    });
+  }
+  async function leerHandle() { try { const d = await db(); return await new Promise((ok) => { const r = d.transaction(STORE).objectStore(STORE).get('crudos'); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); }); } catch (_) { return null; } }
+  async function guardarHandle(h) { const d = await db(); return new Promise((ok, mal) => { const t = d.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(h, 'crudos'); t.oncomplete = ok; t.onerror = () => mal(t.error); }); }
+  let carpeta = null;   // handle
+  async function permiso(pedir) {
+    if (!carpeta) return 'sin';
+    const m = { mode: 'readwrite' };
+    let p = 'prompt';
+    try { p = await carpeta.queryPermission(m); if (p !== 'granted' && pedir) p = await carpeta.requestPermission(m); } catch (_) {}
+    return p === 'granted' ? 'ok' : 'pedir';
+  }
+  async function elegirCarpeta() {
+    const h = await window.showDirectoryPicker({ id: 'centro_crudos', mode: 'readwrite' });
+    carpeta = h; await guardarHandle(h);
+    await pintarCarpeta(); await escanear(); pintarTodo();
+  }
+  async function pintarCarpeta() {
+    const el = $('#carpeta');
+    if (!soporta()) { el.innerHTML = '<span>Este navegador no permite guardar en carpetas. Los crudos se cargan desde la <b>laptop</b> con Chrome o Edge.</span>'; return; }
+    const p = await permiso(false);
+    if (p === 'sin') el.innerHTML = '<span>Elige la carpeta <b>Crudos</b> (G:\\OneDrive\\Documents\\Panaderia\\Database\\Crudos). Si no existe, créala en el diálogo.</span><button class="btn" id="cElegir">Elegir carpeta</button>';
+    else if (p === 'pedir') el.innerHTML = `<span>Carpeta <b>${esc(carpeta.name)}</b> · hace falta permiso para guardar.</span><button class="btn" id="cPermiso">Dar permiso</button><button class="btn sec mini" id="cElegir">Cambiar</button>`;
+    else el.innerHTML = `<span class="pill g">Lista</span><span>Carpeta <b>${esc(carpeta.name)}</b></span><button class="btn sec mini" id="cElegir">Cambiar</button>`;
+    const b1 = $('#cElegir'), b2 = $('#cPermiso');
+    if (b1) b1.onclick = () => elegirCarpeta().catch(() => {});
+    if (b2) b2.onclick = async () => { if ((await permiso(true)) === 'ok') { await pintarCarpeta(); await escanear(); pintarTodo(); } };
+  }
+  async function subcarpeta(ruta, crear) {
+    let d = carpeta;
+    for (const p of ruta.split('/').filter(Boolean)) d = await d.getDirectoryHandle(p, { create: !!crear });
+    return d;
+  }
+  async function existe(ruta) {
+    const partes = ruta.split('/'); const nombre = partes.pop();
+    try { const d = await subcarpeta(partes.join('/'), false); await d.getFileHandle(nombre); return true; } catch (_) { return false; }
+  }
+  async function escribir(ruta, datos) {
+    const partes = ruta.split('/'); const nombre = partes.pop();
+    const d = await subcarpeta(partes.join('/'), true);
+    const fh = await d.getFileHandle(nombre, { create: true });
+    const w = await fh.createWritable(); await w.write(datos); await w.close();
+  }
+  async function leerArchivo(ruta) {
+    const partes = ruta.split('/'); const nombre = partes.pop();
+    const d = await subcarpeta(partes.join('/'), false);
+    return (await d.getFileHandle(nombre)).getFile();
+  }
+
+  /* ---------- tipos de documento ---------- */
+  const TIPOS = {
+    bodega: { nombre: 'Crudo semanal de bodega', corto: 'Semanal bodega', carpeta: 'Semanal bodega', cada: 'semanal', usa: 'Pedidos (clientes y precios) y Producción (promedios PROM_VD)' },
+    despacho: { nombre: 'Crudo semanal de despacho', corto: 'Semanal despacho', carpeta: 'Semanal despacho', cada: 'semanal', usa: 'Pedidos y Producción (promedios PROM_VD)' },
+    diario: { nombre: 'Crudo diario de despachos', corto: 'Despacho diario', carpeta: 'Despachos diarios', cada: 'diario', usa: 'Resumen de Rutas' },
+    oh: { nombre: 'OH Semana Ant (venta Walmart)', corto: 'Venta Walmart', carpeta: 'Walmart venta', cada: 'semanal', usa: 'Devoluciones contra venta' },
+    dev: { nombre: 'Devoluciones Walmart', corto: 'Devoluciones WM', carpeta: 'Devoluciones Walmart', cada: 'semanal', usa: 'Devoluciones contra venta' },
+    otro: { nombre: 'Otro documento', corto: 'Otro', carpeta: 'Otros', cada: null, usa: '' },
+  };
+  const ORDEN_FALTA = ['bodega', 'despacho', 'oh', 'dev', 'diario'];
+
+  /* ---------- SheetJS ---------- */
+  let cargaX = null;
+  const xlsx = () => window.XLSX ? Promise.resolve(window.XLSX) : (cargaX = cargaX || new Promise((ok, mal) => { const s = document.createElement('script'); s.src = 'xlsx.full.min.js'; s.onload = () => ok(window.XLSX); s.onerror = () => mal(new Error('No se pudo cargar el lector de Excel.')); document.head.appendChild(s); }));
+  async function filasDe(file) {
+    const X = await xlsx();
+    const wb = X.read(await file.arrayBuffer(), { type: 'array', dense: true });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    return X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
+  }
+  const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  /* Reconoce el archivo: tipo, período y a dónde va. */
+  async function reconocer(file) {
+    const filas = await filasDe(file);
+    const arriba = filas.slice(0, 25).map((f) => (f || []).filter((c) => c != null).join(' ')).join(' \n ');
+    // Reportes de Walmart (Retail Link): título, fecha de pedido y encabezados en la fila ~20
+    const pedido = arriba.match(/Requested[^:]*:\s*\([^)]*\)\s*(\d{4})\s+(\d{2})\s+(\d{2})/i);
+    const filaEnc = (claves) => filas.findIndex((f, i) => i < 40 && f && claves.every((k) => f.map(norm).includes(k)));
+    if (/Devoluciones/i.test(arriba) || filaEnc(['storenbr', 'itemnbr', 'devtotal']) >= 0) {
+      return walmart('dev', file, filas, pedido, filaEnc(['storenbr', 'itemnbr']));
+    }
+    if (/Inv Semana Anterior/i.test(arriba) || filaEnc(['storenbr', 'itemnbr', 'posqty']) >= 0) {
+      return walmart('oh', file, filas, pedido, filaEnc(['storenbr', 'itemnbr']));
+    }
+    // Crudos del sistema (Qsystems)
+    const hi = filas.findIndex((f, i) => i < 25 && f && f.map(norm).includes('cantidad') && f.map(norm).includes('codigoqsystems'));
+    if (hi >= 0) {
+      const enc = filas[hi].map(norm);
+      const esDespacho = enc.includes('despachador') || enc.includes('qsyscodigocliente');
+      const iF = enc.indexOf('fecha');
+      let desde = '', hasta = '', lineas = 0;
+      for (let i = hi + 1; i < filas.length; i++) {
+        const d = filas[i] && serialAIso(filas[i][iF]); if (!d) continue;
+        lineas++; if (!desde || d < desde) desde = d; if (!hasta || d > hasta) hasta = d;
+      }
+      if (!lineas) return { file, tipo: 'otro', nota: 'Crudo del sistema sin fechas.' };
+      const dias = Math.round((deIso(hasta) - deIso(desde)) / DIA) + 1;
+      if (dias >= 6) {
+        const tipo = esDespacho ? 'despacho' : 'bodega';
+        return { file, tipo, desde, hasta, lineas, periodo: corta(desde) + ' al ' + corta(hasta), ruta: `${TIPOS[tipo].carpeta}/${esDespacho ? 'Despacho' : 'Bodega'}_${desde}_al_${hasta}.xlsx` };
+      }
+      return { file, tipo: 'diario', desde, hasta, lineas, periodo: corta(hasta) + (esDespacho ? ' · despacho' : ''), ruta: `${TIPOS.diario.carpeta}/${hasta.slice(0, 7)}/${limpio(file.name)}` };
+    }
+    return { file, tipo: 'otro', nota: 'No lo reconozco: va a Otros con su nombre.', ruta: `Otros/${limpio(file.name)}` };
+  }
+  const limpio = (n) => String(n).replace(/[\\/:*?"<>|]/g, '_');
+  function walmart(tipo, file, filas, pedido, hi) {
+    const f = pedido ? new Date(+pedido[1], +pedido[2] - 1, +pedido[3], 12) : new Date(file.lastModified);
+    const sem = semanaAnterior(new Date(f.getFullYear(), f.getMonth(), f.getDate(), 12));
+    const wm = semWM(deIso(sem.desde));
+    const lineas = hi >= 0 ? filas.slice(hi + 1).filter((r) => r && r[1] != null && r[3] != null).length : 0;
+    const ruta = tipo === 'dev' ? `${TIPOS.dev.carpeta}/Dev_SMWM_${wm}.xlsx` : `${TIPOS.oh.carpeta}/OH_WM${wm}.xlsx`;
+    return { file, tipo, desde: sem.desde, hasta: sem.hasta, sem: wm, lineas, periodo: 'Sem ' + wm + ' · ' + corta(sem.desde) + ' al ' + corta(sem.hasta), ruta, filas, hi };
+  }
+  function rutaPorTipo(r, tipo) {
+    const n = limpio(r.file.name);
+    if (tipo === 'otro') return `Otros/${n}`;
+    if (tipo === 'diario') return `${TIPOS.diario.carpeta}/${(r.hasta || iso(hoy())).slice(0, 7)}/${n}`;
+    if ((tipo === 'bodega' || tipo === 'despacho') && r.desde) return `${TIPOS[tipo].carpeta}/${tipo === 'bodega' ? 'Bodega' : 'Despacho'}_${r.desde}_al_${r.hasta}.xlsx`;
+    if ((tipo === 'oh' || tipo === 'dev') && r.sem) return tipo === 'dev' ? `${TIPOS.dev.carpeta}/Dev_SMWM_${r.sem}.xlsx` : `${TIPOS.oh.carpeta}/OH_WM${r.sem}.xlsx`;
+    return `${TIPOS[tipo].carpeta}/${n}`;
+  }
+
+  /* ---------- carga ---------- */
+  let pendientes = [];
+  async function agregar(files) {
+    const nuevos = [...files].filter((f) => !pendientes.some((p) => p.file.name === f.name && p.file.size === f.size));
+    if (!nuevos.length) return;
+    nuevos.forEach((f) => pendientes.push({ file: f, leyendo: true }));
+    pintarLista();
+    for (const f of nuevos) {
+      const i = pendientes.findIndex((p) => p.file === f);
+      try { pendientes[i] = await reconocer(f); } catch (e) { pendientes[i] = { file: f, tipo: 'otro', nota: 'No se pudo leer: ' + (e.message || e), ruta: `Otros/${limpio(f.name)}` }; }
+      if (carpeta && (await permiso(false)) === 'ok') pendientes[i].reemplaza = await existe(pendientes[i].ruta);
+      pintarLista();
+    }
+  }
+  function pintarLista() {
+    const el = $('#lista');
+    if (!pendientes.length) { el.innerHTML = ''; return; }
+    const filas = pendientes.map((r, i) => {
+      if (r.leyendo) return `<tr><td>${esc(r.file.name)}</td><td colspan="4" class="muted">Leyendo…</td></tr>`;
+      const sel = `<select data-tipo="${i}">${Object.entries(TIPOS).map(([k, t]) => `<option value="${k}"${k === r.tipo ? ' selected' : ''}>${esc(t.corto)}</option>`).join('')}</select>`;
+      const est = r.guardado ? '<span class="pill g">Guardado</span>' : r.error ? `<span class="pill r" title="${esc(r.error)}">Error</span>` : r.reemplaza ? '<span class="pill a">Reemplaza</span>' : '<span class="pill">Nuevo</span>';
+      return `<tr><td>${esc(r.file.name)}<div class="muted" style="font-size:12px">${num(r.file.size / 1024 / 1024, 1)} MB${r.lineas ? ' · ' + num(r.lineas) + ' líneas' : ''}${r.nota ? ' · ' + esc(r.nota) : ''}</div></td>
+        <td>${sel}</td><td>${esc(r.periodo || '—')}</td><td class="mono">Crudos/${esc(r.ruta)}</td><td class="r">${est} <button class="btn sec mini" data-quitar="${i}" title="Quitar">✕</button></td></tr>`;
+    }).join('');
+    const listos = pendientes.filter((r) => !r.leyendo && !r.guardado).length;
+    el.innerHTML = `<div style="overflow:auto;margin-top:14px"><table class="tb"><thead><tr><th>Archivo</th><th>Es</th><th>Período</th><th>Se guarda en</th><th></th></tr></thead><tbody>${filas}</tbody></table></div>
+      <div class="fila" style="margin-top:12px"><button class="btn" id="bGuardar"${listos ? '' : ' disabled'}>Guardar ${listos ? listos + ' ' + (listos === 1 ? 'archivo' : 'archivos') : ''}</button><button class="btn sec" id="bLimpiar">Limpiar lista</button></div><div class="msg" id="cMsg"></div>`;
+    el.querySelectorAll('[data-tipo]').forEach((s) => s.onchange = async () => { const r = pendientes[+s.dataset.tipo]; r.tipo = s.value; r.ruta = rutaPorTipo(r, r.tipo); r.guardado = false; if (carpeta && (await permiso(false)) === 'ok') r.reemplaza = await existe(r.ruta); pintarLista(); });
+    el.querySelectorAll('[data-quitar]').forEach((b) => b.onclick = () => { pendientes.splice(+b.dataset.quitar, 1); pintarLista(); });
+    $('#bGuardar').onclick = guardarTodo;
+    $('#bLimpiar').onclick = () => { pendientes = []; pintarLista(); };
+  }
+  async function guardarTodo() {
+    const msg = $('#cMsg');
+    if (!soporta()) { msg.className = 'msg err'; msg.textContent = 'Guarda desde la laptop con Chrome o Edge.'; return; }
+    if (!carpeta) { await elegirCarpeta().catch(() => {}); if (!carpeta) return; }
+    if ((await permiso(true)) !== 'ok') { msg.className = 'msg err'; msg.textContent = 'Sin permiso para escribir en la carpeta.'; return; }
+    let ok = 0;
+    for (const r of pendientes) {
+      if (r.leyendo || r.guardado) continue;
+      try {
+        await escribir(r.ruta, r.file);
+        r.guardado = true; r.error = null; ok++;
+        registrar(r);
+      } catch (e) { r.error = e.message || String(e); }
+    }
+    pintarLista();
+    await escanear();
+    await devoluciones(pendientes.filter((r) => r.guardado && (r.tipo === 'oh' || r.tipo === 'dev')));
+    pintarTodo();
+    const m = $('#cMsg');
+    const semanales = pendientes.some((r) => r.guardado && (r.tipo === 'bodega' || r.tipo === 'despacho'));
+    m.className = 'msg';
+    m.innerHTML = `${ok} ${ok === 1 ? 'archivo guardado' : 'archivos guardados'}.` + (semanales ? ' Pedidos lee los crudos semanales al abrirlo en esta laptop; después aplica los promedios en Producción → Promedios.' : '');
+  }
+
+  /* ---------- registro: lo último de cada tipo ---------- */
+  const REG = 'rz.docs.registro';
+  const registro = () => lsGet(REG, {});
+  function registrar(r) {
+    const reg = registro();
+    const cur = reg[r.tipo];
+    const clave = r.hasta || iso(hoy());
+    if (!cur || clave >= (cur.hasta || '')) reg[r.tipo] = { archivo: r.ruta.split('/').pop(), ruta: r.ruta, desde: r.desde || null, hasta: clave, sem: r.sem || null, guardado: new Date().toISOString() };
+    lsSet(REG, reg);
+  }
+  /* Revisa la carpeta: lo más nuevo de cada tipo por el nombre que les pone el centro. */
+  async function escanear() {
+    if (!carpeta || (await permiso(false)) !== 'ok') return;
+    const reg = registro();
+    const ver = async (tipo, ruta, rx, aFecha) => {
+      let d; try { d = await subcarpeta(ruta, false); } catch (_) { return; }
+      let mejor = null;
+      for await (const [n, h] of d.entries()) {
+        if (h.kind !== 'file') continue;
+        const m = n.match(rx); if (!m) continue;
+        const f = aFecha(m); if (!mejor || f.hasta > mejor.hasta) mejor = { ...f, archivo: n, ruta: ruta + '/' + n };
+      }
+      if (mejor && (!reg[tipo] || mejor.hasta >= (reg[tipo].hasta || ''))) reg[tipo] = { ...(reg[tipo] || {}), ...mejor };
+    };
+    await ver('bodega', 'Semanal bodega', /^Bodega_(\d{4}-\d{2}-\d{2})_al_(\d{4}-\d{2}-\d{2})/i, (m) => ({ desde: m[1], hasta: m[2] }));
+    await ver('despacho', 'Semanal despacho', /^Despacho_(\d{4}-\d{2}-\d{2})_al_(\d{4}-\d{2}-\d{2})/i, (m) => ({ desde: m[1], hasta: m[2] }));
+    const porSem = (m) => { const y = +m[1].slice(0, 4), w = +m[1].slice(4); const d = sumar(inicioWM(y), (w - 1) * 7); return { sem: m[1], desde: iso(d), hasta: iso(sumar(d, 6)) }; };
+    await ver('oh', 'Walmart venta', /^OH_WM(\d{6})/i, porSem);
+    await ver('dev', 'Devoluciones Walmart', /^Dev_SMWM_(\d{6})/i, porSem);
+    // Diarios: el archivo más nuevo de la carpeta del mes (o del anterior)
+    for (const mes of [iso(hoy()).slice(0, 7), iso(sumar(hoy(), -28)).slice(0, 7)]) {
+      let d; try { d = await subcarpeta('Despachos diarios/' + mes, false); } catch (_) { continue; }
+      let mejor = null;
+      for await (const [n, h] of d.entries()) { if (h.kind !== 'file' || n.startsWith('~$')) continue; const f = await h.getFile(); if (!mejor || f.lastModified > mejor.t) mejor = { t: f.lastModified, archivo: n }; }
+      if (mejor) { const hasta = iso(new Date(mejor.t)); if (!reg.diario || hasta >= (reg.diario.hasta || '')) reg.diario = { archivo: mejor.archivo, ruta: 'Despachos diarios/' + mes + '/' + mejor.archivo, hasta }; break; }
+    }
+    lsSet(REG, reg);
+  }
+  function estadoDe(tipo, x) {
+    if (!x) return { p: 'r', t: 'Nunca cargado' };
+    if (TIPOS[tipo].cada === 'semanal') {
+      const uv = ultimoViernes();
+      return x.hasta >= uv ? { p: 'g', t: 'Al día' } : { p: 'r', t: 'Falta la semana al ' + corta(uv) };
+    }
+    const h = hoy(), hi = iso(h);
+    if (x.hasta >= hi) return { p: 'g', t: 'Hoy' };
+    if (h.getDay() === 0 && x.hasta >= iso(sumar(h, -1))) return { p: 'g', t: 'Al día' };
+    return { p: 'a', t: 'Falta el de hoy' };
+  }
+  function pintarFalta() {
+    const reg = registro();
+    $('#falta').innerHTML = `<table class="tb"><thead><tr><th>Documento</th><th>Cada cuánto</th><th>Lo último</th><th>Archivo</th><th>Lo usa</th><th class="r">Estado</th></tr></thead><tbody>${ORDEN_FALTA.map((k) => {
+      const t = TIPOS[k], x = reg[k], e = estadoDe(k, x);
+      const ult = !x ? '—' : x.sem ? 'Sem ' + x.sem + ' · al ' + corta(x.hasta) : x.desde ? corta(x.desde) + ' al ' + corta(x.hasta) : corta(x.hasta);
+      return `<tr><td>${esc(t.nombre)}</td><td>${t.cada === 'semanal' ? 'Sábado' : 'Diario'}</td><td>${esc(ult)}</td><td class="mono">${esc(x ? x.archivo : '')}</td><td class="muted">${esc(t.usa)}</td><td class="r"><span class="pill ${e.p}">${esc(e.t)}</span></td></tr>`;
+    }).join('')}</tbody></table>${carpeta ? '' : '<p class="msg">Elige la carpeta Crudos para revisar lo que ya hay guardado.</p>'}`;
+  }
+
+  /* ---------- Items Walmart ---------- */
+  const IT = 'rz.itemsWM';
+  let items = lsGet(IT, null) || (window.ITEMS_INICIAL || []).map((x) => ({ ...x }));
+  const COLS_IT = [['item', 'Item NBR'], ['clave', 'Clave'], ['canal', 'Canal'], ['desc', 'Descripción'], ['cid', 'CID'], ['ean', 'EAN13'], ['tipo', 'Type']];
+  function pintarItems() {
+    $('#itTabla').innerHTML = `<thead><tr>${COLS_IT.map(([, n]) => `<th>${n}</th>`).join('')}<th>Activo</th><th></th></tr></thead><tbody>${items.map((x, i) => `<tr>${COLS_IT.map(([k]) => `<td><input data-i="${i}" data-k="${k}" value="${esc(x[k] ?? '')}"${k === 'desc' ? ' style="min-width:240px"' : ''}></td>`).join('')}<td><input type="checkbox" data-i="${i}" data-k="activo"${x.activo ? ' checked' : ''} style="width:auto"></td><td><button class="btn sec mini" data-borrar="${i}" title="Quitar">✕</button></td></tr>`).join('')}</tbody>`;
+    $('#itTabla').querySelectorAll('input').forEach((inp) => inp.oninput = inp.onchange = () => { const x = items[+inp.dataset.i]; x[inp.dataset.k] = inp.type === 'checkbox' ? inp.checked : inp.value.trim(); if (inp.dataset.k === 'canal') x.tipo = /cross/i.test(x.canal) ? '33' : /direct/i.test(x.canal) ? '37' : x.tipo; $('#itMsg').textContent = 'Cambios sin guardar'; });
+    $('#itTabla').querySelectorAll('[data-borrar]').forEach((b) => b.onclick = () => { items.splice(+b.dataset.borrar, 1); pintarItems(); $('#itMsg').textContent = 'Cambios sin guardar'; });
+  }
+  async function guardarItems() {
+    items = items.filter((x) => String(x.item || '').trim());
+    lsSet(IT, items);
+    let donde = 'en este equipo';
+    if (carpeta && (await permiso(true)) === 'ok') {
+      try { await escribir('Tablas/Item_NBR.json', new Blob([JSON.stringify({ guardado: new Date().toISOString(), items }, null, 1)], { type: 'application/json' })); donde += ' y en Crudos/Tablas/Item_NBR.json'; } catch (_) {}
+    }
+    $('#itMsg').textContent = 'Guardado ' + donde + '.';
+    pintarItems(); pintarDev();
+  }
+  async function importarItems(file) {
+    const filas = await filasDe(file);
+    const hi = filas.findIndex((f) => f && f.map(norm).includes('itemnbr'));
+    if (hi < 0) { $('#itMsg').textContent = 'El Excel no tiene la columna ITEM NBR.'; return; }
+    const e = filas[hi].map(norm), g = (f, k) => { const j = e.indexOf(k); return j < 0 ? '' : String(f[j] ?? '').trim(); };
+    let n = 0;
+    filas.slice(hi + 1).forEach((f) => {
+      if (!f || !g(f, 'itemnbr')) return;
+      const x = { cid: g(f, 'cid'), item: g(f, 'itemnbr'), clave: g(f, 'clave'), ean: g(f, 'ean13'), desc: g(f, 'descripcion'), tipo: g(f, 'type'), canal: g(f, 'canal'), activo: !/^no$/i.test(g(f, 'activo')) };
+      const j = items.findIndex((y) => String(y.item) === x.item);
+      if (j >= 0) items[j] = x; else items.push(x);
+      n++;
+    });
+    pintarItems(); $('#itMsg').textContent = n + ' items importados · sin guardar';
+  }
+  const claveDeItem = () => new Map(items.map((x) => [String(x.item).replace(/\.0+$/, ''), x.clave]));
+
+  /* ---------- devoluciones contra venta ---------- */
+  const DEVS = 'rz.dev.semanas';
+  function tablaWM(r, campos) {
+    const enc = r.filas[r.hi].map(norm);
+    const ix = Object.fromEntries(Object.entries(campos).map(([k, n]) => [k, enc.indexOf(n)]));
+    return r.filas.slice(r.hi + 1).filter((f) => f && f[ix.tienda] != null && f[ix.item] != null).map((f) => Object.fromEntries(Object.entries(ix).map(([k, j]) => [k, f[j]])));
+  }
+  async function devoluciones(guardados) {
+    const sems = [...new Set(guardados.map((r) => r.sem))];
+    for (const sem of sems) {
+      let oh = guardados.find((r) => r.tipo === 'oh' && r.sem === sem), dev = guardados.find((r) => r.tipo === 'dev' && r.sem === sem);
+      try {
+        if (!oh) { const f = await leerArchivo(`${TIPOS.oh.carpeta}/OH_WM${sem}.xlsx`); oh = await reconocer(f); }
+        if (!dev) { const f = await leerArchivo(`${TIPOS.dev.carpeta}/Dev_SMWM_${sem}.xlsx`); dev = await reconocer(f); }
+      } catch (_) { continue; }   // falta la otra mitad de la semana
+      if (!oh || !dev || !oh.filas || !dev.filas) continue;
+      const V = tablaWM(oh, { tienda: 'storenbr', nombre: 'storename', item: 'itemnbr', desc: 'itemdesc1', venta: 'posqty', inv: 'currstronhandqty' });
+      const Dv = tablaWM(dev, { tienda: 'storenbr', nombre: 'storename', item: 'itemnbr', desc: 'itemdesc1', vc: 'strvcqty', cliente: 'totalcustomeritemreturn', dev: 'devtotal' });
+      const out = { sem, desde: oh.desde, hasta: oh.hasta, calculado: new Date().toISOString(), filas: [] };
+      const k = (t, i) => String(t).replace(/\.0+$/, '') + '|' + String(i).replace(/\.0+$/, '');
+      const m = new Map();
+      V.forEach((x) => m.set(k(x.tienda, x.item), { tienda: String(x.tienda).replace(/\.0+$/, ''), nombre: x.nombre, item: String(x.item).replace(/\.0+$/, ''), desc: x.desc, venta: +x.venta || 0, inv: +x.inv || 0, dev: 0 }));
+      Dv.forEach((x) => { const c = k(x.tienda, x.item); const y = m.get(c) || { tienda: String(x.tienda).replace(/\.0+$/, ''), nombre: x.nombre, item: String(x.item).replace(/\.0+$/, ''), desc: x.desc, venta: 0, inv: 0, dev: 0 }; y.dev += +(x.dev ?? x.vc) || 0; m.set(c, y); });
+      out.filas = [...m.values()].filter((x) => x.venta || x.dev).map((x) => [x.tienda, x.nombre, x.item, x.desc, x.venta, x.dev]);
+      const todas = lsGet(DEVS, {});
+      todas[sem] = out;
+      const llaves = Object.keys(todas).sort().slice(-16);   // guarda hasta 16 semanas
+      lsSet(DEVS, Object.fromEntries(llaves.map((s) => [s, todas[s]])));
+    }
+  }
+  let semDev = null;
+  function resumenDev(s) {
+    const cl = claveDeItem();
+    const porClave = {}, porTienda = {};
+    let venta = 0, dev = 0;
+    s.filas.forEach(([t, nom, it, desc, v, d]) => {
+      venta += v; dev += d;
+      const c = cl.get(it) || ('Item ' + it);
+      const a = porClave[c] || (porClave[c] = { clave: c, desc: cl.get(it) ? '' : desc, venta: 0, dev: 0 }); a.venta += v; a.dev += d;
+      const b = porTienda[t] || (porTienda[t] = { tienda: t, nombre: nom, venta: 0, dev: 0 }); b.venta += v; b.dev += d;
+    });
+    return { venta, dev, claves: Object.values(porClave).sort((a, b) => b.dev - a.dev), tiendas: Object.values(porTienda).sort((a, b) => b.dev - a.dev) };
+  }
+  function pintarDev() {
+    const todas = lsGet(DEVS, {});
+    const sems = Object.keys(todas).sort().reverse();
+    const el = $('#dev');
+    if (!sems.length) { el.innerHTML = '<h2>Devoluciones contra venta</h2><p class="sub">Sube el <b>OH Semana Ant</b> y el <b>Dev SMWM</b> de la misma semana y aquí verás el porcentaje de devolución por clave y por tienda. El análisis completo, con tendencia, irá en Desviaciones.</p>'; return; }
+    if (!semDev || !todas[semDev]) semDev = sems[0];
+    const s = todas[semDev], r = resumenDev(s);
+    const sinClave = r.claves.filter((c) => /^Item /.test(c.clave)).length;
+    const fila = (x, a) => `<tr><td>${a}</td><td class="r">${num(x.venta)}</td><td class="r">${num(x.dev)}</td><td class="r"><span class="pill ${x.venta && x.dev / x.venta >= 0.15 ? 'r' : x.venta && x.dev / x.venta >= 0.08 ? 'a' : ''}">${x.venta ? pct(x.dev / x.venta) : 'sin venta'}</span></td></tr>`;
+    el.innerHTML = `<div class="fila" style="justify-content:space-between"><div><h2>Devoluciones contra venta</h2><p class="sub" style="margin:0">Semana Walmart ${esc(s.sem)} · ${corta(s.desde)} al ${corta(s.hasta)}. Devolución = devuelto ÷ vendido (POS).</p></div>
+      <select id="dSem">${sems.map((x) => `<option${x === semDev ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div class="kpis"><div class="kpi"><small>Vendido</small><b>${num(r.venta)}</b></div><div class="kpi"><small>Devuelto</small><b>${num(r.dev)}</b></div><div class="kpi"><small>Devolución</small><b>${pct(r.venta ? r.dev / r.venta : null)}</b></div></div>
+      ${sinClave ? `<p class="msg">${sinClave} item(s) sin clave: agrégalos en <b>Items Walmart</b>.</p>` : ''}
+      <div class="dos">
+        <div><table class="tb"><thead><tr><th>Clave</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th></tr></thead><tbody>${r.claves.map((c) => fila(c, esc(c.clave) + (c.desc ? ` <span class="muted">${esc(c.desc)}</span>` : ''))).join('')}</tbody></table></div>
+        <div><table class="tb"><thead><tr><th>Tienda (15 con más devolución)</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th></tr></thead><tbody>${r.tiendas.slice(0, 15).map((t) => fila(t, esc(t.tienda) + ' ' + esc(t.nombre))).join('')}</tbody></table></div>
+      </div>`;
+    $('#dSem').onchange = (e) => { semDev = e.target.value; pintarDev(); };
+  }
+
+  /* ---------- tarjeta del Inicio ---------- */
+  function publicar() {
+    const reg = registro();
+    const todas = lsGet(DEVS, {}); const ult = Object.keys(todas).sort().pop();
+    let dev = null;
+    if (ult) { const r = resumenDev(todas[ult]); dev = { sem: ult, venta: r.venta, dev: r.dev, top: r.claves.slice(0, 3).map((c) => ({ clave: c.clave, pct: c.venta ? c.dev / c.venta : null, dev: c.dev })) }; }
+    const datos = { tipos: ORDEN_FALTA.map((k) => ({ id: k, nombre: TIPOS[k].corto, cada: TIPOS[k].cada, hasta: reg[k] ? reg[k].hasta : null, sem: reg[k] ? reg[k].sem : null })), dev };
+    try { localStorage.setItem('cc.insight.documentos', JSON.stringify({ v: 1, app: 'documentos', actualizado: new Date().toISOString(), datos })); } catch (_) {}
+  }
+
+  /* ---------- pestañas ---------- */
+  function pestana(t) {
+    document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+    document.querySelectorAll('[data-panel]').forEach((p) => p.classList.toggle('oculto', p.dataset.panel !== t));
+  }
+  function pintarTodo() { pintarFalta(); pintarDev(); publicar(); }
+
+  async function iniciar() {
+    document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => pestana(b.dataset.tab));
+    const zona = $('#zona'), inp = $('#archivos');
+    zona.onclick = () => inp.click();
+    inp.onchange = () => { agregar(inp.files); inp.value = ''; };
+    zona.ondragover = (e) => { e.preventDefault(); zona.classList.add('sobre'); };
+    zona.ondragleave = () => zona.classList.remove('sobre');
+    zona.ondrop = (e) => { e.preventDefault(); zona.classList.remove('sobre'); agregar(e.dataTransfer.files); };
+    $('#itAgregar').onclick = () => { items.push({ cid: '', item: '', clave: '', ean: '', desc: '', tipo: '37', canal: 'Directo', activo: true }); pintarItems(); };
+    $('#itImportar').onclick = () => $('#itArchivo').click();
+    $('#itArchivo').onchange = (e) => { if (e.target.files[0]) importarItems(e.target.files[0]); e.target.value = ''; };
+    $('#itGuardar').onclick = guardarItems;
+    if (!lsGet(IT, null)) lsSet(IT, items);   // carga inicial
+    pintarItems();
+    carpeta = soporta() ? await leerHandle() : null;
+    await pintarCarpeta();
+    await escanear();
+    pintarTodo();
+    addEventListener('message', (e) => { if (e.data && (e.data.tipo === 'cc:mostrar' || e.data.tipo === 'cc:resumen')) escanear().then(pintarTodo); });
+  }
+  iniciar();
+  window.Documentos = { _reconocer: reconocer, _semWM: semWM, _semanaAnterior: semanaAnterior };
+})();

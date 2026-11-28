@@ -108,6 +108,7 @@ La versión visible está en `index.html` (`VERSION`). Cada actualización la su
 
 - **V.21** — Tarjeta de Producción: los turnos por planta en tabla de 4 columnas (turno · QQ · turno · QQ).
 - **V.22** — El icono del app instalada vuelve a ser el del Centro (Envíos ya no publica su manifest dentro del Centro; iconos con versión nueva).
+- **V.23** — Nueva app **Documentos** (/documentos/): carga de crudos que los reconoce y guarda en su carpeta de Crudos, «Qué falta», devoluciones contra venta Walmart y la tabla Items Walmart → clave. Tarjeta en el Inicio.
 - **V.20** — Interruptor de tema claro/oscuro en la barra izquierda (y en la barra superior en celular). Cambia el Centro y todas las apps abiertas al instante (mensaje `cc:tema`) y se recuerda en `rz.tema`.
 - **V.19** — Tema global Rinze en `tema/rinze-tema.css` (oscuro «Grafito & Plata», por defecto; claro «Ámbar & Cobre» con `data-tema="claro"`). El Centro y todas las apps lo cargan; dentro del Centro las apps ocultan su logo y versión (`rz-en-centro`).
 - **V.18** — Tarjetas de Agenda y Pedidos ordenadas en tablas: rutas (ruta · camión · equipo · parrillas), empaques, datos del día; pedidos con indicadores y claves (clave · unidades · bolsas).

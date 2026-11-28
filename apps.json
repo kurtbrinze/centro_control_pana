@@ -88,6 +88,20 @@
       "hosting": "Vercel",
       "modo": "embebida",
       "original": "https://rutaspana.vercel.app"
+    },
+    {
+      "id": "documentos",
+      "nombre": "Documentos",
+      "corto": "Documentos",
+      "descripcion": "Carga de crudos: los reconoce, los guarda en su carpeta de OneDrive y muestra qué falta.",
+      "url": "/documentos/",
+      "icono": "documento",
+      "dispositivos": [
+        "Laptop"
+      ],
+      "hosting": "Vercel",
+      "modo": "embebida",
+      "original": "https://centrocontrolpana.vercel.app/documentos/"
     }
   ]
 }
