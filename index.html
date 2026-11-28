@@ -269,6 +269,7 @@ body.organizando #navList::before{content:'Arrastra para ordenar';display:block;
 }
 table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 .tb4{table-layout:fixed}.tb4 td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tb4 td:nth-child(3),.tb4 th:nth-child(3){padding-left:14px}.tb4 td.pm{color:var(--tx3)}
+.ver-app{display:inline-block;margin-left:10px;padding:2px 7px;border:1px solid var(--rz-elev-borde,#323741);border-radius:6px;font:500 11px/1.4 'JetBrains Mono',ui-monospace,monospace;color:var(--rz-tx2,#9CA3AF);vertical-align:middle;letter-spacing:.02em}
 </style>
 </head>
 <body>
@@ -325,7 +326,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.26';
+const VERSION = 'V.2026.27';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -750,7 +751,7 @@ function pintarTopbar(){
     return;
   }
   tb.innerHTML = `
-    <div class="ttl">${ico(a.icono)}<div style="min-width:0"><h1>${esc(a.nombre)}</h1><div class="host">${esc(hostDe(a.url))}</div></div></div>
+    <div class="ttl">${ico(a.icono)}<div style="min-width:0"><h1>${esc(a.nombre)}${versiones[a.id] ? `<span class="ver-app" title="Versión de ${esc(a.nombre)}">${esc(versiones[a.id])}</span>` : ''}</h1><div class="host">${esc(hostDe(a.url))}</div></div></div>
     <div class="acts">
       <button class="btn cal-movil" onclick="calAlternar()" title="Calendario">${ico('calendario','i sm')}</button>
       <button class="btn tema-movil" onclick="temaAlternar()" title="Cambiar a tema ${temaActual() === 'oscuro' ? 'claro' : 'oscuro'}">${ico(temaActual() === 'oscuro' ? 'sol' : 'luna','i sm')}</button>
@@ -760,6 +761,19 @@ function pintarTopbar(){
     </div>`;
 }
 
+/* Versión de cada app: la app la manda con postMessage {tipo:'cc:version'} al cargar y cuando
+   el centro se la pide; se muestra junto a su nombre en la barra de arriba. */
+const versiones = {};
+addEventListener('message', e => {
+  const d = e.data;
+  if (!d || d.tipo !== 'cc:version' || !d.version) return;
+  const id = Object.keys(frames).find(k => { try { return frames[k].querySelector('iframe').contentWindow === e.source; } catch { return false; } });
+  if (!id) return;
+  const v = String(d.version).slice(0, 24);
+  if (versiones[id] === v) return;
+  versiones[id] = v;
+  if (id === actual) pintarTopbar();
+});
 function crearFrame(a){
   const wrap = document.createElement('div');
   wrap.className = 'frame';
@@ -774,7 +788,7 @@ function crearFrame(a){
   const f = wrap.querySelector('iframe');
   const ld = wrap.querySelector('.loader');
   const lento = setTimeout(() => ld.classList.add('late'), 10000);
-  f.addEventListener('load', () => { clearTimeout(lento); ld.classList.add('gone'); wrap.dataset.cargada = '1'; try { f.contentWindow.postMessage({ tipo: 'cc:tema', tema: temaActual() }, '*'); } catch (_) {} });
+  f.addEventListener('load', () => { clearTimeout(lento); ld.classList.add('gone'); wrap.dataset.cargada = '1'; try { f.contentWindow.postMessage({ tipo: 'cc:tema', tema: temaActual() }, '*'); f.contentWindow.postMessage({ tipo: 'cc:pedirVersion' }, '*'); } catch (_) {} });
   f.src = a.url;
   document.getElementById('frames').appendChild(wrap);
   frames[a.id] = wrap;
