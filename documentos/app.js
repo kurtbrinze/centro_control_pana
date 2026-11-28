@@ -106,6 +106,7 @@
     diario: { nombre: 'Crudo diario de despachos', corto: 'Despacho diario', carpeta: 'Despachos diarios', cada: 'diario', usa: 'Resumen de Rutas' },
     oh: { nombre: 'OH Semana Ant (venta Walmart)', corto: 'Venta Walmart', carpeta: 'Walmart venta', cada: 'semanal', usa: 'Devoluciones contra venta' },
     dev: { nombre: 'Devoluciones Walmart', corto: 'Devoluciones WM', carpeta: 'Devoluciones Walmart', cada: 'semanal', usa: 'Devoluciones contra venta' },
+    items: { nombre: 'Tabla Item NBR (Walmart → clave)', corto: 'Tabla Item NBR', carpeta: 'Tablas', cada: null, usa: 'Documentos, Desviaciones' },
     otro: { nombre: 'Otro documento', corto: 'Otro', carpeta: 'Otros', cada: null, usa: '' },
   };
   const ORDEN_FALTA = ['bodega', 'despacho', 'oh', 'dev', 'diario'];
@@ -133,6 +134,11 @@
     }
     if (/Inv Semana Anterior/i.test(arriba) || filaEnc(['storenbr', 'itemnbr', 'posqty']) >= 0) {
       return walmart('oh', file, filas, pedido, filaEnc(['storenbr', 'itemnbr']));
+    }
+    // La tabla Item NBR (ITEM NBR + CLAVE): reemplaza la tabla única de items Walmart
+    if (filaEnc(['itemnbr', 'clave']) >= 0) {
+      const n = filas.slice(filaEnc(['itemnbr', 'clave']) + 1).filter((f) => f && f.some((c) => c != null)).length;
+      return { file, tipo: 'items', lineas: n, periodo: n + ' items', ruta: 'Tablas/Item_NBR.xlsx', nota: 'Reemplaza la tabla Items Walmart' };
     }
     // Crudos del sistema (Qsystems)
     const hi = filas.findIndex((f, i) => i < 25 && f && f.map(norm).includes('cantidad') && f.map(norm).includes('codigoqsystems'));
@@ -182,6 +188,7 @@
   function rutaPorTipo(r, tipo) {
     const n = limpio(r.file.name);
     if (tipo === 'otro') return `Otros/${n}`;
+    if (tipo === 'items') return 'Tablas/Item_NBR.xlsx';
     if (tipo === 'diario') return `${TIPOS.diario.carpeta}/${(r.hasta || iso(hoy())).slice(0, 7)}/${n}`;
     if ((tipo === 'bodega' || tipo === 'despacho') && r.desde) return `${TIPOS[tipo].carpeta}/${tipo === 'bodega' ? 'Bodega' : 'Despacho'}_${r.desde}_al_${r.hasta}.xlsx`;
     if ((tipo === 'oh' || tipo === 'dev') && r.sem) return tipo === 'dev' ? `${TIPOS.dev.carpeta}/Dev_SMWM_${r.sem}.xlsx` : `${TIPOS.oh.carpeta}/OH_WM${r.sem}.xlsx`;
@@ -229,6 +236,7 @@
     for (const r of pendientes) {
       if (r.leyendo || r.guardado) continue;
       try {
+        if (r.tipo === 'items') { await importarItems(r.file, true); await guardarItems(); r.guardado = true; r.error = null; ok++; continue; }
         await escribir(r.ruta, r.file);
         r.guardado = true; r.error = null; ok++;
         registrar(r);
@@ -345,25 +353,33 @@
     lsSet(IT, items);
     let donde = 'en este equipo';
     if (carpeta && (await permiso(true)) === 'ok') {
-      try { await escribir('Tablas/Item_NBR.json', new Blob([JSON.stringify({ guardado: new Date().toISOString(), items }, null, 1)], { type: 'application/json' })); donde += ' y en Crudos/Tablas/Item_NBR.json'; } catch (_) {}
+      try {
+        await escribir('Tablas/Item_NBR.json', new Blob([JSON.stringify({ guardado: new Date().toISOString(), items }, null, 1)], { type: 'application/json' }));
+        const X = await xlsx();
+        const ws = X.utils.aoa_to_sheet([['CID', 'ITEM NBR', 'CLAVE', 'EAN13', 'DESCRIPCION', 'TYPE', 'CANAL', 'ACTIVO']].concat(items.map((x) => [+x.cid || x.cid, +x.item || x.item, x.clave, +x.ean || x.ean, x.desc, +x.tipo || x.tipo, x.canal, x.activo ? 'Si' : 'No'])));
+        const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'ITem NBR');
+        await escribir('Tablas/Item_NBR.xlsx', new Blob([X.write(wb, { type: 'array', bookType: 'xlsx' })]));
+        donde += ' y en Crudos/Tablas (Item_NBR.xlsx y .json)';
+      } catch (_) {}
     }
     $('#itMsg').textContent = 'Guardado ' + donde + '.';
     pintarItems(); pintarDev();
   }
-  async function importarItems(file) {
+  async function importarItems(file, sinPreguntar) {
     const filas = await filasDe(file);
     const hi = filas.findIndex((f) => f && f.map(norm).includes('itemnbr'));
     if (hi < 0) { $('#itMsg').textContent = 'El Excel no tiene la columna ITEM NBR.'; return; }
     const e = filas[hi].map(norm), g = (f, k) => { const j = e.indexOf(k); return j < 0 ? '' : String(f[j] ?? '').trim(); };
-    let n = 0;
+    /* El Excel es la tabla completa: la reemplaza (lo que no viene en el archivo se quita). */
+    const nuevos = [];
     filas.slice(hi + 1).forEach((f) => {
       if (!f || !g(f, 'itemnbr')) return;
-      const x = { cid: g(f, 'cid'), item: g(f, 'itemnbr'), clave: g(f, 'clave'), ean: g(f, 'ean13'), desc: g(f, 'descripcion'), tipo: g(f, 'type'), canal: g(f, 'canal'), activo: !/^no$/i.test(g(f, 'activo')) };
-      const j = items.findIndex((y) => String(y.item) === x.item);
-      if (j >= 0) items[j] = x; else items.push(x);
-      n++;
+      nuevos.push({ cid: g(f, 'cid'), item: g(f, 'itemnbr').replace(/\.0+$/, ''), clave: g(f, 'clave').toUpperCase(), ean: g(f, 'ean13'), desc: g(f, 'descripcion'), tipo: g(f, 'type'), canal: g(f, 'canal'), activo: !/^no$/i.test(g(f, 'activo')) });
     });
-    pintarItems(); $('#itMsg').textContent = n + ' items importados · sin guardar';
+    if (!nuevos.length) { $('#itMsg').textContent = 'El Excel no trae items.'; return; }
+    if (!sinPreguntar && !confirm(`El Excel trae ${nuevos.length} items y reemplaza la tabla actual (${items.length}). ¿Continuar?`)) return;
+    items = nuevos;
+    pintarItems(); $('#itMsg').textContent = nuevos.length + ' items importados · sin guardar';
   }
   const claveDeItem = () => new Map(items.map((x) => [String(x.item).replace(/\.0+$/, ''), x.clave]));
 
