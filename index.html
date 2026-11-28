@@ -325,7 +325,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.25';
+const VERSION = 'V.26';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -586,7 +586,7 @@ const RESUMENES = {
     const vf = d.ventaFcst && d.ventaFcst.fcst ? (d.ventaFcst.venta - d.ventaFcst.fcst) / d.ventaFcst.fcst : null;
     const mini = [
       d.ventaFcst ? `<span>Venta vs FCST sem ${esc(d.ventaFcst.semana)}: <b>${vf == null ? 'sin FCST' : (vf > 0 ? '+' : '') + pctT(vf)}</b></span>` : '',
-      d.devol ? `<span>Devolución sem ${esc(String(d.devol.semana).slice(-2))}: <b>${pctT(d.devol.pct)}</b> (${num(d.devol.dev, 0)} u)</span>` : '',
+      d.devol ? `<span>Devolución sem ${esc(String(d.devol.semana).slice(-2))}: <b style="color:${d.devol.meta && d.devol.pct >= d.devol.meta ? 'var(--rz-crit,#F87171)' : 'var(--rz-ok,#4ADE80)'}">${pctT(d.devol.pct)}</b>${d.devol.meta ? ' (meta ' + pctT(d.devol.meta) + ')' : ''} · ${num(d.devol.dev, 0)} u${d.devol.q ? ' · Q' + num(d.devol.q, 0) : ''}</span>` : '',
       d.evento ? `<span>Próximo evento: <b>${esc(d.evento.nombres.join(', '))}</b> sem ${esc(d.evento.semana)} (+${num(d.evento.pct * 100, 0)}%)</span>` : '',
     ].filter(Boolean).join('');
     return `<div class="dia-lbl">Semana Walmart ${esc(d.semana || '')}${d.frSemana ? ` · Fill Rate ${esc(d.frSemana)}` : ''}</div>
