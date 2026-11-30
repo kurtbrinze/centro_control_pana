@@ -327,7 +327,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.28';
+const VERSION = 'V.2026.29';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -336,7 +336,8 @@ const RESPALDO = [
   {id:'entregas',nombre:'Entregas a CEDI',corto:'Entregas',descripcion:'Formularios, órdenes de compra, citas y QR para el CEDI.',url:'/apps/cd/',icono:'entregas',dispositivos:['Laptop'],hosting:'GitHub',modo:'embebida'},
   {id:'agenda',nombre:'Agenda',corto:'Agenda',descripcion:'Citas, tareas y pendientes de la panadería.',url:'https://agenda-chi-wheat.vercel.app/',icono:'agenda',precargar:true,dispositivos:['Laptop','Celular'],hosting:'Vercel',modo:'embebida'},
   {id:'desviaciones',nombre:'Desviaciones',corto:'Desviaciones',descripcion:'Análisis de lo pedido contra lo entregado.',url:'/apps/desviaciones/',icono:'desviaciones',dispositivos:['Laptop'],hosting:'GitHub',modo:'embebida'},
-  {id:'rutas',nombre:'Resumen Rutas Supermercados',corto:'Rutas Súper',descripcion:'Resumen AM/PM de rutas para WhatsApp, cadenas, cambios y verificación.',url:'/apps/rutas/',icono:'rutas',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'}
+  {id:'rutas',nombre:'Resumen Rutas Supermercados',corto:'Rutas Súper',descripcion:'Resumen AM/PM de rutas para WhatsApp, cadenas, cambios y verificación.',url:'/apps/rutas/',icono:'rutas',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
+  {id:'lotes',nombre:'Lotes y Vencimientos',corto:'Lotes',descripcion:'Lotes y fechas de vencimiento del mes, con sus impresiones.',url:'/lotes/',icono:'lotes',tarjeta:false,dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'}
 ];
 
 const LOGO = `<svg viewBox="40 30 860 290" role="img" aria-label="Rinze Studio"><use href="#rinzeMark"/><g transform="translate(315, 45)"><text x="0" y="138" font-family="'Inter','Montserrat',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif" font-size="136" font-weight="600" fill="var(--rz-tx,#F3F4F6)" letter-spacing="-2">Rinze</text><text x="6" y="218" font-family="'Inter','Montserrat',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif" font-size="52" font-weight="500" fill="url(#studioTextGrad)" letter-spacing="22">STUDIO</text></g></svg>`;
@@ -366,6 +367,7 @@ const ICONOS = {
   instalar:'<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>',
   sol:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   luna:'<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  lotes:'<path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8a1.5 1.5 0 0 1 0 2.1l-6.9 6.9a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8" cy="8" r="1.5"/>',
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'
 };
 const ico = (n, cls='i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONOS[n]||ICONOS.caja}</svg>`;
@@ -423,7 +425,7 @@ function pintarInicio(){
     <div class="hello">${saludo()}, Kurt · ${esc(fecha.charAt(0).toUpperCase()+fecha.slice(1))}</div>
     <h2>Centro de <em>Control</em></h2>
     <button class="hoy" onclick="calAbrir()">${hoyResumen()}</button>
-    <div class="grid" id="tarjetas">${APPS.map(a => `<article class="card" id="card-${esc(a.id)}">${tarjeta(a)}</article>`).join('')}</div>
+    <div class="grid" id="tarjetas">${APPS.filter(a => a.tarjeta !== false).map(a => `<article class="card" id="card-${esc(a.id)}">${tarjeta(a)}</article>`).join('')}</div>
     <div class="home-pie">
       <div class="tip">${ico('info','i sm')}<span>Si una app no carga dentro del centro, usa «Abrir aparte» en la barra superior.</span></div>
       <button class="btn-org" id="btnRest" onclick="restablecerTablero()" hidden>${ico('recargar','i sm')}<span>Restablecer</span></button>
@@ -789,7 +791,7 @@ function crearFrame(a){
   const f = wrap.querySelector('iframe');
   const ld = wrap.querySelector('.loader');
   const lento = setTimeout(() => ld.classList.add('late'), 10000);
-  f.addEventListener('load', () => { clearTimeout(lento); ld.classList.add('gone'); wrap.dataset.cargada = '1'; try { f.contentWindow.postMessage({ tipo: 'cc:tema', tema: temaActual() }, '*'); f.contentWindow.postMessage({ tipo: 'cc:pedirVersion' }, '*'); } catch (_) {} });
+  f.addEventListener('load', () => { clearTimeout(lento); ld.classList.add('gone'); wrap.dataset.cargada = '1'; try { f.contentWindow.postMessage({ tipo: 'cc:tema', tema: temaActual() }, '*'); f.contentWindow.postMessage({ tipo: 'cc:pedirVersion' }, '*'); const L = lotesDatos(); f.contentWindow.postMessage({ tipo: 'cc:lotes', desfases: L.desfases || [], meses: L.meses || {} }, '*'); } catch (_) {} });
   f.src = a.url;
   document.getElementById('frames').appendChild(wrap);
   frames[a.id] = wrap;
@@ -876,10 +878,28 @@ function semWM(f){
 const lunesDe = f => sumar(f, -((f.getDay() + 6) % 7));
 const sabadoDe = f => sumar(f, -((f.getDay() + 1) % 7));
 
+/* Lote del día: número de serie de Excel + desfase (C1) del mes, como en Lotes y Vencimientos. */
+function lotesDatos(){ try { return JSON.parse(localStorage.getItem('rz.lotes.desfases') || 'null') || {}; } catch { return {}; } }
+function loteDia(f){
+  const k = f.getFullYear() + '-' + String(f.getMonth() + 1).padStart(2, '0'), L = lotesDatos();
+  let v = 25;
+  if (L.meses && L.meses[k] != null) v = Number(L.meses[k]);
+  else (L.desfases || []).slice().sort((a, b) => a.desde < b.desde ? -1 : 1).forEach(x => { if (x.desde <= k) v = Number(x.valor); });
+  const ser = Math.round(Date.UTC(f.getFullYear(), f.getMonth(), f.getDate()) / DIA) + 25569;
+  return String(ser + v).padStart(6, '0');
+}
 function hoyResumen(){
   const h = new Date(); const n = semISO(h), w = semWM(h), s = sabadoDe(h);
-  return `${ico('calendario','i sm')}<span>Semana <b>${n.w}</b></span><span class="sepv"></span><span>Semana Walmart <span class="wm">${w.cod}</span> · ${corta(s)} – ${corta(sumar(s, 6))}</span><span class="ver-cal">Ver calendario</span>`;
+  return `${ico('calendario','i sm')}<span>Semana <b>${n.w}</b></span><span class="sepv"></span><span>Semana Walmart <span class="wm">${w.cod}</span> · ${corta(s)} – ${corta(sumar(s, 6))}</span><span class="sepv"></span><span>Lote <b>${loteDia(h)}</b></span><span class="ver-cal">Ver calendario</span>`;
 }
+/* Cuando Lotes cambia el desfase: repinta la fecha y avisa a la Agenda (otro sitio). */
+function avisarLotes(){
+  document.querySelectorAll('button.hoy').forEach(b => { b.innerHTML = hoyResumen(); });
+  const L = lotesDatos();
+  document.querySelectorAll('iframe').forEach(f => { try { f.contentWindow.postMessage({ tipo: 'cc:lotes', desfases: L.desfases || [], meses: L.meses || {} }, '*'); } catch (_) {} });
+}
+addEventListener('message', e => { if (e.origin === location.origin && e.data && e.data.tipo === 'cc:lotes') avisarLotes(); });
+addEventListener('storage', e => { if (e.key === 'rz.lotes.desfases') avisarLotes(); });
 
 const cal = { y: new Date().getFullYear(), modo: 'normal', sel: null };
 try { const g = JSON.parse(leer('cal') || '{}'); if (g.modo === 'walmart') cal.modo = 'walmart'; cal.pos = g.pos; } catch {}
@@ -927,7 +947,8 @@ function pintarCal(){
   document.getElementById('calFt').innerHTML = `
     <span><b>${DIAS[d.getDay()][0].toUpperCase() + DIAS[d.getDay()].slice(1)} ${d.getDate()} de ${MESES[d.getMonth()]} ${d.getFullYear()}</b></span>
     <span>Semana <b>${n.w}</b> · ${corta(l)} – ${corta(sumar(l, 6))}</span>
-    <span>Semana Walmart <span class="wm">${w.cod}</span> · ${corta(s)} – ${corta(sumar(s, 6))}</span>`;
+    <span>Semana Walmart <span class="wm">${w.cod}</span> · ${corta(s)} – ${corta(sumar(s, 6))}</span>
+    <span>Lote <b>${loteDia(d)}</b></span>`;
 }
 function calPosicionar(){
   const el = document.getElementById('cal');
