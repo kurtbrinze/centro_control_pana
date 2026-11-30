@@ -112,6 +112,7 @@ La versión visible está en `index.html` (`VERSION`). Cada actualización la su
 - **V.24** — Documentos guarda el precio promedio a Walmart por clave (crudo semanal de bodega) y deja copia del OH y las Devoluciones en la carpeta de Desviaciones; tarjeta de Desviaciones con la devolución de la semana.
 - **V.25** — Tabla única **Item NBR** (Walmart → clave) en Documentos: se carga subiendo Item_NBR.xlsx en Cargar (reemplaza la tabla), se guarda en Crudos/Tablas/Item_NBR.xlsx y .json, y Desviaciones la usa en lugar del ITEM_Data del Excel YF.
 - **V.2026.27** — Nuevo formato de versión V.AAAA.N. La versión de cada app se muestra junto a su nombre en la barra de arriba (la app la manda con postMessage `cc:version`).
+- **V.2026.28** — Barra lateral más angosta (92 → 74 px, íconos de 24 a 20 px) para que las tablas quepan en la tablet.
 - **V.20** — Interruptor de tema claro/oscuro en la barra izquierda (y en la barra superior en celular). Cambia el Centro y todas las apps abiertas al instante (mensaje `cc:tema`) y se recuerda en `rz.tema`.
 - **V.19** — Tema global Rinze en `tema/rinze-tema.css` (oscuro «Grafito & Plata», por defecto; claro «Ámbar & Cobre» con `data-tema="claro"`). El Centro y todas las apps lo cargan; dentro del Centro las apps ocultan su logo y versión (`rz-en-centro`).
 - **V.18** — Tarjetas de Agenda y Pedidos ordenadas en tablas: rutas (ruta · camión · equipo · parrillas), empaques, datos del día; pedidos con indicadores y claves (clave · unidades · bolsas).

@@ -22,7 +22,7 @@
   --tx:var(--rz-tx,#F3F4F6); --tx2:var(--rz-tx2,#9CA3AF); --tx3:var(--rz-tx3,#6B7280);
   --g:var(--rz-act-ind,#E5E7EB); --c:var(--rz-link,#D1D5DB); --grad:var(--rz-pri,#F3F4F6);
   --pri-tx:var(--rz-pri-tx,#0D0F12);
-  --rail:92px; --top:56px; --nav:68px;
+  --rail:74px; --top:56px; --nav:68px;
   --safe-b:env(safe-area-inset-bottom,0px); --safe-t:env(safe-area-inset-top,0px);
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -35,22 +35,22 @@ svg.i.sm{width:18px;height:18px}
 .shell{display:grid;grid-template-columns:var(--rail) 1fr;height:100%}
 
 /* Barra lateral: íconos con descripción pequeña */
-.rail{background:var(--s1);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:calc(14px + var(--safe-t)) 8px 14px;gap:4px;min-height:0}
-.brand{display:grid;place-items:center;width:80px;padding:8px 4px;border-radius:12px;margin-bottom:8px;transition:background .15s}
+.rail{background:var(--s1);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:calc(10px + var(--safe-t)) 6px 10px;gap:2px;min-height:0}
+.brand{display:grid;place-items:center;width:62px;padding:6px 3px;border-radius:12px;margin-bottom:8px;transition:background .15s}
 .brand:hover{background:var(--s2)}
-.brand svg{width:72px;height:auto;display:block}
-.nav-list{display:flex;flex-direction:column;gap:4px;overflow:auto;min-height:0;width:100%;align-items:center;scrollbar-width:none}
+.brand svg{width:54px;height:auto;display:block}
+.nav-list{display:flex;flex-direction:column;gap:2px;overflow:auto;min-height:0;width:100%;align-items:center;scrollbar-width:none}
 .sep{width:36px;height:1px;background:var(--line);margin:6px 0}
-.item{display:flex;flex-direction:column;align-items:center;gap:5px;padding:9px 4px 8px;width:76px;border-radius:12px;color:var(--tx3);position:relative;text-align:center;transition:background .15s,color .15s}
+.item{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 2px 6px;width:66px;border-radius:10px;color:var(--tx3);position:relative;text-align:center;transition:background .15s,color .15s}
 .item:hover{background:var(--s2);color:var(--tx)}
 .item.on{background:var(--rz-act,#262A32);color:var(--rz-act-tx,#fff)}
-.item.on::before{content:"";position:absolute;left:-8px;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:var(--grad)}
+.item.on::before{content:"";position:absolute;left:-6px;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:var(--grad)}
 .item.on svg.i{stroke:currentColor}
-.item .lbl{font-size:10.5px;font-weight:500;line-height:1.2;max-width:70px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.item .dot{position:absolute;top:7px;right:14px;width:6px;height:6px;border-radius:50%;background:var(--rz-ok,#4ADE80);box-shadow:none;opacity:0;transition:opacity .2s}
+.item .lbl{font-size:9.5px;font-weight:500;line-height:1.15;max-width:64px;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.item .dot{position:absolute;top:5px;right:10px;width:6px;height:6px;border-radius:50%;background:var(--rz-ok,#4ADE80);box-shadow:none;opacity:0;transition:opacity .2s}
 .item.on .dot{opacity:1}
 .rail-foot{margin-top:auto;padding-top:10px;display:flex;flex-direction:column;align-items:center;gap:8px}
-.ver{font-family:'JetBrains Mono',monospace;font-size:11px;padding:3px 8px;border-radius:6px;border:1px solid var(--line2);color:var(--g)}
+.ver{font-family:'JetBrains Mono',monospace;font-size:9.5px;padding:2px 5px;border-radius:6px;border:1px solid var(--line2);color:var(--g)}
 
 /* Zona principal */
 .main{position:relative;min-width:0;min-height:0;display:flex;flex-direction:column}
@@ -270,6 +270,7 @@ body.organizando #navList::before{content:'Arrastra para ordenar';display:block;
 table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 .tb4{table-layout:fixed}.tb4 td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tb4 td:nth-child(3),.tb4 th:nth-child(3){padding-left:14px}.tb4 td.pm{color:var(--tx3)}
 .ver-app{display:inline-block;margin-left:10px;padding:2px 7px;border:1px solid var(--rz-elev-borde,#323741);border-radius:6px;font:500 11px/1.4 'JetBrains Mono',ui-monospace,monospace;color:var(--rz-tx2,#9CA3AF);vertical-align:middle;letter-spacing:.02em}
+.rail svg.i{width:20px;height:20px}
 </style>
 </head>
 <body>
@@ -326,7 +327,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.27';
+const VERSION = 'V.2026.28';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
