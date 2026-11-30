@@ -6,6 +6,8 @@
      Despachos diarios/AAAA-MM/  el nombre original (AM, cierre…)
      Walmart venta/       OH_WM<semana>.xlsx      (OH Semana Ant: venta POS por tienda e item)
      Devoluciones Walmart/ Dev_SMWM_<semana>.xlsx
+     OC Walmart D/AAAA-MM/ PDF de OC a tienda (tipo 0037) + OC Walmart D/oc_AAAA-MM.json (por fecha de entrega)
+     OC Walmart CD/AAAA-MM/ PDF de OC a CEDI ("2301070226 Jue 03_2.pdf") + OC Walmart CD/oc_cd.json
      Otros/               lo que no se reconoce
      Tablas/Item_NBR.json la tabla Item NBR → clave
    Sólo en la laptop (Chrome/Edge): necesita permiso para escribir en la carpeta.
@@ -106,10 +108,12 @@
     diario: { nombre: 'Crudo diario de despachos', corto: 'Despacho diario', carpeta: 'Despachos diarios', cada: 'diario', usa: 'Resumen de Rutas' },
     oh: { nombre: 'OH Semana Ant (venta Walmart)', corto: 'Venta Walmart', carpeta: 'Walmart venta', cada: 'semanal', usa: 'Devoluciones contra venta' },
     dev: { nombre: 'Devoluciones Walmart', corto: 'Devoluciones WM', carpeta: 'Devoluciones Walmart', cada: 'semanal', usa: 'Devoluciones contra venta' },
+    ocd: { nombre: 'OC Walmart a tiendas (PDF)', corto: 'OC Walmart D', carpeta: 'OC Walmart D', cada: 'diario', usa: 'Resumen de Rutas (Fill Rate) y Desviaciones (análisis de OC)' },
+    occd: { nombre: 'OC Walmart a CEDI (PDF)', corto: 'OC Walmart CD', carpeta: 'OC Walmart CD', cada: null, usa: 'Entregas a CEDI (Ingreso de pedidos) y Desviaciones' },
     items: { nombre: 'Tabla Item NBR (Walmart → clave)', corto: 'Tabla Item NBR', carpeta: 'Tablas', cada: null, usa: 'Documentos, Desviaciones' },
     otro: { nombre: 'Otro documento', corto: 'Otro', carpeta: 'Otros', cada: null, usa: '' },
   };
-  const ORDEN_FALTA = ['bodega', 'despacho', 'oh', 'dev', 'diario'];
+  const ORDEN_FALTA = ['bodega', 'despacho', 'oh', 'dev', 'diario', 'ocd'];
 
   /* ---------- SheetJS ---------- */
   let cargaX = null;
@@ -124,6 +128,7 @@
 
   /* Reconoce el archivo: tipo, período y a dónde va. */
   async function reconocer(file) {
+    if (/\.pdf$/i.test(file.name)) return reconocerPdf(file);
     const filas = await filasDe(file);
     const arriba = filas.slice(0, 25).map((f) => (f || []).filter((c) => c != null).join(' ')).join(' \n ');
     // Reportes de Walmart (Retail Link): título, fecha de pedido y encabezados en la fila ~20
@@ -172,11 +177,88 @@
         }
         return { file, tipo, desde, hasta, lineas, precios, periodo: corta(desde) + ' al ' + corta(hasta), ruta: `${TIPOS[tipo].carpeta}/${esDespacho ? 'Despacho' : 'Bodega'}_${desde}_al_${hasta}.xlsx` };
       }
-      return { file, tipo: 'diario', desde, hasta, lineas, periodo: corta(hasta) + (esDespacho ? ' · despacho' : ''), ruta: `${TIPOS.diario.carpeta}/${hasta.slice(0, 7)}/${limpio(file.name)}` };
+      /* GLN → tienda (algunas OC traen sólo el GLN). */
+      const iG = enc.indexOf('gln'), iSt = enc.indexOf('storenumber'), glns = {};
+      if (iG >= 0 && iSt >= 0) for (let i = hi + 1; i < filas.length; i++) { const f = filas[i]; if (!f) continue; const g = String(f[iG] ?? '').trim(), t = String(f[iSt] ?? '').trim(); if (g.length === 13 && t && t !== '0') glns[g] = t; }
+      return { file, tipo: 'diario', desde, hasta, lineas, glns, periodo: corta(hasta) + (esDespacho ? ' · despacho' : ''), ruta: `${TIPOS.diario.carpeta}/${hasta.slice(0, 7)}/${limpio(file.name)}` };
     }
     return { file, tipo: 'otro', nota: 'No lo reconozco: va a Otros con su nombre.', ruta: `Otros/${limpio(file.name)}` };
   }
   const limpio = (n) => String(n).replace(/[\\/:*?"<>|]/g, '_');
+
+  /* ---------- OC de Walmart en PDF ----------
+     La fecha que manda es la de cancelación: es la fecha máxima de entrega y la que se usa como día de entrega. */
+  const OCD_LS = 'rz.ocWM.D', OCCD_LS = 'rz.ocWM.CD', GLN_LS = 'rz.glnWM';
+  const SUFIJO_CD = { '240502811': '1', '240502812': '2' };
+  /* Mismo nombre que Kurt les pone en "JMFB y PANISA OC Futuras": OC, día de entrega y 1 ó 2 por proveedor. */
+  const nombreCD = (o, suf) => { const f = deIso(o.cancel); return o.po + ' ' + ['Dom', 'Lun', 'Mar', 'Mie', 'Jue', 'Vie', 'Sab'][f.getDay()] + ' ' + String(f.getDate()).padStart(2, '0') + (suf ? '_' + suf : '') + '.pdf'; };
+  async function reconocerPdf(file) {
+    if (!window.RZOC) throw new Error('No se pudo cargar el lector de PDF.');
+    const r = await window.RZOC.leerOC(new Uint8Array(await file.arrayBuffer()));
+    if (r.clase === 'D' && r.ocs.length) {
+      const glns = lsGet(GLN_LS, {});
+      r.ocs.forEach((o) => { if (!o.tienda && o.gln && glns[o.gln]) o.tienda = glns[o.gln]; });
+      const fechas = r.ocs.map((o) => o.cancel).filter(Boolean).sort();
+      const ya = lsGet(OCD_LS, { ocs: {} }).ocs || {};
+      const nuevas = r.ocs.filter((o) => !ya[o.po]).length;
+      const sinT = r.ocs.filter((o) => !o.tienda).length;
+      const u = r.ocs.reduce((a, o) => a + (o.unidades || 0), 0);
+      /* La carpeta y "Qué falta" van por la fecha de la OC (el día en que se bajó); el período muestra las entregas. */
+      const emit = r.ocs.map((o) => o.fecha).filter(Boolean).sort();
+      const mes = (emit[emit.length - 1] || iso(hoy())).slice(0, 7);
+      return { file, tipo: 'ocd', ocs: r.ocs, lineas: r.ocs.length, desde: emit[0], hasta: emit[emit.length - 1],
+        periodo: r.ocs.length + ' OC · entrega ' + (fechas[0] === fechas[fechas.length - 1] ? corta(fechas[0]) : corta(fechas[0]) + ' al ' + corta(fechas[fechas.length - 1])),
+        nota: num(u) + ' u. · ' + (nuevas === r.ocs.length ? 'todas nuevas' : nuevas + ' nuevas, ' + (r.ocs.length - nuevas) + ' ya estaban') + (sinT ? ' · ' + sinT + ' sin número de tienda (se completa con el GLN del crudo diario)' : ''),
+        ruta: `${TIPOS.ocd.carpeta}/${mes}/${limpio(file.name)}` };
+    }
+    if (r.clase === 'CD' && r.ocs.length && r.ocs[0].po) {
+      const o = r.ocs[0], suf = SUFIJO_CD[o.proveedor] || '';
+      const mes = (o.cancel || iso(hoy())).slice(0, 7);
+      const u = o.items.reduce((a, x) => a + x.cant, 0);
+      return { file, tipo: 'occd', ocs: r.ocs, lineas: o.items.length, desde: o.cancel, hasta: o.cancel,
+        periodo: 'OC ' + o.po + ' · entrega ' + corta(o.cancel) + (suf ? ' · PANISA ' + suf : ''),
+        nota: num(u) + ' u. · proveedor ' + (o.proveedor || '?'),
+        ruta: `${TIPOS.occd.carpeta}/${mes}/${nombreCD(o, suf)}` };
+    }
+    return { file, tipo: 'otro', nota: 'PDF que no es una OC de Walmart: va a Otros.', ruta: `Otros/${limpio(file.name)}` };
+  }
+  /* Índice de OC a tienda: un JSON por mes de entrega + copia de los últimos 75 días en localStorage
+     (la leen Resumen de Rutas y Desviaciones, que viven en el mismo sitio). */
+  const compactaD = (o, archivo) => ({ po: o.po, tienda: o.tienda, gln: o.gln, fecha: o.fecha, cancel: o.cancel, tipo: o.tipo, total: o.total, unidades: o.unidades,
+    lineas: o.lineas.map((l) => [l.item, l.cant, l.costo]), archivo });
+  async function guardarOCD(r) {
+    const porMes = {};
+    r.ocs.forEach((o) => { const m = (o.cancel || o.fecha || r.hasta).slice(0, 7); (porMes[m] = porMes[m] || []).push(o); });
+    for (const [mes, lista] of Object.entries(porMes)) {
+      const ruta = `${TIPOS.ocd.carpeta}/oc_${mes}.json`;
+      let idx = { version: 1, mes, ocs: {} };
+      try { idx = JSON.parse(await (await leerArchivo(ruta)).text()); } catch (_) {}
+      lista.forEach((o) => { idx.ocs[o.po] = compactaD(o, r.ruta); });
+      idx.actualizado = new Date().toISOString();
+      await escribir(ruta, JSON.stringify(idx));
+    }
+    const ls = lsGet(OCD_LS, { ocs: {} }); ls.ocs = ls.ocs || {};
+    r.ocs.forEach((o) => { ls.ocs[o.po] = compactaD(o, r.ruta); });
+    const corte = iso(sumar(hoy(), -75));
+    Object.keys(ls.ocs).forEach((k) => { if ((ls.ocs[k].cancel || '') < corte) delete ls.ocs[k]; });
+    ls.actualizado = new Date().toISOString();
+    lsSet(OCD_LS, ls);
+  }
+  async function guardarOCCD(r) {
+    const o = r.ocs[0], ruta = `${TIPOS.occd.carpeta}/oc_cd.json`;
+    const reg = { po: o.po, proveedor: o.proveedor, suf: SUFIJO_CD[o.proveedor] || '', cedi: o.cedi, cancel: o.cancel, unidades: o.items.reduce((a, x) => a + x.cant, 0),
+      fecha: o.fecha, items: o.items.map((x) => [x.item, x.cant, x.costo]), archivo: r.ruta, guardada: new Date().toISOString() };
+    let idx = { version: 1, ocs: {} };
+    try { idx = JSON.parse(await (await leerArchivo(ruta)).text()); } catch (_) {}
+    const ant = idx.ocs[o.po]; if (ant && ant.cargada) reg.cargada = ant.cargada;
+    /* En el archivo va también la distribución por tienda (para Desviaciones); en localStorage no, para no llenarlo. */
+    idx.ocs[o.po] = { ...reg, dist: Object.fromEntries(o.items.map((x) => [x.item, x.dist])) }; idx.actualizado = reg.guardada;
+    await escribir(ruta, JSON.stringify(idx));
+    const ls = lsGet(OCCD_LS, { ocs: {} }); ls.ocs = ls.ocs || {}; ls.ocs[o.po] = { ...(ls.ocs[o.po] || {}), ...reg };
+    const corte = iso(sumar(hoy(), -75));
+    Object.keys(ls.ocs).forEach((k) => { if ((ls.ocs[k].cancel || '') < corte) delete ls.ocs[k]; });
+    lsSet(OCCD_LS, ls);
+  }
   function walmart(tipo, file, filas, pedido, hi) {
     const f = pedido ? new Date(+pedido[1], +pedido[2] - 1, +pedido[3], 12) : new Date(file.lastModified);
     const sem = semanaAnterior(new Date(f.getFullYear(), f.getMonth(), f.getDate(), 12));
@@ -189,6 +271,7 @@
     const n = limpio(r.file.name);
     if (tipo === 'otro') return `Otros/${n}`;
     if (tipo === 'items') return 'Tablas/Item_NBR.xlsx';
+    if (tipo === 'ocd' || tipo === 'occd') return r.ruta && r.tipo === tipo ? r.ruta : `${TIPOS[tipo].carpeta}/${(r.hasta || iso(hoy())).slice(0, 7)}/${n}`;
     if (tipo === 'diario') return `${TIPOS.diario.carpeta}/${(r.hasta || iso(hoy())).slice(0, 7)}/${n}`;
     if ((tipo === 'bodega' || tipo === 'despacho') && r.desde) return `${TIPOS[tipo].carpeta}/${tipo === 'bodega' ? 'Bodega' : 'Despacho'}_${r.desde}_al_${r.hasta}.xlsx`;
     if ((tipo === 'oh' || tipo === 'dev') && r.sem) return tipo === 'dev' ? `${TIPOS.dev.carpeta}/Dev_SMWM_${r.sem}.xlsx` : `${TIPOS.oh.carpeta}/OH_WM${r.sem}.xlsx`;
@@ -237,7 +320,11 @@
       if (r.leyendo || r.guardado) continue;
       try {
         if (r.tipo === 'items') { await importarItems(r.file, true); await guardarItems(); r.guardado = true; r.error = null; ok++; continue; }
+        if ((r.tipo === 'ocd' || r.tipo === 'occd') && !r.ocs) throw new Error('No es un PDF de OC que reconozca.');
         await escribir(r.ruta, r.file);
+        if (r.tipo === 'ocd') await guardarOCD(r);
+        if (r.tipo === 'occd') await guardarOCCD(r);
+        if (r.glns && Object.keys(r.glns).length) lsSet(GLN_LS, { ...lsGet(GLN_LS, {}), ...r.glns });
         r.guardado = true; r.error = null; ok++;
         registrar(r);
         if (r.tipo === 'bodega' && r.precios && Object.keys(r.precios).length) {

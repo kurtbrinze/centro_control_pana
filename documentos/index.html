@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.4';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.5';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Documentos · Centro de Control</title>
@@ -77,8 +77,8 @@ select{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border
 
   <section data-panel="cargar">
     <div class="card">
-      <div class="zona" id="zona"><b>Arrastra aquí los archivos</b> o toca para elegirlos (por ejemplo, de Descargas).<br><span class="muted">Crudos de bodega y despacho (diarios o de 4 semanas), OH Semana Ant y Dev SMWM de Walmart.</span></div>
-      <input type="file" id="archivos" multiple accept=".xlsx,.xls,.xlsm,.csv" class="oculto">
+      <div class="zona" id="zona"><b>Arrastra aquí los archivos</b> o toca para elegirlos (por ejemplo, de Descargas).<br><span class="muted">Crudos de bodega y despacho (diarios o de 4 semanas), OH Semana Ant y Dev SMWM de Walmart, y los PDF de OC de Walmart (tiendas y CEDI).</span></div>
+      <input type="file" id="archivos" multiple accept=".xlsx,.xls,.xlsm,.csv,.pdf" class="oculto">
       <div id="lista"></div>
     </div>
   </section>
@@ -107,6 +107,7 @@ select{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border
   </section>
 </div>
 <script src="items-inicial.js"></script>
+<script src="oc-pdf.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
