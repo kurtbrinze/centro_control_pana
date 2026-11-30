@@ -6,6 +6,7 @@
      Despachos diarios/AAAA-MM/  el nombre original (AM, cierre…)
      Walmart venta/       OH_WM<semana>.xlsx      (OH Semana Ant: venta POS por tienda e item)
      Devoluciones Walmart/ Dev_SMWM_<semana>.xlsx
+     Walmart RTL/ RTL_AAAA-MM-DD.xlsx · Walmart FCST/ FCST_AAAA-MM-DD.xlsx · Walmart Instock/ (copia en la carpeta de Desviaciones)
      OC Walmart D/AAAA-MM/ PDF de OC a tienda (tipo 0037) + OC Walmart D/oc_AAAA-MM.json (por fecha de entrega)
      OC Walmart CD/AAAA-MM/ PDF de OC a CEDI ("2301070226 Jue 03_2.pdf") + OC Walmart CD/oc_cd.json
      Otros/               lo que no se reconoce
@@ -108,12 +109,15 @@
     diario: { nombre: 'Crudo diario de despachos', corto: 'Despacho diario', carpeta: 'Despachos diarios', cada: 'diario', usa: 'Resumen de Rutas' },
     oh: { nombre: 'OH Semana Ant (venta Walmart)', corto: 'Venta Walmart', carpeta: 'Walmart venta', cada: 'semanal', usa: 'Devoluciones contra venta' },
     dev: { nombre: 'Devoluciones Walmart', corto: 'Devoluciones WM', carpeta: 'Devoluciones Walmart', cada: 'semanal', usa: 'Devoluciones contra venta' },
+    rtl: { nombre: 'RTL / DSS de Walmart (inventario)', corto: 'RTL Walmart', carpeta: 'Walmart RTL', cada: 'diario', usa: 'Desviaciones (inventario, quiebres y OC manuales)', pref: 'RTL' },
+    fcst: { nombre: 'FCST de Walmart', corto: 'FCST Walmart', carpeta: 'Walmart FCST', cada: 'miercoles', usa: 'Desviaciones (Ajuste FCST y sesgo)', pref: 'FCST' },
+    instock: { nombre: 'Instock 35 días', corto: 'Instock 35 días', carpeta: 'Walmart Instock', cada: null, usa: 'Desviaciones (demanda de respaldo)', pref: 'Instock' },
     ocd: { nombre: 'OC Walmart a tiendas (PDF)', corto: 'OC Walmart D', carpeta: 'OC Walmart D', cada: 'diario', usa: 'Resumen de Rutas (Fill Rate) y Desviaciones (análisis de OC)' },
     occd: { nombre: 'OC Walmart a CEDI (PDF)', corto: 'OC Walmart CD', carpeta: 'OC Walmart CD', cada: null, usa: 'Entregas a CEDI (Ingreso de pedidos) y Desviaciones' },
     items: { nombre: 'Tabla Item NBR (Walmart → clave)', corto: 'Tabla Item NBR', carpeta: 'Tablas', cada: null, usa: 'Documentos, Desviaciones' },
     otro: { nombre: 'Otro documento', corto: 'Otro', carpeta: 'Otros', cada: null, usa: '' },
   };
-  const ORDEN_FALTA = ['bodega', 'despacho', 'oh', 'dev', 'diario', 'ocd'];
+  const ORDEN_FALTA = ['bodega', 'despacho', 'oh', 'dev', 'rtl', 'fcst', 'diario', 'ocd'];
 
   /* ---------- SheetJS ---------- */
   let cargaX = null;
@@ -134,6 +138,16 @@
     // Reportes de Walmart (Retail Link): título, fecha de pedido y encabezados en la fila ~20
     const pedido = arriba.match(/Requested[^:]*:\s*\([^)]*\)\s*(\d{4})\s+(\d{2})\s+(\d{2})/i);
     const filaEnc = (claves) => filas.findIndex((f, i) => i < 40 && f && claves.every((k) => f.map(norm).includes(k)));
+    /* Reportes de Retail Link que usa Desviaciones: RTL (DSS), FCST e Instock. Van a su carpeta en Crudos y
+       se deja una copia en la carpeta de Desviaciones (RTL, FCST, Instock). */
+    const rl = filaEnc(['storenbr', 'currstronorderqty']) >= 0 ? 'rtl' : filaEnc(['storenbr', 'primeitemnbr', 'week01forecast']) >= 0 ? 'fcst' : filaEnc(['storenbr', 'vtdiariaprom']) >= 0 ? 'instock' : null;
+    if (rl) {
+      const f = pedido ? new Date(+pedido[1], +pedido[2] - 1, +pedido[3], 12) : new Date(file.lastModified);
+      const d = iso(new Date(f.getFullYear(), f.getMonth(), f.getDate(), 12));
+      const hi = filaEnc(['storenbr']);
+      const lineas = hi >= 0 ? filas.slice(hi + 1).filter((r) => r && r.some((c) => c != null)).length : 0;
+      return { file, tipo: rl, desde: d, hasta: d, lineas, periodo: (pedido ? 'Pedido ' : 'Archivo del ') + corta(d), ruta: `${TIPOS[rl].carpeta}/${TIPOS[rl].pref}_${d}.xlsx` };
+    }
     if (/Devoluciones/i.test(arriba) || filaEnc(['storenbr', 'itemnbr', 'devtotal']) >= 0) {
       return walmart('dev', file, filas, pedido, filaEnc(['storenbr', 'itemnbr']));
     }
@@ -271,6 +285,7 @@
     const n = limpio(r.file.name);
     if (tipo === 'otro') return `Otros/${n}`;
     if (tipo === 'items') return 'Tablas/Item_NBR.xlsx';
+    if (TIPOS[tipo].pref) return `${TIPOS[tipo].carpeta}/${TIPOS[tipo].pref}_${r.hasta || iso(hoy())}.xlsx`;
     if (tipo === 'ocd' || tipo === 'occd') return r.ruta && r.tipo === tipo ? r.ruta : `${TIPOS[tipo].carpeta}/${(r.hasta || iso(hoy())).slice(0, 7)}/${n}`;
     if (tipo === 'diario') return `${TIPOS.diario.carpeta}/${(r.hasta || iso(hoy())).slice(0, 7)}/${n}`;
     if ((tipo === 'bodega' || tipo === 'despacho') && r.desde) return `${TIPOS[tipo].carpeta}/${tipo === 'bodega' ? 'Bodega' : 'Despacho'}_${r.desde}_al_${r.hasta}.xlsx`;
@@ -331,7 +346,7 @@
           const cur = lsGet('rz.preciosWM', null);
           if (!cur || r.hasta >= (cur.hasta || '')) lsSet('rz.preciosWM', { desde: r.desde, hasta: r.hasta, precios: r.precios, archivo: r.ruta });
         }
-        if (r.tipo === 'oh' || r.tipo === 'dev') r.desv = await copiarADesviaciones(r);
+        if (DESV_SUB[r.tipo]) r.desv = await copiarADesviaciones(r);
       } catch (e) { r.error = e.message || String(e); }
     }
     pintarLista();
@@ -348,6 +363,7 @@
      Desviaciones lee Venta Semanal y Devoluciones de su carpeta «IA Analisis Desviaciones».
      Dentro del centro vive en el mismo sitio: se usa la carpeta que ya eligió (IndexedDB
      'analisis-desviaciones', clave 'dir') y se deja ahí una copia, sin crear la base si no existe. */
+  const DESV_SUB = { oh: 'Venta Semanal', dev: 'Devoluciones', rtl: 'RTL', fcst: 'FCST', instock: 'Instock' };
   async function carpetaDesviaciones() {
     try {
       const d = await new Promise((ok, mal) => { const r = indexedDB.open('analisis-desviaciones', 1); r.onupgradeneeded = () => r.transaction.abort(); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
@@ -361,7 +377,7 @@
       const m = { mode: 'readwrite' };
       let p = await h.queryPermission(m); if (p !== 'granted') p = await h.requestPermission(m);
       if (p !== 'granted') return 'permiso';
-      const sub = await h.getDirectoryHandle(r.tipo === 'oh' ? 'Venta Semanal' : 'Devoluciones', { create: true });
+      const sub = await h.getDirectoryHandle(DESV_SUB[r.tipo], { create: true });
       const fh = await sub.getFileHandle(r.ruta.split('/').pop(), { create: true });
       const w = await fh.createWritable(); await w.write(r.file); await w.close();
       return 'ok';
@@ -397,6 +413,8 @@
     const porSem = (m) => { const y = +m[1].slice(0, 4), w = +m[1].slice(4); const d = sumar(inicioWM(y), (w - 1) * 7); return { sem: m[1], desde: iso(d), hasta: iso(sumar(d, 6)) }; };
     await ver('oh', 'Walmart venta', /^OH_WM(\d{6})/i, porSem);
     await ver('dev', 'Devoluciones Walmart', /^Dev_SMWM_(\d{6})/i, porSem);
+    await ver('rtl', 'Walmart RTL', /^RTL_(\d{4}-\d{2}-\d{2})/i, (m) => ({ desde: m[1], hasta: m[1] }));
+    await ver('fcst', 'Walmart FCST', /^FCST_(\d{4}-\d{2}-\d{2})/i, (m) => ({ desde: m[1], hasta: m[1] }));
     // Diarios: el archivo más nuevo de la carpeta del mes (o del anterior)
     for (const mes of [iso(hoy()).slice(0, 7), iso(sumar(hoy(), -28)).slice(0, 7)]) {
       let d; try { d = await subcarpeta('Despachos diarios/' + mes, false); } catch (_) { continue; }
@@ -413,6 +431,10 @@
       return x.hasta >= uv ? { p: 'g', t: 'Al día' } : { p: 'r', t: 'Falta la semana al ' + corta(uv) };
     }
     const h = hoy(), hi = iso(h);
+    if (TIPOS[tipo].cada === 'miercoles') {
+      const mie = iso(sumar(h, -((h.getDay() + 4) % 7)));
+      return x.hasta >= mie ? { p: 'g', t: 'Al día' } : { p: 'r', t: 'Falta el del miércoles ' + corta(mie) };
+    }
     if (x.hasta >= hi) return { p: 'g', t: 'Hoy' };
     if (h.getDay() === 0 && x.hasta >= iso(sumar(h, -1))) return { p: 'g', t: 'Al día' };
     return { p: 'a', t: 'Falta el de hoy' };
@@ -421,8 +443,8 @@
     const reg = registro();
     $('#falta').innerHTML = `<table class="tb"><thead><tr><th>Documento</th><th>Cada cuánto</th><th>Lo último</th><th>Archivo</th><th>Lo usa</th><th class="r">Estado</th></tr></thead><tbody>${ORDEN_FALTA.map((k) => {
       const t = TIPOS[k], x = reg[k], e = estadoDe(k, x);
-      const ult = !x ? '—' : x.sem ? 'Sem ' + x.sem + ' · al ' + corta(x.hasta) : x.desde ? corta(x.desde) + ' al ' + corta(x.hasta) : corta(x.hasta);
-      return `<tr><td>${esc(t.nombre)}</td><td>${t.cada === 'semanal' ? 'Sábado' : 'Diario'}</td><td>${esc(ult)}</td><td class="mono">${esc(x ? x.archivo : '')}</td><td class="muted">${esc(t.usa)}</td><td class="r"><span class="pill ${e.p}">${esc(e.t)}</span></td></tr>`;
+      const ult = !x ? '—' : x.sem ? 'Sem ' + x.sem + ' · al ' + corta(x.hasta) : x.desde && x.desde !== x.hasta ? corta(x.desde) + ' al ' + corta(x.hasta) : corta(x.hasta);
+      return `<tr><td>${esc(t.nombre)}</td><td>${t.cada === 'semanal' ? 'Sábado' : t.cada === 'miercoles' ? 'Miércoles' : 'Diario'}</td><td>${esc(ult)}</td><td class="mono">${esc(x ? x.archivo : '')}</td><td class="muted">${esc(t.usa)}</td><td class="r"><span class="pill ${e.p}">${esc(e.t)}</span></td></tr>`;
     }).join('')}</tbody></table>${carpeta ? '' : '<p class="msg">Elige la carpeta Crudos para revisar lo que ya hay guardado.</p>'}`;
   }
 
