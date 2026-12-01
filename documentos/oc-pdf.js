@@ -431,13 +431,76 @@ function ocsTienda(lines) {
   return ocs;
 }
 
-/* Devuelve { clase:'D'|'CD'|null, ocs:[…] }. */
+/* Texto por líneas con pdf.js (PDF generados con otras herramientas, p. ej. IronPdf, cuyas fuentes el
+   lector propio no decodifica). Agrupa por altura y une con espacio cuando hay hueco. */
+async function lineasPdfjs(bytes) {
+  const lib = G.pdfjsLib; if (!lib) return [];
+  const doc = await lib.getDocument({ data: bytes.slice(0), isEvalSupported: false }).promise;
+  const out = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const tc = await (await doc.getPage(n)).getTextContent();
+    const its = tc.items.filter((i) => i.str && i.str.trim()).map((i) => ({ x: i.transform[4], y: i.transform[5], w: i.width, t: i.str }));
+    its.sort((a, b) => b.y - a.y || a.x - b.x);
+    const filas = [];
+    for (const i of its) { const f = filas.find((r) => Math.abs(r.y - i.y) <= 2.5); if (f) f.it.push(i); else filas.push({ y: i.y, it: [i] }); }
+    filas.sort((a, b) => b.y - a.y);
+    for (const f of filas) {
+      f.it.sort((a, b) => a.x - b.x);
+      let s = '', fin = null;
+      for (const i of f.it) { if (fin != null && i.x - fin > 1.5 && !s.endsWith(' ')) s += ' '; s += i.t; fin = i.x + i.w; }
+      out.push(s.replace(/\s+/g, ' ').trim());
+    }
+  }
+  return out;
+}
+/* Formato en inglés (varias OC en un PDF): 0037 = a tienda (Ship To «SUPERCENTER n»), 0073/0033 = a CEDI
+   (Ship To «STORE n», con distribución por tienda). */
+function ocsIngles(lines) {
+  const ocs = []; let oc = null, it = null, dist = false;
+  for (const raw of lines) {
+    const l = raw.replace(/\s+/g, ' ').trim(); let m;
+    if ((m = l.match(/^Purchase Order Number (\d{6,})\s*(.*)$/))) {
+      oc = { po: m[1], destino: m[2].trim(), tienda: (m[2].match(/(\d+)\s*$/) || [])[1] || null, gln: null, fecha: null, envio: null, cancel: null, tipo: null, evento: null, proveedor: null, total: 0, unidades: 0, lineas: [] };
+      ocs.push(oc); it = null; dist = false; continue;
+    }
+    if (!oc) continue;
+    if (!oc.gln && (m = l.match(/GLN (\d{13})/))) oc.gln = m[1];
+    if (!oc.fecha && (m = l.match(/^Purchase Order Date (\S+)/))) { oc.fecha = fechaUS(m[1]); continue; }
+    if (!oc.envio && (m = l.match(/^Ship Date (\S+)/))) { oc.envio = fechaUS(m[1]); continue; }
+    if (!oc.cancel && (m = l.match(/^Cancel Date (\S+)/))) { oc.cancel = fechaUS(m[1]); continue; }
+    if (!oc.tipo && (m = l.match(/^Order Type (\d+)/))) { oc.tipo = m[1]; continue; }
+    if (!oc.evento && (m = l.match(/^Promotional Event (.+?)(?: Guatemala.*| Operadora.*| \d+ calle.*)?$/))) oc.evento = m[1].trim();
+    if (!oc.proveedor && (m = l.match(/Supplier Number (\d+)/))) oc.proveedor = m[1];
+    if ((m = l.match(/^(\d{3}) (\d{6,9}) (\d{13}) \(GTIN-? ?(.*?) (\d+) EA \d+ ?\/ ?\d+ ([\d.,]+) ([\d.,]+)$/))) {
+      it = { item: String(Number(m[2])), gtin: m[3], prov: m[4].split(' ')[0], cant: Number(m[5]), costo: numero(m[6]), ext: numero(m[7]), dist: [] };
+      oc.lineas.push(it); dist = false; continue;
+    }
+    if (/^Distribution\b/.test(l)) { dist = true; continue; }
+    if (dist && it && /^\d+( \d+)+$/.test(l)) { const n = l.split(' ').map(Number); if (n.length % 2 === 0) for (let k = 0; k < n.length; k += 2) it.dist.push([n[k], n[k + 1]]); continue; }
+    if ((m = l.match(/^Total Order Amount \((?:After|Before) Adjustments\) ([\d.,]+)/))) { oc.total = numero(m[1]); dist = false; continue; }
+    if ((m = l.match(/^Total Units Ordered (\d+)/))) { oc.unidades = Number(m[1]); dist = false; continue; }
+  }
+  return ocs;
+}
+const esCD = (o) => /^STORE\b/i.test(o.destino || '') || (o.tipo && o.tipo !== '0037') || o.lineas.some((l) => l.dist.length);
+const aCD = (o) => ({ po: o.po, cedi: o.tienda, proveedor: o.proveedor, fecha: o.fecha, cancel: o.cancel, unidades: o.unidades, total: o.total,
+  items: o.lineas.map((l) => ({ item: l.item, gtin: l.gtin, costo: l.costo, cant: l.dist.length ? l.dist.reduce((a, p) => a + p[1], 0) : l.cant, dist: l.dist })) });
+
+/* Devuelve { clase:'D'|'CD'|'MIX'|null, ocs:[…] (a tienda), cds:[…] (a CEDI) }. */
 async function leerOC(bytes) {
-  const lines = await parsePdf(bytes, inflar);
+  let lines = [];
+  try { lines = await parsePdf(bytes, inflar); } catch (_) { lines = []; }
+  if (!lines.some((l) => /Purchase Order Number/.test(l))) {
+    const pl = await lineasPdfjs(bytes);
+    const todas = ocsIngles(pl).filter((o) => o.cancel);
+    const ocs = todas.filter((o) => !esCD(o)), cds = todas.filter(esCD).map(aCD);
+    if (!todas.length) return { clase: null, ocs: [] };
+    return { clase: cds.length && ocs.length ? 'MIX' : cds.length ? 'CD' : 'D', ocs, cds, formato: 'ingles' };
+  }
   const txt = lines.join('\n');
   if (/Fecha De Cancelacion/.test(txt) && /Purchase Order Number/.test(txt)) {
     const ocs = ocsTienda(lines);
-    return { clase: 'D', ocs, lineasPdf: lines.length };
+    return { clase: 'D', ocs, cds: [], lineasPdf: lines.length };
   }
   if (/Cancel Date/.test(txt) && /Purchase Order Number/.test(txt)) {
     const h = extractHeaderInfo(lines);
@@ -450,9 +513,10 @@ async function leerOC(bytes) {
     }
     const cd = h.cancelDate ? h.cancelDate.y + '-' + String(h.cancelDate.m).padStart(2, '0') + '-' + String(h.cancelDate.d).padStart(2, '0') : null;
     const fo = (txt.match(/Purchase Order Date\s+(\d{1,2}\/\d{1,2}\/\d{4})/) || [])[1];
-    return { clase: 'CD', ocs: [{ po: h.poNumber, cedi: h.shipStore, proveedor: h.supplierNumber, fecha: fechaUS(fo), cancel: cd, items }] };
+    const o1 = { po: h.poNumber, cedi: h.shipStore, proveedor: h.supplierNumber, fecha: fechaUS(fo), cancel: cd, items };
+    return { clase: 'CD', ocs: [o1], cds: [o1] };
   }
   return { clase: null, ocs: [] };
 }
-G.RZOC = { leerOC, parsePdf: (b) => parsePdf(b, inflar) };
+G.RZOC = { leerOC, parsePdf: (b) => parsePdf(b, inflar), lineasPdfjs, ocsIngles };
 })(typeof window !== 'undefined' ? window : globalThis);

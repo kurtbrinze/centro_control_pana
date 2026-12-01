@@ -209,7 +209,9 @@
   async function reconocerPdf(file) {
     if (!window.RZOC) throw new Error('No se pudo cargar el lector de PDF.');
     const r = await window.RZOC.leerOC(new Uint8Array(await file.arrayBuffer()));
-    if (r.clase === 'D' && r.ocs.length) {
+    /* OC a CEDI que vienen dentro del PDF de directas (formato en inglés): se guardan en el índice de CEDI. */
+    const cdsExtra = r.clase === 'MIX' ? r.cds : [];
+    if ((r.clase === 'D' || r.clase === 'MIX') && r.ocs.length) {
       const glns = lsGet(GLN_LS, {});
       r.ocs.forEach((o) => { if (!o.tienda && o.gln && glns[o.gln]) o.tienda = glns[o.gln]; });
       const fechas = r.ocs.map((o) => o.cancel).filter(Boolean).sort();
@@ -222,14 +224,22 @@
       const mes = (emit[emit.length - 1] || iso(hoy())).slice(0, 7);
       return { file, tipo: 'ocd', ocs: r.ocs, lineas: r.ocs.length, desde: emit[0], hasta: emit[emit.length - 1],
         periodo: r.ocs.length + ' OC · entrega ' + (fechas[0] === fechas[fechas.length - 1] ? corta(fechas[0]) : corta(fechas[0]) + ' al ' + corta(fechas[fechas.length - 1])),
-        nota: num(u) + ' u. · ' + (nuevas === r.ocs.length ? 'todas nuevas' : nuevas + ' nuevas, ' + (r.ocs.length - nuevas) + ' ya estaban') + (sinT ? ' · ' + sinT + ' sin número de tienda (se completa con el GLN del crudo diario)' : ''),
+        nota: num(u) + ' u. · ' + (nuevas === r.ocs.length ? 'todas nuevas' : nuevas + ' nuevas, ' + (r.ocs.length - nuevas) + ' ya estaban') + (sinT ? ' · ' + sinT + ' sin número de tienda (se completa con el GLN del crudo diario)' : '')
+          + (cdsExtra.length ? ' · además ' + cdsExtra.length + ' OC a CEDI (' + cdsExtra.map((o) => o.po).join(', ') + ')' : ''),
+        cds: cdsExtra, formatoIngles: r.formato === 'ingles',
         ruta: `${TIPOS.ocd.carpeta}/${mes}/${limpio(file.name)}` };
+    }
+    if (r.clase === 'CD' && r.formato === 'ingles' && r.cds.length) {
+      const f = r.cds.map((o) => o.cancel).sort(), mes = (r.cds.map((o) => o.fecha).sort().pop() || iso(hoy())).slice(0, 7);
+      return { file, tipo: 'occd', ocs: r.cds, cds: r.cds, formatoIngles: true, lineas: r.cds.length, desde: f[0], hasta: f[f.length - 1],
+        periodo: r.cds.length + ' OC a CEDI · entrega ' + corta(f[0]), nota: r.cds.map((o) => o.po + (SUFIJO_CD[o.proveedor] ? ' (PANISA ' + SUFIJO_CD[o.proveedor] + ')' : '')).join(', '),
+        ruta: `${TIPOS.occd.carpeta}/${mes}/${limpio(file.name)}` };
     }
     if (r.clase === 'CD' && r.ocs.length && r.ocs[0].po) {
       const o = r.ocs[0], suf = SUFIJO_CD[o.proveedor] || '';
       const mes = (o.cancel || iso(hoy())).slice(0, 7);
       const u = o.items.reduce((a, x) => a + x.cant, 0);
-      return { file, tipo: 'occd', ocs: r.ocs, lineas: o.items.length, desde: o.cancel, hasta: o.cancel,
+      return { file, tipo: 'occd', ocs: r.ocs, cds: r.ocs, lineas: o.items.length, desde: o.cancel, hasta: o.cancel,
         periodo: 'OC ' + o.po + ' · entrega ' + corta(o.cancel) + (suf ? ' · PANISA ' + suf : ''),
         nota: num(u) + ' u. · proveedor ' + (o.proveedor || '?'),
         ruta: `${TIPOS.occd.carpeta}/${mes}/${nombreCD(o, suf)}` };
@@ -258,17 +268,26 @@
     ls.actualizado = new Date().toISOString();
     lsSet(OCD_LS, ls);
   }
+  /* Índice de OC a CEDI. El PDF que se carga en Ingreso Pedidos (Envíos al CD) es el de la OC sola; si la OC
+     vino dentro del PDF de directas (formato en inglés), se guardan sus datos pero se conserva el PDF propio
+     si ya estaba, y si no, queda sin PDF para Ingreso hasta que se suelte el de la OC. */
   async function guardarOCCD(r) {
-    const o = r.ocs[0], ruta = `${TIPOS.occd.carpeta}/oc_cd.json`;
-    const reg = { po: o.po, proveedor: o.proveedor, suf: SUFIJO_CD[o.proveedor] || '', cedi: o.cedi, cancel: o.cancel, unidades: o.items.reduce((a, x) => a + x.cant, 0),
-      fecha: o.fecha, items: o.items.map((x) => [x.item, x.cant, x.costo]), archivo: r.ruta, guardada: new Date().toISOString() };
+    const ruta = `${TIPOS.occd.carpeta}/oc_cd.json`;
     let idx = { version: 1, ocs: {} };
     try { idx = JSON.parse(await (await leerArchivo(ruta)).text()); } catch (_) {}
-    const ant = idx.ocs[o.po]; if (ant && ant.cargada) reg.cargada = ant.cargada;
-    /* En el archivo va también la distribución por tienda (para Desviaciones); en localStorage no, para no llenarlo. */
-    idx.ocs[o.po] = { ...reg, dist: Object.fromEntries(o.items.map((x) => [x.item, x.dist])) }; idx.actualizado = reg.guardada;
+    const ls = lsGet(OCCD_LS, { ocs: {} }); ls.ocs = ls.ocs || {};
+    for (const o of (r.cds || [])) {
+      if (!o.po) continue;
+      const ant = idx.ocs[o.po];
+      const archivo = r.formatoIngles ? (ant && ant.archivo && !ant.sinPdf ? ant.archivo : null) : r.ruta;
+      const reg = { po: o.po, proveedor: o.proveedor, suf: SUFIJO_CD[o.proveedor] || '', cedi: o.cedi, cancel: o.cancel, unidades: o.items.reduce((a, x) => a + x.cant, 0),
+        fecha: o.fecha, items: o.items.map((x) => [x.item, x.cant, x.costo]), archivo, sinPdf: !archivo, origen: r.formatoIngles ? r.ruta : undefined, guardada: new Date().toISOString() };
+      if (ant && ant.cargada) reg.cargada = ant.cargada;
+      /* En el archivo va también la distribución por tienda (para Desviaciones); en localStorage no, para no llenarlo. */
+      idx.ocs[o.po] = { ...reg, dist: Object.fromEntries(o.items.map((x) => [x.item, x.dist])) }; idx.actualizado = reg.guardada;
+      ls.ocs[o.po] = { ...(ls.ocs[o.po] || {}), ...reg };
+    }
     await escribir(ruta, JSON.stringify(idx));
-    const ls = lsGet(OCCD_LS, { ocs: {} }); ls.ocs = ls.ocs || {}; ls.ocs[o.po] = { ...(ls.ocs[o.po] || {}), ...reg };
     const corte = iso(sumar(hoy(), -75));
     Object.keys(ls.ocs).forEach((k) => { if ((ls.ocs[k].cancel || '') < corte) delete ls.ocs[k]; });
     lsSet(OCCD_LS, ls);
@@ -337,7 +356,7 @@
         if (r.tipo === 'items') { await importarItems(r.file, true); await guardarItems(); r.guardado = true; r.error = null; ok++; continue; }
         if ((r.tipo === 'ocd' || r.tipo === 'occd') && !r.ocs) throw new Error('No es un PDF de OC que reconozca.');
         await escribir(r.ruta, r.file);
-        if (r.tipo === 'ocd') await guardarOCD(r);
+        if (r.tipo === 'ocd') { await guardarOCD(r); if (r.cds && r.cds.length) await guardarOCCD(r); }
         if (r.tipo === 'occd') await guardarOCCD(r);
         if (r.glns && Object.keys(r.glns).length) lsSet(GLN_LS, { ...lsGet(GLN_LS, {}), ...r.glns });
         r.guardado = true; r.error = null; ok++;
