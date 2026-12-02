@@ -640,7 +640,7 @@
       <div class="card"><h2>Por clave</h2><p class="sub">Venta y devoluciones de la semana por clave e item (cada canal por separado).</p>${tablaHTML('semClave', colsClave, porItem, { orden: { k: 'vt', d: -1 }, total: { clave: 'Total', vt: n0(D.vt), dev: n0(D.dev), pd: pct2(D.vt ? D.dev / D.vt : null) } })}</div>
       <div class="card"><div class="fila" style="justify-content:space-between"><h2>Tendencia</h2><div class="fila"><label>Semanas <select id="nGraf">${[8, 13, 26, 52].map((n) => `<option${n === (UI.nGraf || 13) ? ' selected' : ''}>${n}</option>`).join('')}</select></label><button class="btn sec" id="gVenta">Compartir venta y devoluciones</button><button class="btn sec" id="gFR">Compartir Fill Rate</button></div></div>
         <div id="graf" style="margin-top:10px;display:grid;gap:10px"></div></div>
-      <div class="card"><div class="fila" style="justify-content:space-between"><h2>Mensaje de WhatsApp</h2><div class="fila"><button class="btn" id="wCopiar">Copiar texto</button><button class="btn sec" id="wEnviar">Abrir WhatsApp</button></div></div>
+      <div class="card"><div class="fila" style="justify-content:space-between"><h2>Mensaje de WhatsApp</h2><div class="fila"><button class="btn" id="wCopiar">Copiar texto</button><button class="btn sec" id="wEnviar">Enviar por WhatsApp</button></div></div>
         <textarea id="wTexto" style="width:100%;min-height:320px;margin-top:10px;background:var(--s2);color:var(--tx);border:1px solid var(--line2);border-radius:8px;padding:10px;font:13px/1.5 ui-monospace,Consolas,monospace">${esc(textoWhatsApp(UI.sem))}</textarea></div>
       <div class="card"><h2>Fill Rate por OC del CEDI · semana ${UI.sem}</h2><p class="sub">Pedido OC contra lo que quedó en Enviar en la pestaña OC Table de cada Excel de cálculo de envío.${FR && FR.cdError ? ' ' + esc(FR.cdError) : ''}${FR ? ' Calculado ' + new Date(FR.calculado).toLocaleString('es-GT') + '.' : ' Presiona «Actualizar Fill Rate».'}</p>
         ${F.cd.length ? tablaHTML('frCD', colsOC, F.cd, { orden: { k: 'fecha', d: 1 }, total: totOC(F.cd) }) : '<p class="muted">Sin OC del CEDI en esta semana.</p>'}</div>`;
@@ -654,7 +654,17 @@
     $('#gVenta').onclick = async () => { $('#semMsg').textContent = await compartirCanvas(c1, `Venta y devoluciones ${UI.sem}.png`); };
     $('#gFR').onclick = async () => { $('#semMsg').textContent = await compartirCanvas(c2, `Fill Rate ${UI.sem}.png`); };
     $('#wCopiar').onclick = async () => { try { await navigator.clipboard.writeText($('#wTexto').value); $('#semMsg').textContent = 'Texto copiado: pégalo en WhatsApp.'; } catch (_) { $('#wTexto').select(); document.execCommand('copy'); } };
-    $('#wEnviar').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent($('#wTexto').value), '_blank');
+    /* Como Entregas a CEDI y Resumen Rutas: menú Compartir del sistema (en la laptop, la app de WhatsApp);
+       si el equipo no lo tiene, se abre la app de WhatsApp directo con el texto. */
+    $('#wEnviar').onclick = async () => {
+      const text = $('#wTexto').value;
+      if (navigator.share && (!navigator.canShare || navigator.canShare({ text }))) {
+        try { await navigator.share({ text }); $('#semMsg').textContent = 'Compartido.'; return; } catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+      try { await navigator.clipboard.writeText(text); } catch (_) {}
+      location.href = 'whatsapp://send?text=' + encodeURIComponent(text);
+      $('#semMsg').textContent = 'Abriendo la app de WhatsApp (el texto también quedó copiado).';
+    };
   }
 
   /* ---------- pantalla ---------- */
