@@ -52,19 +52,16 @@
   let IT = null; // item → {clave, tipo, cid, desc}
   let CONTRA = null; // 'clave|tipo' → item
   function cargarItems() {
-    IT = new Map(); CONTRA = new Map();
+    IT = new Map(); CONTRA = new Map(); cambio();
     items().forEach((x) => { IT.set(x.item, x); const k = x.clave + '|' + x.tipo; if (!CONTRA.has(k) || x.activo) CONTRA.set(k, x.item); });
   }
-  /* Tienda → { tipo 33|37, canal, formato, nombre }: el maestro de tiendas (STRNBR) y, para las
-     que no estén, el que deja Desviaciones (rz.tiendasWM). */
+  /* Tienda → { tipo 33|37, canal, formato, nombre, gln, estado, dirección, nota }. */
   let TI = null;
   function cargarTiendas() {
-    TI = new Map();
-    const tw = lsGet('rz.tiendasWM', {}) || {};
-    Object.entries(tw).forEach(([s, t]) => TI.set(s, { tipo: /cross/i.test(t.canal) ? 33 : t.canal ? 37 : null, canal: t.canal || '', formato: t.formato || '', nombre: t.nombre || '' }));
-    Object.entries(window.TIENDAS_INICIAL || {}).forEach(([s, t]) => TI.set(s, { ...t, tipo: t.tipo || (/cross/i.test(t.canal) ? 33 : 37), canal: t.canal || '', formato: t.formato || '', nombre: t.nombre || '', estado: t.estado || '' }));
-    /* Altas, bajas y cambios hechos en el módulo Tiendas. */
-    Object.entries(lsGet('wm.tiendas', {}) || {}).forEach(([s, t]) => { if (t && t._quitada) TI.delete(s); else TI.set(s, { ...(TI.get(s) || {}), ...t }); });
+    TI = new Map(); cambio();
+    /* El maestro único del Centro (maestro-tiendas.js): STRNBR + los cambios hechos en Tiendas. */
+    Object.entries(window.RZTiendas.lista()).forEach(([s, t]) => TI.set(s, { ...t, canal: t.canal || '', formato: t.formato || '', nombre: t.nombre || '', estado: t.estado || '' }));
+    window.RZTiendas.publicar();
   }
   const tiendaActiva = (t) => !/inactiv/i.test(t.estado || '');
   const tienda = (s) => TI.get(String(s)) || { tipo: null, canal: '', formato: '', nombre: '' };
@@ -82,17 +79,22 @@
   const metaGet = (k) => tx('meta', 'readonly', (s) => s.get(k));
   const metaSet = (k, v) => tx('meta', 'readwrite', (s) => s.put(v, k));
   const DIAS = new Map(); // iso → registro
+  /* Rapidez: los cálculos pesados se guardan hasta que cambian los datos (VER), y cada pantalla
+     sólo se vuelve a dibujar si cambió algo desde la última vez que se vio. */
+  let VER = 0; const MEMO = new Map();
+  const cambio = () => { VER++; MEMO.clear(); };
+  const memo = (k, fn) => { if (!MEMO.has(k)) MEMO.set(k, fn()); return MEMO.get(k); };
   async function cargarDias() {
     DIAS.clear();
     const todos = await tx('dias', 'readonly', (s) => s.getAll());
-    todos.forEach((d) => DIAS.set(d.iso, d));
+    todos.forEach((d) => DIAS.set(d.iso, d)); cambio();
   }
   async function guardarDias(lista) {
     await new Promise((ok, mal) => { const t = DB.transaction('dias', 'readwrite'); const s = t.objectStore('dias'); lista.forEach((d) => s.put(d)); t.oncomplete = ok; t.onerror = () => mal(t.error); });
-    lista.forEach((d) => DIAS.set(d.iso, d));
+    lista.forEach((d) => DIAS.set(d.iso, d)); cambio();
   }
-  const fechas = () => [...DIAS.keys()].sort();
-  const conOH = () => fechas().filter((f) => Object.values(DIAS.get(f).c).some((v) => v[0] != null));
+  const fechas = () => memo('fechas', () => [...DIAS.keys()].sort());
+  const conOH = () => memo('conOH', () => fechas().filter((f) => Object.values(DIAS.get(f).c).some((v) => v[0] != null)));
 
   /* ---------- carpeta Crudos (la de Documentos) ---------- */
   async function carpetaCrudos(pedir) {
@@ -342,7 +344,8 @@
     return m;
   }
   const NSEM = () => Math.max(1, Math.min(12, +lsGet('wm.nsem', 5) || 5));
-  function promedios() {
+  function promedios() { return memo('prom', promediosCalc); }
+  function promediosCalc() {
     const sems = semanasCompletas(NSEM()), vs = ventaSemanas(sems), out = new Map();
     for (const [k, a] of vs) {
       const con = a.filter((x) => x != null);
@@ -376,10 +379,10 @@
        despachado con ese número de OC (Documentos + crudos diarios de despacho, como en Resumen de Rutas).
      Registro por semana: { wm, desde, hasta, dev: { 'tienda|item': [vc, cliente, total] }, devArchivo, frHist } */
   const SEM = new Map();
-  async function cargarSemanas() { SEM.clear(); (await tx('semanas', 'readonly', (st) => st.getAll())).forEach((w) => SEM.set(w.wm, w)); }
+  async function cargarSemanas() { SEM.clear(); (await tx('semanas', 'readonly', (st) => st.getAll())).forEach((w) => SEM.set(w.wm, w)); cambio(); }
   async function guardarSemanas(lista) {
     await new Promise((ok, mal) => { const t = DB.transaction('semanas', 'readwrite'); const st = t.objectStore('semanas'); lista.forEach((w) => st.put(w)); t.oncomplete = ok; t.onerror = () => mal(t.error); });
-    lista.forEach((w) => SEM.set(w.wm, w));
+    lista.forEach((w) => SEM.set(w.wm, w)); cambio();
   }
   const rangoWM = (wm) => { const y = +String(wm).slice(0, 4), w = +String(wm).slice(4); const d = sumar(inicioWM(y), (w - 1) * 7); return { wm: String(wm), desde: iso(d), hasta: iso(sumar(d, 6)) }; };
   const semana = (wm) => SEM.get(String(wm)) || { ...rangoWM(wm), dev: {} };
@@ -500,7 +503,7 @@
     const cd = await frCD(pedir, msg);
     const dir = crudos ? await frDirecto(crudos, ini, fin) : [];
     await metaSet('fr', { cd: cd.ocs || [], cdError: cd.error || '', dir, calculado: new Date().toISOString() });
-    FR = await metaGet('fr');
+    FR = await metaGet('fr'); cambio();
     msg.textContent = `Fill Rate al día: ${n0((cd.ocs || []).length)} OC del CEDI${cd.error ? ' (' + cd.error + ')' : ''} y ${n0(dir.length)} OC de tiendas directas${crudos ? '' : ' (sin acceso a Crudos)'}.`;
     pintarTodo();
   }
@@ -516,11 +519,13 @@
   }
 
   /* ---------- números de la semana ---------- */
-  function semanasConVenta() {
+  function semanasConVenta() { return memo('scv', semanasConVentaCalc); }
+  function semanasConVentaCalc() {
     const set = new Set(); fechas().forEach((f) => { if (Object.values(DIAS.get(f).c).some((v) => v[1] != null)) set.add(semWM(deIso(f))); });
     return [...set].sort();
   }
-  function datosSemana(wm) {
+  function datosSemana(wm) { return memo('ds' + wm, () => datosSemanaCalc(wm)); }
+  function datosSemanaCalc(wm) {
     const r = rangoWM(wm), venta = new Map();
     for (let f = r.desde; f <= r.hasta; f = sumarIso(f, 1)) { const d = DIAS.get(f); if (!d) continue; for (const [k, v] of Object.entries(d.c)) if (v[1] != null) venta.set(k, (venta.get(k) || 0) + v[1]); }
     const dev = (SEM.get(String(wm)) || {}).dev || {};
@@ -603,6 +608,45 @@
     g.textAlign = 'center'; g.fillStyle = '#555'; g.font = '10px Arial'; datos.forEach((d, i) => g.fillText(String(d.wm).slice(4), bx(i), B + 16));
     return cv;
   }
+  /* Una tabla de la pantalla, tal como se ve (orden y columnas), en imagen para WhatsApp. */
+  function tablaACanvas(tabla, titulo, sub) {
+    const filas = [...tabla.querySelectorAll('tr')].filter((tr) => !tr.querySelector('td[colspan]'));
+    const datos = filas.map((tr) => [...tr.children].map((c) => ({ t: c.textContent.replace(/\s+/g, ' ').trim(), r: c.classList.contains('r'), h: c.tagName === 'TH', b: !!c.querySelector('b') || tr.classList.contains('tot'), neg: !!(c.classList.contains('neg') || c.querySelector('.neg')), pos: !!(c.classList.contains('pos') || c.querySelector('.pos')) })))
+      .filter((f) => f.some((c) => c.t));
+    const nc = Math.max(...datos.map((f) => f.length)), K = 2, P = 14, RH = 26, F = '13px Arial';
+    const cv = document.createElement('canvas'), g = cv.getContext('2d');
+    g.font = 'bold ' + F;
+    const anchos = Array.from({ length: nc }, (_, j) => Math.max(40, ...datos.map((f) => (f[j] ? g.measureText(f[j].t).width : 0))) + 20);
+    const W = Math.max(anchos.reduce((a, b) => a + b, 0) + P * 2, 420), top = sub ? 62 : 46, H = top + datos.length * RH + P + 18;
+    cv.width = W * K; cv.height = H * K; g.scale(K, K);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#111'; g.font = 'bold 16px Arial'; g.textBaseline = 'middle'; g.fillText(titulo, P, 22);
+    if (sub) { g.fillStyle = '#666'; g.font = '12px Arial'; g.fillText(sub, P, 42); }
+    datos.forEach((f, i) => {
+      const y = top + i * RH, enc = f.every((c) => c.h), tot = f[0] && /^total/i.test(f[0].t) || f.every((c) => !c.t || c.b);
+      g.fillStyle = enc ? '#1F2937' : i % 2 ? '#F3F4F6' : '#fff'; g.fillRect(P, y, W - P * 2, RH);
+      if (tot && !enc) { g.strokeStyle = '#111'; g.lineWidth = 1; g.beginPath(); g.moveTo(P, y + 0.5); g.lineTo(W - P, y + 0.5); g.stroke(); }
+      let x = P;
+      f.forEach((c, j) => {
+        g.font = (enc || c.b || tot ? 'bold ' : '') + F;
+        g.fillStyle = enc ? '#fff' : c.neg ? '#B91C1C' : c.pos ? '#15803D' : '#111';
+        g.textAlign = c.r ? 'right' : 'left'; g.fillText(c.t, c.r ? x + anchos[j] - 10 : x + 10, y + RH / 2);
+        x += anchos[j];
+      });
+    });
+    g.textAlign = 'left'; g.fillStyle = '#999'; g.font = '10px Arial'; g.fillText('Walmart Análisis · ' + new Date().toLocaleString('es-GT', { dateStyle: 'short', timeStyle: 'short' }), P, H - 10);
+    return cv;
+  }
+  function wireCompartir(el) {
+    el.querySelectorAll('[data-share]').forEach((b) => {
+      b.onclick = async () => {
+        const card = b.closest('.card'), t = card && card.querySelector('table'); if (!t) return;
+        const tit = b.dataset.share, cv = tablaACanvas(t, tit, b.dataset.sub || '');
+        const r = await compartirCanvas(cv, tit.replace(/[\\/:]/g, '-').replace(/[*?"<>|·]/g, '').replace(/\s+/g, ' ').trim() + '.png');
+        if (r) { b.textContent = r.replace(/\.$/, ''); setTimeout(() => { b.textContent = 'Compartir'; }, 2500); }
+      };
+    });
+  }
   async function compartirCanvas(cv, nombre) {
     const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
     const file = new File([blob], nombre, { type: 'image/png' });
@@ -671,7 +715,8 @@
 
   /* ---------- pantalla ---------- */
   const UI = { vista: 'resumen', dia: null, filtro: { q: '', canal: '', formato: '', clave: '', item: '', solo: '' } };
-  function filasDia(dia) {
+  function filasDia(dia) { return memo('fd' + dia, () => filasDiaCalc(dia)); }
+  function filasDiaCalc(dia) {
     const d = DIAS.get(dia); if (!d) return [];
     const P = promedios().m, vsem = ventaSemanaHasta(dia);
     return Object.entries(d.c).filter(([, v]) => v[0] != null).map(([k, v]) => {
@@ -693,6 +738,7 @@
      El orden de columnas de cada tabla queda guardado (wm.cols.<tabla>). Cada columna: k (id), t (título),
      r (a la derecha), v (fila → html), o (fila → valor para ordenar; sin o no se ordena). */
   const ORD = {};
+  const LIM = {};
   function tablaHTML(id, cols, rows, opt = {}) {
     const guard = lsGet('wm.cols.' + id, null);
     let cs = cols;
@@ -700,11 +746,11 @@
     const o = ORD[id] || opt.orden;
     let rs = rows;
     if (o) { const c = cols.find((x) => x.k === o.k); if (c && c.o) rs = rows.slice().sort((a, b) => { const x = c.o(a), y = c.o(b); return (x == null) - (y == null) || (typeof x === 'string' ? x.localeCompare(y) : x - y) * o.d; }); }
-    const lim = opt.limite || 1e9;
+    const lim = LIM[id] || opt.limite || 1e9;
     const th = (c) => `<th class="${c.o ? 'ord' : ''}${c.r ? ' r' : ''}" draggable="true" data-col="${c.k}" data-t="${id}" title="Arrastra para mover la columna${c.o ? ' · clic para ordenar' : ''}">${c.t}${o && o.k === c.k ? (o.d > 0 ? ' ▲' : ' ▼') : ''}</th>`;
     return `<div class="tbox"${opt.alto ? ` style="max-height:${opt.alto}"` : ''}><table class="tb" data-tabla="${id}"><thead><tr>${cs.map(th).join('')}</tr></thead><tbody>
       ${rs.slice(0, lim).map((r) => `<tr>${cs.map((c) => `<td class="${c.r ? 'r ' : ''}${c.cls ? c.cls(r) : ''}">${c.v(r)}</td>`).join('')}</tr>`).join('')}
-      ${rs.length > lim ? `<tr><td colspan="${cs.length}" class="muted">Se muestran ${n0(lim)} de ${n0(rs.length)}: usa los filtros.</td></tr>` : ''}
+      ${rs.length > lim ? `<tr><td colspan="${cs.length}" class="muted">Se muestran ${n0(lim)} de ${n0(rs.length)}: usa los filtros o <a href="#" data-mas="${id}" style="color:inherit">muestra todas</a> (más lento).</td></tr>` : ''}
       ${opt.total ? `<tr class="tot">${cs.map((c) => `<td class="${c.r ? 'r' : ''}">${opt.total[c.k] ?? ''}</td>`).join('')}</tr>` : ''}
       </tbody></table></div>${guard ? `<p class="muted" style="font-size:12px;margin:4px 0 0"><a href="#" data-colreset="${id}" style="color:inherit">Volver al orden original de columnas</a></p>` : ''}`;
   }
@@ -724,6 +770,7 @@
         lsSet('wm.cols.' + arrastre.id, ord); arrastre = null; repintar();
       };
     });
+    el.querySelectorAll('[data-mas]').forEach((a) => a.onclick = (e) => { e.preventDefault(); LIM[a.dataset.mas] = 1e9; repintar(); });
     el.querySelectorAll('[data-colreset]').forEach((a) => a.onclick = (e) => { e.preventDefault(); try { localStorage.removeItem('wm.cols.' + a.dataset.colreset); } catch (_) {} repintar(); });
   }
   const C = {
@@ -737,7 +784,8 @@
 
   /* Venta por día de la semana Walmart del día elegido contra el promedio de ese día de la semana en las
      últimas N semanas completas (todas las combinaciones). */
-  function tablaSemana(dia) {
+  function tablaSemana(dia) { return memo('ts' + dia, () => tablaSemanaCalc(dia)); }
+  function tablaSemanaCalc(dia) {
     const sab = sabadoDe(dia), dias = [0, 1, 2, 3, 4, 5, 6].map((j) => sumarIso(sab, j));
     const tot = (f) => { const d = DIAS.get(f); if (!d) return null; let t = 0, hay = false; for (const v of Object.values(d.c)) if (v[1] != null) { t += v[1]; hay = true; } return hay ? t : null; };
     const vt = dias.map((f) => (f <= dia ? tot(f) : null));
@@ -747,7 +795,7 @@
     const sv = vt.reduce((a, v) => a + (v || 0), 0), spTot = prom.reduce((a, v) => a + (v || 0), 0), spHasta = prom.slice(0, hasta + 1).reduce((a, v) => a + (v || 0), 0);
     const pct = (a, b) => (a == null || !b ? '' : `<span class="${a / b - 1 < 0 ? 'neg' : 'pos'}">${Math.round((a / b - 1) * 100)}%</span>`);
     const nom = ['Sáb', 'Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie'];
-    return `<div class="card"><h2>Venta por día · semana WM ${semWM(deIso(sab))}</h2><p class="sub">Todos los formatos. Promedio por día de la semana de las ${sems.length} semanas completas anteriores (${sems.map((w) => w.wm).join(', ')}). La variación de la semana compara lo vendido a la fecha contra el promedio de esos mismos días.</p>
+    return `<div class="card"><div class="fila" style="justify-content:space-between"><h2>Venta por día · semana WM ${semWM(deIso(sab))}</h2><button class="btn sec mini" data-share="Venta por día · semana WM ${semWM(deIso(sab))}" data-sub="Al cierre del ${corta(dia)} · promedio de ${sems.length} semanas">Compartir</button></div><p class="sub">Todos los formatos. Promedio por día de la semana de las ${sems.length} semanas completas anteriores (${sems.map((w) => w.wm).join(', ')}). La variación de la semana compara lo vendido a la fecha contra el promedio de esos mismos días.</p>
       <div class="tbox"><table class="tb"><thead><tr><th></th>${dias.map((f, j) => `<th class="r">${nom[j]} ${p2(deIso(f).getDate())}</th>`).join('')}<th class="r">Semana</th></tr></thead><tbody>
       <tr><td><b>Venta diaria</b></td>${vt.map((v) => `<td class="r">${v == null ? '' : n0(v)}</td>`).join('')}<td class="r"><b>${n0(sv)}</b></td></tr>
       <tr><td>Prom. diario ${sems.length} semanas</td>${prom.map((v) => `<td class="r">${n0(v)}</td>`).join('')}<td class="r">${n0(spTot)}</td></tr>
@@ -782,11 +830,11 @@
         <div class="kpi"><small>Regularizadas</small><b>${n0(K.cruce)}</b><span>tiendas con ítem del otro canal</span></div>
       </div></div>
       ${tablaSemana(UI.dia)}
-      <div class="dos"><div class="card"><h2>Por clave</h2><p class="sub">Días de inventario = OH ÷ venta diaria promedio (${NSEM()} semanas).</p>
+      <div class="dos"><div class="card"><div class="fila" style="justify-content:space-between"><h2>Por clave</h2><button class="btn sec mini" data-share="Por clave · cierre ${corta(UI.dia)}" data-sub="Semana WM ${semWM(deIso(UI.dia))} · días de inventario con promedio de ${NSEM()} semanas">Compartir</button></div><p class="sub">Días de inventario = OH ÷ venta diaria promedio (${NSEM()} semanas).</p>
         ${tablaHTML('resClave', colsClave, [...porItem.values()], { orden: { k: 'vsem', d: -1 }, total: { clave: 'Total', oh: n0(K.oh), vt: n0(K.vt), vsem: n0(K.vsem), ins: pc(K.ins), cero: n0(rows.filter((r) => r.oh <= 0).length) } })}</div>
-      <div class="card"><h2>Por formato</h2><p class="sub">Formato de la tienda según el maestro de tiendas.</p>
+      <div class="card"><div class="fila" style="justify-content:space-between"><h2>Por formato</h2><button class="btn sec mini" data-share="Por formato · cierre ${corta(UI.dia)}" data-sub="Semana WM ${semWM(deIso(UI.dia))}">Compartir</button></div><p class="sub">Formato de la tienda según el maestro de tiendas.</p>
         ${tablaHTML('resFmt', colsFmt, [...porFmt.values()], { orden: { k: 'vsem', d: -1 } })}</div></div>`;
-    wireDia(); wireTablas(el, pintarResumen);
+    wireDia(); wireTablas(el, pintarResumen); wireCompartir(el);
   }
 
   function pintarInventario() {
@@ -809,7 +857,7 @@
       ${sel('fCanal', F.canal, 'Todos los canales', opts('canal'))}${sel('fFmt', F.formato, 'Todos los formatos', opts('formato'))}${sel('fClave', F.clave, 'Todas las claves', opts('clave'))}${sel('fItem', F.item, 'Todos los items', opts('it'))}
       <select id="fSolo"><option value="">Todas</option>${[['cero', 'OH en 0'], ['neg', 'OH negativo (Walmart)'], ['calc', 'OH calculado / estimado'], ['cruce', 'Regularizadas'], ['alto', 'Más de 7 días de inventario']].map(([v, t]) => `<option value="${v}"${F.solo === v ? ' selected' : ''}>${t}</option>`).join('')}</select>
       <span class="muted">${n0(rows.length)} de ${n0(todas.length)}</span></div>
-      ${tablaHTML('inv', cols, rows, { orden: { k: 's', d: 1 }, limite: 1500 })}</div>`;
+      ${tablaHTML('inv', cols, rows, { orden: { k: 's', d: 1 }, limite: 400 })}</div>`;
     wireDia(); wireTablas(el, pintarInventario);
     const re = () => pintarInventario();
     $('#fQ').oninput = (e) => { F.q = e.target.value; clearTimeout(re.t); re.t = setTimeout(() => { re(); const i = $('#fQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
@@ -839,9 +887,9 @@
       <p class="sub" style="margin:0">Semanas ${P.sems.map((w) => w.wm).join(', ')} (${corta(P.sems[0].desde)} al ${corta(P.sems[P.sems.length - 1].hasta)}). Promedio redondeado hacia arriba; venta diaria = promedio ÷ 7, mínimo 1. Lo usan las demás apps del Centro.</p></div>
       <div class="fila"><label>Semanas <input type="number" id="nSem" min="1" max="12" value="${NSEM()}" style="width:60px"></label><button class="btn" id="xlsProm">Excel de promedios</button></div></div>
       <div class="fila" style="margin:12px 0 10px"><input type="search" id="pQ" placeholder="Tienda (número o nombre)…" value="${esc(F.q)}">${sel('pFmt', F.formato, 'Todos los formatos', opts('formato'))}${sel('pClave', F.clave, 'Todas las claves', opts('clave'))}${sel('pItem', F.item, 'Todos los items', opts('it'))}<span class="muted">${n0(rows.length)} de ${n0(todas.length)}</span></div>
-      ${tablaHTML('prom', cols, rows, { orden: { k: 's', d: 1 }, limite: 1500 })}</div>`;
+      ${tablaHTML('prom', cols, rows, { orden: { k: 's', d: 1 }, limite: 400 })}</div>`;
     wireTablas(el, pintarPromedios);
-    $('#nSem').onchange = (e) => { lsSet('wm.nsem', Math.max(1, Math.min(12, +e.target.value || 5))); publicarPromedios(); pintarTodo(); };
+    $('#nSem').onchange = (e) => { lsSet('wm.nsem', Math.max(1, Math.min(12, +e.target.value || 5))); cambio(); publicarPromedios(); pintarTodo(); };
     $('#xlsProm').onclick = () => excelPromedios(P, todas);
     const re = () => pintarPromedios();
     $('#pQ').oninput = (e) => { F.q = e.target.value; clearTimeout(re.t); re.t = setTimeout(() => { re(); const i = $('#pQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
@@ -909,7 +957,7 @@
     const m = {}; let n = 0;
     for (const r of filas) { if (r.st == null || r.st === '') continue; m[r.s + '|' + r.it] = [String(r.st).trim().toUpperCase(), r.tr, r.va, r.ty]; n++; }
     if (!n) return false;
-    STATUS = { fecha, fuente, m }; await metaSet('itemStatus', STATUS); return true;
+    STATUS = { fecha, fuente, m }; cambio(); await metaSet('itemStatus', STATUS); return true;
   }
   function leerItemStatus(buf) {
     const wb = XLSX.read(buf, { type: 'array', dense: true });
@@ -937,7 +985,8 @@
     const otro = CONTRA.get(x.clave + '|' + (x.tipo === '33' ? '37' : '33'));
     const o = otro && m[s + '|' + otro]; return o ? { st: o[0], tr: o[1], va: o[2], de: otro } : null;
   }
-  function combinaciones() {
+  function combinaciones() { return memo('comb', combinacionesCalc); }
+  function combinacionesCalc() {
     const its = items().filter((x) => x.activo !== false);
     const out = [];
     for (const [s, t] of TI) {
@@ -1010,7 +1059,7 @@
       <div class="card"><div class="fila" style="justify-content:space-between"><div><h2>Combinaciones</h2><p class="sub" style="margin:0">Cada tienda activa × cada ítem activo de su canal (Item NBR). Entran a los Excel las de Item Status <b>A</b>: ${n0(act)} de ${n0(cmb.length)}.${sinSt ? ` ${n0(sinSt)} sin status (------).` : ''}<br>Item Status: ${STATUS && STATUS.fecha ? `${esc(STATUS.fuente)} (${corta(STATUS.fecha)}/${STATUS.fecha.slice(0, 4)}), se actualiza solo con cada crudo OH diario` : 'todavía no hay; se toma del próximo crudo OH diario o carga un reporte Item Status'}.</p></div>
       <div class="fila"><label class="btn sec" style="cursor:pointer">Cargar reporte Item Status…<input type="file" id="cSt" accept=".xlsx,.xls,.csv" hidden></label><button class="btn sec" id="cXls">Excel combinaciones</button></div></div>
       <div class="fila" style="margin:12px 0 10px"><input type="search" id="cQ" placeholder="Tienda…" value="${esc(F.cq)}">${sel('cClave', F.cclave, 'Todas las claves', opts('clave', cmb))}<select id="cEst"><option value="A"${F.cst === 'A' ? ' selected' : ''}>Status A (entran)</option><option value="otro"${F.cst === 'otro' ? ' selected' : ''}>Otro status</option><option value="sin"${F.cst === 'sin' ? ' selected' : ''}>Sin status</option><option value=""${!F.cst ? ' selected' : ''}>Todas</option></select><span class="muted">${n0(cfil.length)}</span></div>
-      ${tablaHTML('comb', colsC, cfil, { orden: { k: 's', d: 1 }, limite: 1500, alto: '520px' })}<p class="msg" id="cMsg"></p></div>`;
+      ${tablaHTML('comb', colsC, cfil, { orden: { k: 's', d: 1 }, limite: 400, alto: '520px' })}<p class="msg" id="cMsg"></p></div>`;
     wireTablas(el, pintarTiendas);
     const re = (id) => { clearTimeout(re.t); re.t = setTimeout(() => { pintarTiendas(); const i = $('#' + id); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
     $('#tQ').oninput = (e) => { F.q = e.target.value; re('tQ'); };
@@ -1164,23 +1213,27 @@
       <div class="card"><h2>Cómo se arma</h2><p class="sub" style="margin:0">1. Cada mañana carga en <b>Documentos</b> el reporte «PANISA OH Semanal» de Retail Link: lo guarda en Crudos/Walmart OH diario como OH_&lt;día del cierre&gt;.xlsx.<br>2. Aquí, <b>Actualizar desde Crudos</b> lee los que falten: regulariza las tiendas que reportan el ítem del otro canal, toma la venta de cada día de la semana y calcula el OH cuando Walmart repite el del día anterior (con el crudo de cierre de Despachos diarios).<br>3. La historia del año se importa una sola vez (archivo Historia_WM_2026.json, sacado de tu IP Diario Anual).<br>Respaldo: el botón <b>Respaldo</b> del Centro incluye esta base.</p></div>`;
     $('#bAct').onclick = () => actualizarDesdeCrudos(true);
     $('#bHist').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importarHistoria(f); };
-    $('#bBorrar').onclick = async () => { if (!confirm('¿Vaciar toda la base de Walmart Análisis? (Los crudos y la historia siguen en tus carpetas y se pueden volver a cargar.)')) return; await tx('dias', 'readwrite', (s) => s.clear()); await metaSet('procesados', {}); DIAS.clear(); UI.dia = null; pintarTodo(); };
+    $('#bBorrar').onclick = async () => { if (!confirm('¿Vaciar toda la base de Walmart Análisis? (Los crudos y la historia siguen en tus carpetas y se pueden volver a cargar.)')) return; await tx('dias', 'readwrite', (s) => s.clear()); await metaSet('procesados', {}); DIAS.clear(); cambio(); UI.dia = null; pintarTodo(); };
   }
 
   function estado() {
     const fo = conOH();
     $('#estadoBase').textContent = fo.length ? `Base: ${n0(fo.length)} días con OH · último cierre ${corta(fo[fo.length - 1])}/${fo[fo.length - 1].slice(0, 4)} (semana WM ${semWM(deIso(fo[fo.length - 1]))})` : 'La base está vacía: ve a «Base de datos».';
   }
-  function pintarTodo() {
+  const PINT = {};
+  function pintarTodo(soloSiCambio) {
     const fo = conOH(); if (!UI.dia || !DIAS.has(UI.dia)) UI.dia = fo[fo.length - 1] || null;
     estado();
+    const clave = VER + '|' + UI.dia + (UI.vista === 'semanal' ? '|' + (UI.sem || '') : '');
+    if (soloSiCambio && PINT[UI.vista] === clave && UI.vista !== 'base') return;
+    PINT[UI.vista] = clave;
     ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase, tiendas: pintarTiendas })[UI.vista]();
   }
   document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
     UI.vista = b.dataset.v;
     document.querySelectorAll('.tabs button').forEach((x) => x.setAttribute('aria-selected', x === b));
     document.querySelectorAll('section[id^="v-"]').forEach((s) => s.classList.toggle('oculto', s.id !== 'v-' + UI.vista));
-    pintarTodo();
+    pintarTodo(true);
   });
 
   (async function iniciar() {
