@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.1';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Walmart Análisis · Centro de Control</title>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<script>(function(){var h=document.documentElement,t='oscuro';try{if(top!==self)h.classList.add('rz-en-centro')}catch(_){h.classList.add('rz-en-centro')}try{t=localStorage.getItem('rz.tema')||t}catch(_){}try{if(top!==self)t=top.localStorage.getItem('rz.tema')||t}catch(_){}function ap(x){h.setAttribute('data-tema',x)}window.rzTema=ap;ap(t);addEventListener('message',function(e){if(e.data&&e.data.tipo==='cc:tema'&&(e.data.tema==='claro'||e.data.tema==='oscuro')){try{localStorage.setItem('rz.tema',e.data.tema)}catch(_){}ap(e.data.tema)}})})();</script>
+<link rel="stylesheet" href="/tema/rinze-tema.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:var(--rz-bg,#0D0F12);--s1:var(--rz-card,#16191E);--s2:var(--rz-elev,#1F232B);--line:var(--rz-card-borde,#262A32);--line2:var(--rz-elev-borde,#323741);--tx:var(--rz-tx,#F3F4F6);--tx2:var(--rz-tx2,#9CA3AF);--tx3:var(--rz-tx3,#6B7280)}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 var(--rz-font,Inter,system-ui,sans-serif)}
+.wrap{max-width:1280px;margin:0 auto;padding:18px 20px 60px}
+h1{font-size:20px;margin:0 0 2px;font-weight:600}
+.sub{color:var(--tx2);font-size:13px;margin:0 0 14px}
+.tabs{display:flex;gap:6px;margin:6px 0 16px;flex-wrap:wrap}
+.tabs button{background:transparent;color:var(--tx2);border:1px solid var(--line);border-radius:var(--rz-r-btn,8px);padding:7px 14px;font:inherit;font-size:13px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--rz-act,#262A32);color:var(--rz-act-tx,#fff);border-color:var(--rz-act-ind,#E5E7EB)}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:var(--rz-r-card,12px);padding:16px 18px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 4px;font-weight:600}
+.card .sub{margin-bottom:10px}
+.btn{display:inline-flex;align-items:center;gap:6px;background:var(--rz-pri,#F3F4F6);color:var(--rz-pri-tx,#0D0F12);border:1px solid transparent;border-radius:var(--rz-r-btn,8px);padding:7px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.btn:hover:not(:disabled){background:var(--rz-pri-hover,#fff)}
+.btn.sec{background:var(--s2);color:var(--tx);border-color:var(--line2);font-weight:500}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.mini{padding:4px 10px;font-size:12px}
+.fila{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+input,select{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border-radius:6px;padding:5px 8px;font:inherit;font-size:13px}
+input[type=search]{min-width:200px}
+.tbox{overflow:auto;max-height:68vh;border:1px solid var(--line);border-radius:10px}
+table.tb{width:100%;border-collapse:collapse;font-size:13px}
+.tb th{position:sticky;top:0;z-index:1;background:var(--s2);font-size:11px;color:var(--tx3);font-weight:600;text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;cursor:default}
+.tb th.ord{cursor:pointer}
+.tb td{padding:6px 8px;border-bottom:1px solid var(--rz-linea,#262A32);white-space:nowrap}
+.tb .r{text-align:right;font-variant-numeric:tabular-nums}
+.tb tr.tot td{font-weight:600;background:var(--s2)}
+.pill{display:inline-flex;align-items:center;font-size:11px;font-weight:600;padding:1px 7px;border-radius:var(--rz-r-badge,6px);border:1px solid var(--rz-neu-borde);color:var(--rz-neu,#9CA3AF);background:var(--rz-neu-bg);white-space:nowrap}
+.pill.g{color:var(--rz-ok);border-color:var(--rz-ok-borde);background:var(--rz-ok-bg)}
+.pill.a{color:var(--rz-warn);border-color:var(--rz-warn-borde);background:var(--rz-warn-bg)}
+.pill.r{color:var(--rz-crit);border-color:var(--rz-crit-borde);background:var(--rz-crit-bg)}
+.neg{color:var(--rz-crit)}.cero{color:var(--rz-warn)}.calc{color:var(--rz-warn);font-style:italic}
+.msg{font-size:13px;color:var(--tx2);margin:10px 0 0;white-space:pre-line}
+.msg.err{color:var(--rz-crit)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin:4px 0 14px}
+.kpi{background:var(--s2);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.kpi small{display:block;color:var(--tx3);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.kpi b{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi span{display:block;color:var(--tx2);font-size:12px}
+.dos{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:900px){.dos{grid-template-columns:1fr}}
+.oculto{display:none}
+.muted{color:var(--tx3)}
+.barra{height:6px;border-radius:3px;background:var(--s2);overflow:hidden;min-width:60px}
+.barra i{display:block;height:100%;background:var(--rz-ok)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Walmart Análisis</h1>
+  <p class="sub" id="estadoBase">Cargando la base…</p>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-v="resumen" aria-selected="true">Resumen</button>
+    <button role="tab" data-v="inventario" aria-selected="false">Inventario / OH</button>
+    <button role="tab" data-v="promedios" aria-selected="false">Promedios</button>
+    <button role="tab" data-v="exportar" aria-selected="false">Exportar Excel</button>
+    <button role="tab" data-v="base" aria-selected="false">Base de datos</button>
+  </div>
+  <section id="v-resumen"></section>
+  <section id="v-inventario" class="oculto"></section>
+  <section id="v-promedios" class="oculto"></section>
+  <section id="v-exportar" class="oculto"></section>
+  <section id="v-base" class="oculto"></section>
+</div>
+<script src="/documentos/xlsx.full.min.js"></script>
+<script src="/documentos/items-inicial.js"></script>
+<script src="tiendas-inicial.js"></script>
+<script src="/apps/rutas/js/core.js" onerror="window.RutasCoreFalta=true"></script>
+<script src="app.js"></script>
+</body>
+</html>

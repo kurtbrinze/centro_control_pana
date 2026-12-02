@@ -62,6 +62,19 @@
       "precargar": true
     },
     {
+      "id": "walmart",
+      "nombre": "Walmart Análisis",
+      "corto": "Walmart",
+      "descripcion": "Inventario (OH), venta diaria, instock y promedios de Walmart en una sola base.",
+      "url": "/walmart/",
+      "icono": "inventario",
+      "dispositivos": [
+        "Laptop"
+      ],
+      "hosting": "Vercel",
+      "modo": "embebida"
+    },
+    {
       "id": "desviaciones",
       "nombre": "Desviaciones",
       "corto": "Desviaciones",

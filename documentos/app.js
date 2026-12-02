@@ -107,6 +107,7 @@
     bodega: { nombre: 'Crudo semanal de bodega', corto: 'Semanal bodega', carpeta: 'Semanal bodega', cada: 'semanal', usa: 'Pedidos (clientes y precios) y Producción (promedios PROM_VD)' },
     despacho: { nombre: 'Crudo semanal de despacho', corto: 'Semanal despacho', carpeta: 'Semanal despacho', cada: 'semanal', usa: 'Pedidos y Producción (promedios PROM_VD)' },
     diario: { nombre: 'Crudo diario de despachos', corto: 'Despacho diario', carpeta: 'Despachos diarios', cada: 'diario', usa: 'Resumen de Rutas' },
+    ohd: { nombre: 'OH diario Walmart (semana en curso)', corto: 'OH diario WM', carpeta: 'Walmart OH diario', cada: 'diario', usa: 'Walmart Análisis (inventario, venta diaria, instock y promedios)' },
     oh: { nombre: 'OH Semana Ant (venta Walmart)', corto: 'Venta Walmart', carpeta: 'Walmart venta', cada: 'semanal', usa: 'Devoluciones contra venta' },
     dev: { nombre: 'Devoluciones Walmart', corto: 'Devoluciones WM', carpeta: 'Devoluciones Walmart', cada: 'semanal', usa: 'Devoluciones contra venta' },
     rtl: { nombre: 'RTL / DSS de Walmart (inventario)', corto: 'RTL Walmart', carpeta: 'Walmart RTL', cada: 'diario', usa: 'Desviaciones (inventario, quiebres y OC manuales)', pref: 'RTL' },
@@ -117,7 +118,7 @@
     items: { nombre: 'Tabla Item NBR (Walmart → clave)', corto: 'Tabla Item NBR', carpeta: 'Tablas', cada: null, usa: 'Documentos, Desviaciones' },
     otro: { nombre: 'Otro documento', corto: 'Otro', carpeta: 'Otros', cada: null, usa: '' },
   };
-  const ORDEN_FALTA = ['bodega', 'despacho', 'oh', 'dev', 'rtl', 'fcst', 'diario', 'ocd'];
+  const ORDEN_FALTA = ['bodega', 'despacho', 'ohd', 'oh', 'dev', 'rtl', 'fcst', 'diario', 'ocd'];
 
   /* ---------- SheetJS ---------- */
   let cargaX = null;
@@ -150,6 +151,15 @@
     }
     if (/Devoluciones/i.test(arriba) || filaEnc(['storenbr', 'itemnbr', 'devtotal']) >= 0) {
       return walmart('dev', file, filas, pedido, filaEnc(['storenbr', 'itemnbr']));
+    }
+    /* OH diario (Retail Link «PANISA OH Semanal», semana en curso): se pide de madrugada y trae
+       el OH al cierre del día anterior. Va a Walmart OH diario/AAAA-MM/OH_<día del cierre>.xlsx. */
+    if (!/Inv Semana Anterior/i.test(arriba) && (/OH Semanal/i.test(arriba) || filaEnc(['storenbr', 'currstronhandqty', 'satqty', 'totaleachesstrordered']) >= 0)) {
+      const f = pedido ? new Date(+pedido[1], +pedido[2] - 1, +pedido[3], 12) : new Date(file.lastModified);
+      const d = iso(sumar(new Date(f.getFullYear(), f.getMonth(), f.getDate(), 12), -1));
+      const hi = filaEnc(['storenbr']);
+      const lineas = hi >= 0 ? filas.slice(hi + 1).filter((r) => r && r[1] != null && r[3] != null).length : 0;
+      return { file, tipo: 'ohd', desde: d, hasta: d, lineas, periodo: 'OH al cierre del ' + corta(d), ruta: `${TIPOS.ohd.carpeta}/${d.slice(0, 7)}/OH_${d}.xlsx` };
     }
     if (/Inv Semana Anterior/i.test(arriba) || filaEnc(['storenbr', 'itemnbr', 'posqty']) >= 0) {
       return walmart('oh', file, filas, pedido, filaEnc(['storenbr', 'itemnbr']));
@@ -306,6 +316,7 @@
     if (tipo === 'items') return 'Tablas/Item_NBR.xlsx';
     if (TIPOS[tipo].pref) return `${TIPOS[tipo].carpeta}/${TIPOS[tipo].pref}_${r.hasta || iso(hoy())}.xlsx`;
     if (tipo === 'ocd' || tipo === 'occd') return r.ruta && r.tipo === tipo ? r.ruta : `${TIPOS[tipo].carpeta}/${(r.hasta || iso(hoy())).slice(0, 7)}/${n}`;
+    if (tipo === 'ohd') return `${TIPOS.ohd.carpeta}/${(r.hasta || iso(hoy())).slice(0, 7)}/OH_${r.hasta || iso(hoy())}.xlsx`;
     if (tipo === 'diario') return `${TIPOS.diario.carpeta}/${(r.hasta || iso(hoy())).slice(0, 7)}/${n}`;
     if ((tipo === 'bodega' || tipo === 'despacho') && r.desde) return `${TIPOS[tipo].carpeta}/${tipo === 'bodega' ? 'Bodega' : 'Despacho'}_${r.desde}_al_${r.hasta}.xlsx`;
     if ((tipo === 'oh' || tipo === 'dev') && r.sem) return tipo === 'dev' ? `${TIPOS.dev.carpeta}/Dev_SMWM_${r.sem}.xlsx` : `${TIPOS.oh.carpeta}/OH_WM${r.sem}.xlsx`;
@@ -434,6 +445,13 @@
     await ver('dev', 'Devoluciones Walmart', /^Dev_SMWM_(\d{6})/i, porSem);
     await ver('rtl', 'Walmart RTL', /^RTL_(\d{4}-\d{2}-\d{2})/i, (m) => ({ desde: m[1], hasta: m[1] }));
     await ver('fcst', 'Walmart FCST', /^FCST_(\d{4}-\d{2}-\d{2})/i, (m) => ({ desde: m[1], hasta: m[1] }));
+    // OH diario de Walmart: el cierre más reciente de la carpeta del mes (o del anterior)
+    for (const mes of [iso(hoy()).slice(0, 7), iso(sumar(hoy(), -28)).slice(0, 7)]) {
+      let d; try { d = await subcarpeta(TIPOS.ohd.carpeta + '/' + mes, false); } catch (_) { continue; }
+      let mejor = null;
+      for await (const [n] of d.entries()) { const m = n.match(/^OH_(\d{4}-\d{2}-\d{2})\.xlsx$/i); if (m && (!mejor || m[1] > mejor.hasta)) mejor = { desde: m[1], hasta: m[1], archivo: n, ruta: TIPOS.ohd.carpeta + '/' + mes + '/' + n }; }
+      if (mejor) { if (!reg.ohd || mejor.hasta >= (reg.ohd.hasta || '')) reg.ohd = { ...(reg.ohd || {}), ...mejor }; break; }
+    }
     // Diarios: el archivo más nuevo de la carpeta del mes (o del anterior)
     for (const mes of [iso(hoy()).slice(0, 7), iso(sumar(hoy(), -28)).slice(0, 7)]) {
       let d; try { d = await subcarpeta('Despachos diarios/' + mes, false); } catch (_) { continue; }
@@ -450,6 +468,8 @@
       return x.hasta >= uv ? { p: 'g', t: 'Al día' } : { p: 'r', t: 'Falta la semana al ' + corta(uv) };
     }
     const h = hoy(), hi = iso(h);
+    /* El OH diario de hoy trae el cierre de ayer. */
+    if (tipo === 'ohd') return x.hasta >= iso(sumar(h, -1)) ? { p: 'g', t: 'Al día' } : { p: 'a', t: 'Falta el cierre del ' + corta(iso(sumar(h, -1))) };
     if (TIPOS[tipo].cada === 'miercoles') {
       const mie = iso(sumar(h, -((h.getDay() + 4) % 7)));
       return x.hasta >= mie ? { p: 'g', t: 'Al día' } : { p: 'r', t: 'Falta el del miércoles ' + corta(mie) };

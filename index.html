@@ -327,7 +327,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.32';
+const VERSION = 'V.2026.33';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -335,6 +335,7 @@ const RESPALDO = [
   {id:'pedidos',nombre:'Pedidos',corto:'Pedidos',descripcion:'Pedidos y preventa: captura, resumen del día y lo que suma a producción.',url:'/apps/pedidos/',icono:'pedidos',dispositivos:['Laptop','Tablet','Celular'],hosting:'Vercel',modo:'embebida'},
   {id:'entregas',nombre:'Entregas a CEDI',corto:'Entregas',descripcion:'Formularios, órdenes de compra, citas y QR para el CEDI.',url:'/apps/cd/',icono:'entregas',dispositivos:['Laptop'],hosting:'GitHub',modo:'embebida'},
   {id:'agenda',nombre:'Agenda',corto:'Agenda',descripcion:'Citas, tareas y pendientes de la panadería.',url:'https://agenda-chi-wheat.vercel.app/',icono:'agenda',precargar:true,dispositivos:['Laptop','Celular'],hosting:'Vercel',modo:'embebida'},
+  {id:'walmart',nombre:'Walmart Análisis',corto:'Walmart',descripcion:'Inventario (OH), venta diaria, instock y promedios de Walmart en una sola base.',url:'/walmart/',icono:'inventario',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
   {id:'desviaciones',nombre:'Desviaciones',corto:'Desviaciones',descripcion:'Análisis de lo pedido contra lo entregado.',url:'/apps/desviaciones/',icono:'desviaciones',dispositivos:['Laptop'],hosting:'GitHub',modo:'embebida'},
   {id:'rutas',nombre:'Resumen Rutas Supermercados',corto:'Rutas Súper',descripcion:'Resumen AM/PM de rutas para WhatsApp, cadenas, cambios y verificación.',url:'/apps/rutas/',icono:'rutas',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
   {id:'lotes',nombre:'Lotes y Vencimientos',corto:'Lotes',descripcion:'Lotes y fechas de vencimiento del mes, con sus impresiones.',url:'/lotes/',icono:'lotes',tarjeta:false,dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'}
@@ -429,6 +430,7 @@ function pintarInicio(){
     <div class="home-pie">
       <div class="tip">${ico('info','i sm')}<span>Si una app no carga dentro del centro, usa «Abrir aparte» en la barra superior.</span></div>
       <button class="btn-org" id="btnRest" onclick="restablecerTablero()" hidden>${ico('recargar','i sm')}<span>Restablecer</span></button>
+      <button class="btn-org" onclick="abrirRespaldo()" title="Descargar o restaurar un respaldo completo de los datos de las apps del Centro">${ico('instalar','i sm')}<span>Respaldo</span></button>
       <button class="btn-org" onclick="restablecerCarpetas()" title="Olvida las carpetas guardadas de todas las apps, para volver a elegirlas (por ejemplo después de cambiar el disco)">${ico('recargar','i sm')}<span>Carpetas</span></button>
       <button class="btn-org" id="btnOrg" onclick="organizar()">${ico('organizar','i sm')}<span>Organizar</span></button>
       <button class="btn-add" onclick="agregarApp()">${ico('mas','i sm')}Agregar aplicación</button>
@@ -686,6 +688,127 @@ function organizar(forzar){
    permisos quedan inválidos aunque la ruta sea la misma. Todas las apps viven en
    este mismo sitio, así que desde aquí se borran sólo esos permisos de carpeta y
    archivo; datos, parámetros e historiales no se tocan. */
+/* ===== Respaldo completo =====
+   Todas las apps del Centro (menos Agenda, que vive en otro sitio y se respalda
+   sola en la nube) guardan en este mismo sitio: localStorage e IndexedDB. El
+   respaldo es un solo .json con todo eso; los permisos de carpeta no se pueden
+   copiar y se omiten. Restaurar escribe encima lo que trae el archivo. */
+const RESP_TAG = '$rz';
+function b64De(buf){ let s=''; const u=new Uint8Array(buf); for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); }
+function bufDe(b){ const s=atob(b), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i); return u; }
+async function empacar(v){
+  if (v==null || typeof v!=='object') return v;
+  if (typeof FileSystemHandle!=='undefined' && v instanceof FileSystemHandle) return {[RESP_TAG]:'handle', nombre:v.name};
+  if (v instanceof Date) return {[RESP_TAG]:'date', v:v.toISOString()};
+  if (v instanceof Blob) return {[RESP_TAG]:'blob', tipo:v.type, nombre:v.name||null, b:b64De(await v.arrayBuffer())};
+  if (v instanceof ArrayBuffer) return {[RESP_TAG]:'ab', b:b64De(v)};
+  if (ArrayBuffer.isView(v)) return {[RESP_TAG]:'u8', b:b64De(v.buffer.slice(v.byteOffset, v.byteOffset+v.byteLength))};
+  if (v instanceof Map) return {[RESP_TAG]:'map', v:await empacar([...v.entries()])};
+  if (v instanceof Set) return {[RESP_TAG]:'set', v:await empacar([...v])};
+  if (Array.isArray(v)) { const o=[]; for (const x of v) o.push(await empacar(x)); return o; }
+  const o={}; for (const [k,x] of Object.entries(v)) o[k]=await empacar(x); return o;
+}
+/* Un registro que guardaba una carpeta o archivo elegido no se restaura: el permiso
+   no viaja en el respaldo y pisaría el que la app tenga hoy. */
+function conHandle(v){ if (v==null || typeof v!=='object') return false; if (v[RESP_TAG]==='handle') return true; return Object.values(v).some(conHandle); }
+function desempacar(v){
+  if (v==null || typeof v!=='object') return v;
+  if (Array.isArray(v)) return v.map(desempacar);
+  const t=v[RESP_TAG];
+  if (t==='handle') return undefined;
+  if (t==='date') return new Date(v.v);
+  if (t==='blob') { const u=bufDe(v.b); return v.nombre ? new File([u], v.nombre, {type:v.tipo}) : new Blob([u], {type:v.tipo}); }
+  if (t==='ab') return bufDe(v.b).buffer;
+  if (t==='u8') return bufDe(v.b);
+  if (t==='map') return new Map(desempacar(v.v));
+  if (t==='set') return new Set(desempacar(v.v));
+  const o={}; for (const [k,x] of Object.entries(v)) o[k]=desempacar(x); return o;
+}
+const abrirDB = (n, ver, up) => new Promise((ok, mal) => { const r = ver ? indexedDB.open(n, ver) : indexedDB.open(n); if (up) r.onupgradeneeded = () => up(r.result, r.transaction); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); r.onblocked = () => mal(new Error('La base ' + n + ' está abierta en otra pestaña.')); });
+async function armarRespaldo(){
+  const out = { tipo:'respaldo-centro', version:VERSION, fecha:new Date().toISOString(), origen:location.origin, localStorage:{}, idb:{} };
+  for (let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); out.localStorage[k]=localStorage.getItem(k); }
+  const dbs = indexedDB.databases ? await indexedDB.databases() : [];
+  for (const { name } of dbs) {
+    if (!name) continue;
+    try {
+      const db = await abrirDB(name);
+      const d = { version: db.version, stores: {} };
+      for (const st of [...db.objectStoreNames]) {
+        const os0 = db.transaction(st).objectStore(st);
+        const info = { keyPath: os0.keyPath, autoIncrement: os0.autoIncrement, indexes: [...os0.indexNames].map(n => { const ix = os0.index(n); return { n, kp: ix.keyPath, u: ix.unique, m: ix.multiEntry }; }), filas: [] };
+        const crudas = await new Promise((ok) => { const filas=[]; const rq = db.transaction(st).objectStore(st).openCursor(); rq.onsuccess = () => { const c = rq.result; if (!c) return ok(filas); filas.push([c.key, c.value]); c.continue(); }; rq.onerror = () => ok(filas); });
+        for (const [k, v] of crudas) { if (typeof FileSystemHandle!=='undefined' && v instanceof FileSystemHandle) continue; info.filas.push([await empacar(k), await empacar(v)]); }
+        d.stores[st] = info;
+      }
+      db.close();
+      out.idb[name] = d;
+    } catch (e) { out.idb[name] = { error: String(e.message || e) }; }
+  }
+  return out;
+}
+async function descargarRespaldo(btn){
+  const t = btn.textContent; btn.disabled = true; btn.textContent = 'Armando…';
+  try {
+    const r = await armarRespaldo();
+    const blob = new Blob([JSON.stringify(r)], { type: 'application/json' });
+    const nombre = 'Respaldo_Centro_' + r.fecha.slice(0,10) + '.json';
+    const nFilas = Object.values(r.idb).reduce((a, d) => a + Object.values(d.stores || {}).reduce((b, s) => b + s.filas.length, 0), 0);
+    if (window.showSaveFilePicker) {
+      try { const h = await showSaveFilePicker({ suggestedName: nombre, types: [{ description: 'Respaldo', accept: { 'application/json': ['.json'] } }] }); const w = await h.createWritable(); await w.write(blob); await w.close(); }
+      catch (e) { if (e.name === 'AbortError') return; throw e; }
+    } else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+    document.getElementById('respMsg').textContent = `Listo: ${(blob.size/1048576).toFixed(1)} MB · ${Object.keys(r.localStorage).length} datos sueltos y ${nFilas} registros de ${Object.keys(r.idb).length} bases.`;
+  } catch (e) { document.getElementById('respMsg').textContent = 'No se pudo armar el respaldo: ' + (e.message || e); }
+  finally { btn.disabled = false; btn.textContent = t; }
+}
+async function restaurarRespaldo(file){
+  const msg = document.getElementById('respMsg');
+  let r; try { r = JSON.parse(await file.text()); } catch (_) { msg.textContent = 'Ese archivo no es un respaldo del Centro.'; return; }
+  if (!r || r.tipo !== 'respaldo-centro') { msg.textContent = 'Ese archivo no es un respaldo del Centro.'; return; }
+  if (!confirm(`Restaurar el respaldo del ${new Date(r.fecha).toLocaleString('es-GT')}.\n\nLo que trae el archivo se escribe encima de los datos actuales de las apps. Las carpetas elegidas no cambian.\n\n¿Continuar?`)) return;
+  msg.textContent = 'Restaurando…';
+  try {
+    Object.entries(r.localStorage || {}).forEach(([k, v]) => { try { localStorage.setItem(k, v); } catch (_) {} });
+    let n = 0;
+    for (const [name, d] of Object.entries(r.idb || {})) {
+      if (!d || !d.stores) continue;
+      let db = await abrirDB(name);
+      const faltan = Object.keys(d.stores).filter((st) => !db.objectStoreNames.contains(st));
+      if (faltan.length) {
+        const v = Math.max(db.version + 1, d.version || 1); db.close();
+        db = await abrirDB(name, v, (dbu) => faltan.forEach((st) => { const i = d.stores[st]; const os = dbu.createObjectStore(st, { keyPath: i.keyPath ?? undefined, autoIncrement: !!i.autoIncrement }); (i.indexes || []).forEach((x) => os.createIndex(x.n, x.kp, { unique: x.u, multiEntry: x.m })); }));
+      }
+      for (const [st, i] of Object.entries(d.stores)) {
+        await new Promise((ok) => { const tx = db.transaction(st, 'readwrite'); const os = tx.objectStore(st);
+          i.filas.forEach(([k, v]) => { if (conHandle(v)) return; const val = desempacar(v); if (val === undefined) return; try { if (os.keyPath != null) os.put(val); else os.put(val, desempacar(k)); n++; } catch (_) {} });
+          tx.oncomplete = ok; tx.onerror = ok; tx.onabort = ok; });
+      }
+      db.close();
+    }
+    alert(`Respaldo restaurado: ${n} registros. El Centro se va a recargar.`);
+    location.reload();
+  } catch (e) { msg.textContent = 'No se pudo restaurar: ' + (e.message || e); }
+}
+function abrirRespaldo(){
+  let d = document.getElementById('dlgResp');
+  if (!d) {
+    d = document.createElement('dialog'); d.id = 'dlgResp';
+    d.style.cssText = 'max-width:520px;width:92vw;background:var(--rz-card);color:var(--rz-tx);border:1px solid var(--rz-card-borde);border-radius:14px;padding:20px 22px';
+    d.innerHTML = `<h3 style="margin:0 0 6px;font-size:17px">Respaldo completo</h3>
+      <p style="margin:0 0 14px;color:var(--rz-tx2);font-size:13.5px">Un solo archivo con los datos de todas las apps del Centro: parámetros, historiales, pedidos, OC guardadas y la base de Walmart Análisis. Agenda no va aquí: vive en otro sitio y ya se respalda sola en la nube. Las carpetas elegidas no se copian.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-org" id="respBajar">Descargar respaldo</button>
+      <label class="btn-org" style="cursor:pointer">Restaurar desde archivo…<input type="file" accept=".json,application/json" id="respSubir" hidden></label>
+      <button class="btn-org" id="respCerrar" style="margin-left:auto">Cerrar</button></div>
+      <p id="respMsg" style="margin:12px 0 0;font-size:13px;color:var(--rz-tx2)"></p>`;
+    document.body.appendChild(d);
+    d.querySelector('#respBajar').onclick = (e) => descargarRespaldo(e.currentTarget);
+    d.querySelector('#respSubir').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restaurarRespaldo(f); };
+    d.querySelector('#respCerrar').onclick = () => d.close();
+  }
+  d.querySelector('#respMsg').textContent = '';
+  d.showModal();
+}
 async function restablecerCarpetas(){
   if (!('indexedDB' in window) || !indexedDB.databases) { alert('Este navegador no permite restablecer las carpetas desde aquí.'); return; }
   if (!confirm('Se van a olvidar las carpetas y archivos elegidos en todas las apps del Centro (Documentos, Producción, Pedidos, Rutas, Desviaciones, Envíos CD, Lotes).\n\nTus datos, parámetros e historiales NO se borran. Después, en cada app, elige de nuevo su carpeta.\n\n¿Continuar?')) return;
