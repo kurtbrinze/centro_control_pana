@@ -1220,6 +1220,12 @@
     const fo = conOH();
     $('#estadoBase').textContent = fo.length ? `Base: ${n0(fo.length)} días con OH · último cierre ${corta(fo[fo.length - 1])}/${fo[fo.length - 1].slice(0, 4)} (semana WM ${semWM(deIso(fo[fo.length - 1]))})` : 'La base está vacía: ve a «Base de datos».';
   }
+  /* Devoluciones contra venta (devol.js, traído de Desviaciones). */
+  let DEVOL = null;
+  function pintarDevol() {
+    if (!DEVOL) DEVOL = window.DevolWM({ esc, rangoWM, deIso, sumarIso, tienda, IT: () => IT, CONTRA: () => CONTRA, SEM, DIAS, datosSemana, memo, guardarLibro });
+    DEVOL.pintar();
+  }
   const PINT = {};
   function pintarTodo(soloSiCambio) {
     const fo = conOH(); if (!UI.dia || !DIAS.has(UI.dia)) UI.dia = fo[fo.length - 1] || null;
@@ -1227,7 +1233,7 @@
     const clave = VER + '|' + UI.dia + (UI.vista === 'semanal' ? '|' + (UI.sem || '') : '');
     if (soloSiCambio && PINT[UI.vista] === clave && UI.vista !== 'base') return;
     PINT[UI.vista] = clave;
-    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase, tiendas: pintarTiendas })[UI.vista]();
+    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase, tiendas: pintarTiendas, devol: pintarDevol })[UI.vista]();
   }
   document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
     UI.vista = b.dataset.v;
