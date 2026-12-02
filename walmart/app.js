@@ -1224,13 +1224,11 @@
   }
   /* Devoluciones contra venta (devol.js, traído de Desviaciones). */
   let DEVOL = null;
-  function pintarDevol() {
-    if (!DEVOL) DEVOL = window.DevolWM({ esc, rangoWM, deIso, sumarIso, tienda, IT: () => IT, CONTRA: () => CONTRA, SEM, DIAS, datosSemana, memo, guardarLibro });
-    DEVOL.pintar();
-  }
+  const getDevol = () => DEVOL || (DEVOL = window.DevolWM({ esc, rangoWM, deIso, sumarIso, tienda, IT: () => IT, CONTRA: () => CONTRA, SEM, DIAS, datosSemana, memo, guardarLibro }));
+  function pintarDevol() { getDevol().pintar(); }
   /* Desviaciones: Resumen semanal y Detalle (desv.js) + la app completa para lo que falta pasar. */
   let DESV = null;
-  function pintarDesv() { if (!DESV) DESV = window.DesvWM({ esc, tienda }); DESV.pintar(); }
+  function pintarDesv() { if (!DESV) DESV = window.DesvWM({ esc, tienda, devol: getDevol }); DESV.pintar(); }
   const PINT = {};
   function pintarTodo(soloSiCambio) {
     const fo = conOH(); if (!UI.dia || !DIAS.has(UI.dia)) UI.dia = fo[fo.length - 1] || null;

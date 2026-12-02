@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.12';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.13';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Walmart Análisis · Centro de Control</title>
@@ -72,6 +72,21 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--s2)}
 .tres{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
 .dvbar{height:6px;border-radius:3px;background:var(--s2);margin-top:4px;overflow:hidden}.dvbar div{height:6px;border-radius:3px}
 dl.kv{display:grid;grid-template-columns:auto auto;gap:6px 12px;margin:10px 0 0;font-size:13px}dl.kv dt{color:var(--tx2)}dl.kv dd{margin:0;text-align:right;font-weight:600}
+
+/* Desviaciones (mismas clases que la app original) */
+.dvx h1{font-size:20px;margin:0 0 4px}.dvx h2{font-size:15px;margin:0}
+.dvx .between{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.dvx .pad{padding:14px 16px}.dvx section.card{padding:0;overflow:hidden}.dvx section.card.pad{padding:14px 16px}
+.dvx .tw{overflow:auto;max-height:70vh}.dvx .small{font-size:12px}.dvx .empty{padding:24px;text-align:center;color:var(--tx3)}
+.dvx table{width:100%;border-collapse:collapse;font-size:13px}.dvx table th{position:sticky;top:0;background:var(--s2);font-size:11px;color:var(--tx3);font-weight:600;text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);text-transform:uppercase;white-space:nowrap}
+.dvx table td{padding:6px 8px;border-bottom:1px solid var(--rz-linea,#262A32);white-space:nowrap}.dvx td.r,.dvx th.r{text-align:right}.dvx td.c,.dvx th.c{text-align:center}
+.dvx .pager{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;gap:8px;flex-wrap:wrap;font-size:13px}
+.dvx .tabs{display:flex;gap:6px;margin:0 0 12px;flex-wrap:wrap}.dvx .tabs button{all:unset;cursor:pointer;padding:7px 12px;border-radius:8px;border:1px solid var(--line2);font-size:13px}.dvx .tabs button.on{background:var(--s2);font-weight:600;color:var(--tx)}
+.dvx .chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--line2);font-size:12px}
+.dvx .kpis .card.kpi{padding:10px 14px;margin:0;background:var(--s2)}.dvx .kpi .l{font-size:11px;color:var(--tx3);text-transform:uppercase}.dvx .kpi .v{font-size:20px;font-weight:600;margin-top:4px}.dvx .kpi .s{font-size:12px;color:var(--tx2)}
+.dvx input.num{width:76px;text-align:right}.dvx .desc{max-width:280px;overflow:hidden;text-overflow:ellipsis}.dvx .g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:14px}
+.dvx .btn.ghost{background:var(--s2);color:var(--tx);border-color:var(--line2);font-weight:500}.dvx .filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+.dvx a[data-det],.dvx a[data-act],.dvx a[data-owtienda]{cursor:pointer;text-decoration:underline}
 label.f{display:inline-flex;gap:6px;align-items:center;color:var(--tx2);font-size:13px}
 .tag.gray{background:var(--s2);color:var(--tx2)}
 @media (max-width:900px){.dos{grid-template-columns:1fr}}
@@ -124,6 +139,7 @@ label.f{display:inline-flex;gap:6px;align-items:center;color:var(--tx2);font-siz
 <script src="chart.umd.js"></script>
 <script src="devol.js"></script>
 <script src="desv.js"></script>
+<script src="desv-oc.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

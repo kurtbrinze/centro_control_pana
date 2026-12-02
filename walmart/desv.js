@@ -11,7 +11,7 @@ window.DesvWM = function (api) {
   const fmt = (n, d = 0) => (n == null || isNaN(n) ? '—' : Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }));
   const pct = (n, d = 0) => (n == null || isNaN(n) ? '—' : fmt(n * 100, d) + '%');
   const ESTADO_TXT = { rojo: '● Rojo', amarillo: '▲ Amarillo', verde: '✓ Verde' };
-  const S = { vista: 'resumen', filt: { canal: '', estado: '', motivo: '', vendedor: '', formato: '', clave: '', q: '', mant: false }, page: 1, detKey: null, detItem: '', snapAt: 0, A: null, data: null, chart: null };
+  const S = { ocTab: '37', fcMot: null, trackOpen: null, ocEdits: {}, ocExtra: [], fcEdits: {}, solicitudes: [], track: [], dir: null, vista: 'resumen', filt: { canal: '', estado: '', motivo: '', vendedor: '', formato: '', clave: '', q: '', mant: false }, page: 1, detKey: null, detItem: '', snapAt: 0, A: null, data: null, chart: null };
   const el = () => document.getElementById('desvCont');
   const Core = () => window.Core;
   const fdate = (s) => { if (!s) return '—'; const d = Core().parseISO(s); return Core().DIA[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
@@ -24,6 +24,14 @@ window.DesvWM = function (api) {
   function cargarCore() {
     if (window.Core && window.Core.analyze) return Promise.resolve();
     return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = '/apps/desviaciones/src/core.js'; s.onload = ok; s.onerror = () => mal(new Error('No se pudo cargar la lógica de Desviaciones.')); document.head.appendChild(s); });
+  }
+  function leerKV(k) {
+    return new Promise((ok) => {
+      const r = indexedDB.open('analisis-desviaciones', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onerror = () => ok(null);
+      r.onsuccess = () => { const db = r.result; try { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => { ok(q.result || null); db.close(); }; q.onerror = () => { ok(null); db.close(); }; } catch (_) { ok(null); } };
+    });
   }
   function leerSnap() {
     return new Promise((ok) => {
@@ -42,7 +50,12 @@ window.DesvWM = function (api) {
       S.A = Core().analyze(S.data);
       const frL = Object.keys(S.data.fr || {}).map(Number).sort((a, b) => b - a);
       S.frWeek = frL[0] || null; S.frSum = S.frWeek ? Core().frSummary(S.data.fr[S.frWeek], S.data.params) : null;
+      S.params = S.data.params; S.solicitudes = snap.solicitudes || [];
+      S.track = Core().trackOC(S.solicitudes, S.data.fr, S.params);
+      S.ocCediDate = Core().ymd(Core().addDays(Core().parseISO(S.A.t0), S.params.general.cancelCedi));
     }
+    const B = borrador(); S.ocEdits = B.ocEdits; S.ocExtra = B.ocExtra; S.fcEdits = B.fcEdits;
+    if (!S.dir) S.dir = await leerKV('dir');
     return true;
   }
 
@@ -55,13 +68,13 @@ window.DesvWM = function (api) {
       && (!f.clave || c.clave === f.clave) && (!f.estado || c.estado === f.estado) && (!f.motivo || c.motivo === f.motivo) && (!f.mant || c.mant)
       && (!q || String(c.s).includes(q) || (c.name || '').toLowerCase().includes(q) || String(c.item).includes(q) || c.clave.toLowerCase().includes(q)));
   }
-  function filterBar() {
+  function filterBar(sinMotivo) {
     const C = S.A.combos, f = S.filt;
     const sel = (k, lbl, opts, all) => `<label class="f">${lbl} <select data-filt="${k}"><option value="">${all}</option>${opts.map((o) => `<option value="${esc(o[0])}" ${String(f[k]) === String(o[0]) ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label>`;
     return `<div class="filters">
       ${sel('canal', 'Canal', [['37', 'Directas'], ['33', 'CEDI']], 'Todos')}
       ${sel('estado', 'Estado', [['rojo', 'Rojo'], ['amarillo', 'Amarillo'], ['verde', 'Verde']], 'Todos')}
-      ${sel('motivo', 'Motivo', uniq(C.map((c) => c.motivo)).map((m) => [m, m]), 'Todos')}
+      ${sinMotivo ? '' : sel('motivo', 'Motivo', uniq(C.map((c) => c.motivo)).map((m) => [m, m]), 'Todos')}
       ${sel('vendedor', 'Vendedor', uniq(C.map((c) => c.vendedor)).map((m) => [m, m]), 'Todos')}
       ${sel('formato', 'Formato', uniq(C.map((c) => c.formato)).map((m) => [m, m]), 'Todos')}
       ${sel('clave', 'Clave', uniq(C.map((c) => c.clave)).map((m) => [m, m]), 'Todas')}
@@ -175,7 +188,7 @@ window.DesvWM = function (api) {
       <div class="chips" style="margin-top:12px">
        <button class="btn ${inOC ? 'sec' : ''}" data-a="ocToggle" data-k="${esc(c.key)}">${inOC ? 'Quitar de OC manual' : 'Agregar a OC manual'}${c.estado === 'rojo' || inOC ? ` · ${fmt(ed.qty != null ? ed.qty : c.ocQty || Math.ceil(c.demD * 3))} u · cancel ${fdate(ed.cancel || c.ocCancel || c.ocDate)}` : ''}</button>
        ${Object.keys(c.fcstSug).length ? `<button class="btn sec" data-a="fcToggle" data-k="${esc(c.key)}">${(B.fcEdits[c.key] || {}).incl === false ? 'Incluir en' : 'Quitar de'} ajuste FCST · ${fmt(c.fcst4)} → ${fmt(c.dem)} u/sem</button>` : ''}
-       <span class="muted" style="font-size:12px">Las OC manuales y el Ajuste FCST se arman en la app completa (botón «App completa» arriba).</span>
+       <span class="muted" style="font-size:12px">Las OC manuales se exportan en «OC Manuales» y el ajuste en «Ajuste FCST».</span>
       </div></div>`;
   }
   function drawChart() {
@@ -197,10 +210,29 @@ window.DesvWM = function (api) {
     });
   }
 
+  /* ---------- OC Manuales, Ajuste FCST, OC Walmart (desv-oc.js, generado del código de Desviaciones) ---------- */
+  let OCM = null;
+  const msg = (t, err) => { const m = document.getElementById('desvMsg'); if (m) { m.textContent = t || ''; m.classList.toggle('err', !!err); } };
+  const ocm = () => OCM || (OCM = window.DesvOC({ S, api, esc, fmt, pct, fdate, wkTxt, filtered, filterBar: (sinMotivo) => filterBar(sinMotivo), canalDe,
+    render: () => pintar(), toast: (t) => msg(t), busy: (on, t) => msg(on ? t || 'Procesando…' : ''),
+    preciosWM: () => { try { return JSON.parse(localStorage.getItem('rz.preciosWM') || 'null'); } catch (_) { return null; } } }));
+  const cargarJS = (src, glob) => (window[glob] ? Promise.resolve() : new Promise((ok, mal) => { const x = document.createElement('script'); x.src = src; x.onload = ok; x.onerror = () => mal(new Error('No se pudo cargar ' + src)); document.head.appendChild(x); }));
+  /* Para guardar en la carpeta del proyecto de Desviaciones (OC Manuales/Solicitudes, Ajuste FCST/Solicitudes). */
+  async function permisoCarpeta() {
+    if (!S.dir) S.dir = await leerKV('dir');
+    if (!S.dir) throw new Error('Desviaciones todavía no tiene su carpeta del proyecto: ábrela en «Carga de datos y Parámetros» y conéctala.');
+    let p = await S.dir.queryPermission({ mode: 'readwrite' }); if (p !== 'granted') p = await S.dir.requestPermission({ mode: 'readwrite' });
+    if (p !== 'granted') throw new Error('Sin permiso para escribir en la carpeta del proyecto de Desviaciones.');
+  }
+  async function exportar(fn) {
+    try { await cargarJS('exceljs.min.js', 'ExcelJS'); await cargarJS('/apps/desviaciones/src/plantilla-wm.js', 'PlantillaWM'); if (fn !== 'owExcel') await permisoCarpeta(); msg('Armando el archivo…'); await ocm()[fn](); }
+    catch (e) { msg('No se pudo: ' + (e.message || e), true); }
+  }
+
   /* ---------- pintar ---------- */
   function subnav() {
     const b = (v, t) => `<button class="btn ${S.vista === v ? '' : 'sec'}" data-a="vista" data-v="${v}">${t}</button>`;
-    return `<div class="fila" style="margin-bottom:12px">${b('resumen', 'Resumen semanal')}${b('detalle', 'Detalle combinación')}${b('app', 'App completa · OC Manuales, Ajuste FCST, OC Walmart, Carga de datos, Parámetros')}</div>`;
+    return `<div class="fila" style="margin-bottom:12px">${b('resumen', 'Resumen semanal')}${b('detalle', 'Detalle combinación')}${b('oc', 'OC Manuales')}${b('fcst', 'Ajuste FCST')}${b('ocwm', 'OC Walmart')}${b('app', 'Carga de datos y Parámetros')}</div><p class="msg" id="desvMsg"></p>`;
   }
   async function pintar() {
     const root = document.getElementById('v-desv'); if (!root) return;
@@ -220,7 +252,8 @@ window.DesvWM = function (api) {
     let ok = false;
     try { ok = await preparar(); } catch (e) { cont.innerHTML = `<div class="card"><p class="neg">${esc(e.message)}</p></div>`; return; }
     if (!ok) { cont.innerHTML = `<div class="card"><h2>Falta cargar Desviaciones una vez</h2><p class="sub">El Resumen semanal y el Detalle usan los reportes que lee Desviaciones (FCST, Venta, RTL, Instock, Fill Rate, Frecuencias). Abre «App completa», deja que lea sus carpetas o toca «Actualizar datos», y vuelve aquí.</p><button class="btn" data-a="vista" data-v="app">Abrir la app completa</button></div>`; return; }
-    cont.innerHTML = S.vista === 'detalle' ? vDetalle() : vResumen();
+    const V = { detalle: vDetalle, oc: () => ocm().vOC(), fcst: () => ocm().vFcst(), ocwm: () => ocm().vOCwm() }[S.vista] || vResumen;
+    cont.innerHTML = '<div class="dvx">' + V() + '</div>';
     if (S.vista === 'detalle') drawChart();
   }
   function enlazar(root) {
@@ -242,14 +275,48 @@ window.DesvWM = function (api) {
           guardarBorrador(B); pintar(); return; }
         if (ac === 'fcToggle') { const k = a.dataset.k, B = borrador(), e2 = B.fcEdits[k] || (B.fcEdits[k] = {}); e2.incl = e2.incl === false; guardarBorrador(B); pintar(); return; }
       }
+      if (S.vista === 'ocwm') {
+        const ot = e.target.closest('[data-owtienda]'); if (ot && !e.target.closest('button,select,input')) { S.ow.tienda = +ot.dataset.owtienda; pintar(); window.scrollTo(0, 0); return; }
+        const oc = e.target.closest('[data-owclave]'); if (oc) { S.ow.clave = oc.dataset.owclave; pintar(); return; }
+        const op = e.target.closest('[data-owtipo]'); if (op) { S.ow.tipo = op.dataset.owtipo; pintar(); return; }
+      }
+      const tk = e.target.closest('[data-track]'); if (tk) { S.trackOpen = S.trackOpen === tk.dataset.track ? null : tk.dataset.track; pintar(); return; }
+      const tb = e.target.closest('[data-octab]'); if (tb) { S.ocTab = tb.dataset.octab; pintar(); return; }
+      const da = e.target.closest('[data-act]');
+      if (da && da.tagName !== 'SELECT' && da.tagName !== 'INPUT') {
+        const act = da.dataset.act;
+        if (act === 'ocReset') { if (confirm('¿Quitar todos los cambios manuales de las OC?')) { S.ocEdits = {}; S.ocExtra = []; ocm().saveDraft(); pintar(); } return; }
+        if (act === 'ocExport') { exportar('exportOC'); return; }
+        if (act === 'fcExport') { exportar('exportFcst'); return; }
+        if (act === 'fcExportWM') { exportar('exportFcstWM'); return; }
+        if (act === 'fcMotAll') { S.fcMot = null; pintar(); return; }
+        if (act === 'fcMotNone') { S.fcMot = []; pintar(); return; }
+        if (act === 'owVolver') { S.ow.tienda = null; pintar(); return; }
+        if (act === 'owLeer' || act === 'owPermiso') { ocm().owLeer(true); return; }
+        if (act === 'owExcel') { exportar('owExcel'); return; }
+      }
       const det = e.target.closest('[data-det]');
-      if (det && !e.target.closest('button,select,input,a')) { S.detKey = det.dataset.det; S.vista = 'detalle'; pintar(); window.scrollTo(0, 0); }
+      if (det && !e.target.closest('button,select,input')) { S.detKey = det.dataset.det; S.vista = 'detalle'; pintar(); window.scrollTo(0, 0); }
     });
     root.addEventListener('change', (e) => {
       const t = e.target;
       if (t.dataset.filt && t.dataset.filt !== 'q') { S.filt[t.dataset.filt] = t.type === 'checkbox' ? t.checked : t.value; S.page = 1; pintar(); return; }
       if (t.dataset.sel === 'detItem') { S.detItem = t.value; S.detKey = null; pintar(); return; }
-      if (t.dataset.sel === 'goto') { S.detKey = t.value; pintar(); }
+      if (t.dataset.sel === 'goto') { S.detKey = t.value; pintar(); return; }
+      const save = () => ocm().saveDraft();
+      if (t.dataset.ow) { S.ow[t.dataset.ow] = t.value; if (S.ow.desde > S.ow.hasta) { const x = S.ow.desde; S.ow.desde = S.ow.hasta; S.ow.hasta = x; } pintar(); return; }
+      if (t.dataset.act === 'cediDate') { S.ocCediDate = t.value; pintar(); return; }
+      if (t.dataset.ocIncl) { const k = t.dataset.ocIncl, c = S.A.combos.find((x) => x.key === k); if (c.estado === 'rojo') (S.ocEdits[k] || (S.ocEdits[k] = {})).incl = t.checked; else if (!t.checked) S.ocExtra = S.ocExtra.filter((x) => x.key !== k); save(); pintar(); return; }
+      if (t.dataset.ocQty) { (S.ocEdits[t.dataset.ocQty] || (S.ocEdits[t.dataset.ocQty] = {})).qty = Math.max(0, +t.value || 0); save(); pintar(); return; }
+      if (t.dataset.ocCancel) { (S.ocEdits[t.dataset.ocCancel] || (S.ocEdits[t.dataset.ocCancel] = {})).cancel = t.value; save(); return; }
+      if (t.dataset.fcMot != null) {
+        const all = Array.from(new Set(ocm().fcLines().map((l) => l.c.motivo)));
+        let cur = S.fcMot ? S.fcMot.slice() : all.slice(); const m = t.dataset.fcMot;
+        cur = t.checked ? Array.from(new Set(cur.concat(m))) : cur.filter((x) => x !== m);
+        S.fcMot = all.every((x) => cur.includes(x)) ? null : cur; pintar(); return;
+      }
+      if (t.dataset.fcIncl) { (S.fcEdits[t.dataset.fcIncl] || (S.fcEdits[t.dataset.fcIncl] = {})).incl = t.checked; save(); pintar(); return; }
+      if (t.dataset.fcBase) { (S.fcEdits[t.dataset.fcBase] || (S.fcEdits[t.dataset.fcBase] = {})).base = Math.max(0, +t.value || 0); save(); pintar(); }
     });
     root.addEventListener('input', (e) => {
       if (e.target.dataset.filt !== 'q') return;

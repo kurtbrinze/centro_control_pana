@@ -1,0 +1,415 @@
+/* Walmart Análisis · Desviaciones: OC Manuales, Ajuste FCST y OC Walmart.
+   GENERADO desde Desviaciones (src/index.src.html) con /home/claude/gen/gen_desv_oc.py: es su mismo código
+   (cálculo, formatos de Excel de Walmart, carpetas del proyecto), con las columnas estándar de tiendas.
+   Se carga dentro de desv.js, que le da S (estado), filtered, filterBar, fdate, wkTxt, esc, fmt, pct y api. */
+window.DesvOC = function (ctx) {
+  'use strict';
+  const { S, api, esc, fmt, pct, fdate, wkTxt, filtered, filterBar, canalDe, render, toast, busy, preciosWM } = ctx;
+  const Core = window.Core;
+  const saveDraft = () => { try { localStorage.setItem('ad_borrador', JSON.stringify({ ocEdits: S.ocEdits, ocExtra: S.ocExtra, fcEdits: S.fcEdits })); } catch (e) { } };
+  const stamp = (iso) => { const d = iso ? new Date(iso) : new Date(); return Core.ymd(d) + '_' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0'); };
+  const leerArchivo = async (fh) => ({ d: await (await fh.getFile()).text() });
+  const canalCombo = (c) => canalDe(c);
+  const tdT = (c, nombre) => `<td>${c.s}</td><td>${esc(c.formato || api.tienda(c.s).formato || '')}</td><td>${esc(nombre || c.name || '')}</td><td>${esc(canalDe(c))}</td>`;
+  const tdS = (s, nombre) => { const t = api.tienda(s); return `<td>${s}</td><td>${esc(t.formato || '')}</td><td>${esc(nombre || t.nombre || '')}</td><td>${esc(t.canal || '')}</td>`; };
+async function sub(dir, name, create) { try { return await dir.getDirectoryHandle(name, { create: !!create }); } catch (e) { return null; } }
+async function subPath(dir, path, create) { let d = dir; for (const p of path.split('/').filter(Boolean)) { d = await sub(d, p, create); if (!d) return null; } return d; }
+async function readJSON(dir, path) {
+  const parts = path.split('/'); const name = parts.pop(); const d = await subPath(dir, parts.join('/'), false); if (!d) return null;
+  try { const { d: t } = await leerArchivo(await d.getFileHandle(name), 'text'); return JSON.parse(t); } catch (e) { return null; }
+}
+async function writeFile(dir, path, data) {
+  const parts = path.split('/'); const name = parts.pop(); const d = await subPath(dir, parts.join('/'), true);
+  const fh = await d.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(data); await w.close();
+}
+const writeJSON = (dir, path, obj) => writeFile(dir, path, JSON.stringify(obj));
+async function entries(dir) { const out = []; if (!dir) return out; for await (const [n, h] of dir.entries()) out.push([n, h]); return out; }
+async function xlsxFiles(dir) { return (await entries(dir)).filter(([n, h]) => h.kind === 'file' && /\.xls[xm]?$/i.test(n) && !n.startsWith('~$')).map(x => x[1]); }
+async function jsonNames(dir) { return (await entries(dir)).filter(([n, h]) => h.kind === 'file' && n.endsWith('.json')).map(x => x[0]).sort(); }
+function ocLines() {
+  const A = S.A, out = [];
+  const add = (c, extra) => {
+    const e = S.ocEdits[c.key] || {};
+    const incl = extra ? true : e.incl !== false;
+    const qty = e.qty != null ? e.qty : (c.ocQty || Math.max(c.vnpk || 1, Math.ceil(c.demD * 3)));
+    const cancel = c.st === 33 ? S.ocCediDate : (e.cancel || c.ocCancel || c.ocDate);
+    const tab = c.st === 33 ? '33-' + (c.seq || 1) : '37';
+    out.push({ c, incl, qty, cancel, tab, extra: !!extra });
+  };
+  for (const c of A.combos) if (c.estado === 'rojo') add(c, false);
+  for (const x of S.ocExtra) { const c = A.combos.find(k => k.key === x.key); if (c && c.estado !== 'rojo') add(c, true); }
+  return out.sort((a, b) => a.c.s - b.c.s || String(a.c.item).localeCompare(String(b.c.item)));
+}
+function vOC() {
+  const lines = ocLines(), tab = S.ocTab;
+  const tl = lines.filter(l => l.tab === tab), act = tl.filter(l => l.incl);
+  const tabs = [['37', 'Directas · 810'], ['33-1', 'CEDI · 811'], ['33-2', 'CEDI · 812']];
+  const V = S.params.vendor;
+  const head = tab === '37'
+    ? '<th></th><th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th>Item Nbr</th><th>Clave</th><th>Código</th><th>Descripción</th><th class="r">OC sugerido</th><th>Cancel date</th><th class="r">U. en riesgo</th><th>Motivo</th>'
+    : '<th></th><th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th>Item Nbr</th><th>Clave</th><th>Descripción</th><th class="r">OC</th><th class="r">U. en riesgo</th><th>Motivo</th>';
+  const row = l => { const c = l.c, k = esc(c.key);
+    const chk = `<td><input type="checkbox" data-oc-incl="${k}" ${l.incl ? 'checked' : ''} aria-label="Incluir ${c.s} ${esc(c.clave)}"></td>`;
+    const q = `<td class="r"><input class="num" type="number" min="0" data-oc-qty="${k}" value="${l.qty}" aria-label="Cantidad ${c.s} ${esc(c.clave)}"></td>`;
+    const mot = `<td class="small muted">${l.extra ? 'Agregada manualmente' : esc(c.motivo)}</td>`;
+    const risk = `<td class="r">${fmt(c.lostPost)}</td>`;
+    return tab === '37'
+      ? `<tr style="${l.incl ? '' : 'opacity:.45'}">${chk}${tdT(c)}<td>${c.item}</td><td>${esc(c.clave)}</td><td>${esc(c.codigoOC)}</td><td class="desc" title="${esc(c.descOC)}">${esc(c.descOC)}</td>${q}<td><input type="date" data-oc-cancel="${k}" value="${l.cancel || ''}" aria-label="Cancel date ${c.s}"></td>${risk}${mot}</tr>`
+      : `<tr style="${l.incl ? '' : 'opacity:.45'}">${chk}${tdT(c, c.dssName)}<td>${c.item}</td><td>${esc(c.clave)} CD</td><td class="desc" title="${esc(c.desc)}">${esc(c.desc)}</td>${q}${risk}${mot}</tr>`;
+  };
+  const tr = S.track.slice().reverse();
+  return `
+  <div class="between"><div><div class="eyebrow">Inventario al ${fdate(S.A.t0)} · proyección de ${S.params.general.horizonteRojo} días después de la próxima entrega</div><h1>OC Manuales de refuerzo</h1></div>
+  <div class="chips"><button class="btn ghost" data-act="ocReset">Restablecer sugerencias</button><button class="btn" data-act="ocExport">Exportar ${tabs.find(t => t[0] === tab)[1]}</button></div></div>
+  <div class="tabs" role="tablist">${tabs.map(([t, n]) => `<button role="tab" aria-selected="${t === tab}" class="${t === tab ? 'on' : ''}" data-octab="${t}">${n} <span class="small muted">${lines.filter(l => l.tab === t && l.incl).length} líneas</span></button>`).join('')}</div>
+  <div class="kpis">
+   <div class="card kpi"><div class="l">Tiendas</div><div class="v">${new Set(act.map(l => l.c.s)).size}</div></div>
+   <div class="card kpi"><div class="l">Unidades</div><div class="v">${fmt(act.reduce((a, l) => a + (+l.qty || 0), 0))}</div></div>
+   <div class="card kpi"><div class="l">Venta en riesgo cubierta</div><div class="v">${fmt(act.reduce((a, l) => a + l.c.lostPost, 0))} u</div></div>
+   <div class="card kpi"><div class="l">Cancel date</div>${tab === '37' ? '<div style="font-size:15px;font-weight:600;margin-top:8px">Según frecuencia de cada tienda</div>' : `<input type="date" data-act="cediDate" value="${S.ocCediDate}" style="margin-top:8px" aria-label="Cancel date CEDI">`}</div>
+  </div>
+  <section class="card"><div class="between pad" style="align-items:center"><h2>${tab === '37' ? 'Formato Directas · una sola tabla ordenada por tienda' : 'Formato CEDI · PANISA ' + tab.slice(-1)}</h2>
+  <span class="small muted">${tab === '37' ? 'Al exportar se agregan VNDL1 ' + V.vndl1 + ', vendor y TYPE 37 DIRECTO' : 'Al exportar se agregan vendor ' + V.base9 + tab.slice(-1) + ', secuencia 81' + tab.slice(-1) + ' y order type 73'} · desmarca lo que no quieras enviar</span></div>
+  <div class="tw"><table><thead><tr>${head}</tr></thead><tbody>${tl.map(row).join('') || `<tr><td colspan="14" class="empty">Sin líneas sugeridas para este formato.</td></tr>`}</tbody></table></div>
+  <div class="pager"><span class="muted">${act.length} de ${tl.length} líneas incluidas · para agregar una combinación, ábrela en Detalle</span><b>Total ${fmt(act.reduce((a, l) => a + (+l.qty || 0), 0))} u</b></div></section>
+  <section class="card"><div class="pad"><h2>Seguimiento de solicitudes anteriores</h2><div class="small muted" style="margin-top:4px">Se compara con las órdenes "Manual solicitada" del Fill Rate (TDMANUAL43). Si Walmart dividió la OC en varias PO o cancel dates, se suman todas. Clic en una solicitud para ver el detalle. Se actualiza con el Fill Rate de cada martes.</div></div>
+  <div class="tw"><table><thead><tr><th>Solicitud</th><th>Formato</th><th class="r">Líneas</th><th class="r">Solicitado</th><th class="r">Encontradas</th><th class="r">Divididas</th><th class="r">Pedido Walmart</th><th class="r">Recibido</th><th>Cumplimiento</th><th>Archivo</th></tr></thead>
+  <tbody>${tr.map(t => { const open = S.trackOpen === t.fecha + t.formato; return `<tr class="click" data-track="${esc(t.fecha + t.formato)}" tabindex="0"><td>${open ? '▾' : '▸'} ${esc(new Date(t.fecha).toLocaleDateString('es-GT'))}</td><td>${esc(t.formato)}</td><td class="r">${t.lines.length}</td><td class="r">${fmt(t.solicitado)}</td><td class="r">${t.encontradas} de ${t.lines.length}</td><td class="r">${t.divididas || '—'}</td><td class="r">${t.encontradas ? fmt(t.pedido) : '—'}</td><td class="r">${t.encontradas ? fmt(t.recibido) : '—'}</td><td>${t.encontradas ? `<span class="tag ${t.pct >= .95 ? 'verde' : t.pct >= .8 ? 'amarillo' : 'rojo'}">${pct(t.pct)}</span>` : '<span class="tag gray">Pendiente</span>'}</td><td class="small">${esc(t.archivo)}</td></tr>` + (open ? `<tr><td colspan="10" style="background:var(--s2);padding:0"><div class="tw"><table><thead><tr><th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th>Item Nbr</th><th>Clave</th><th class="r">Solicitado</th><th>Cancel solicitado</th><th>PO Walmart · cancel date</th><th class="r">Pedido</th><th class="r">Recibido</th><th>Estado</th></tr></thead><tbody>${t.det.map(d => { const c = S.A && S.A.combos.find(x => x.s === d.s && x.item === d.i); const st = !d.pos.length ? '<span class="tag gray">Sin PO aún</span>' : d.rec >= d.qty * .95 ? '<span class="tag verde">✓ Completa</span>' : d.rec > 0 ? '<span class="tag amarillo">▲ Parcial</span>' : '<span class="tag rojo">● Sin recibir</span>'; return `<tr>${tdS(d.s, c ? c.name : '')}<td>${d.i}</td><td>${esc(d.clave || '')}</td><td class="r">${fmt(d.qty)}</td><td>${fdate(d.cancel)}</td><td class="small">${d.pos.map(p => esc(p.po) + ' · ' + fdate(p.ca) + ' (' + fmt(p.ord) + ')').join('<br>') || '—'}</td><td class="r">${d.pos.length ? fmt(d.ord) : '—'}</td><td class="r">${d.pos.length ? fmt(d.rec) : '—'}</td><td>${st}</td></tr>`; }).join('')}</tbody></table></div></td></tr>` : ''); }).join('') || '<tr><td colspan="10" class="empty">Aún no hay solicitudes exportadas.</td></tr>'}</tbody></table></div></section>`;
+}
+/* ---------- Excel con el formato de la casa (Parámetros › Formato Excel) ---------- */
+function utcDate(s) { const d = Core.parseISO(s); return d ? new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())) : null; }
+async function styledXlsx(sheetName, header, rows, opt) {
+  opt = opt || {};
+  const F = S.params.formato, hex = v => 'FF' + String(v || '000000').replace('#', '').toUpperCase();
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Análisis Desviaciones';
+  const ws = wb.addWorksheet(String(sheetName).slice(0, 31));
+  ws.addRow(header); rows.forEach(r => ws.addRow(r));
+  const tc = opt.totalCol;
+  if (tc != null) {
+    const L = ws.getColumn(tc + 1).letter, t = new Array(header.length).fill(null);
+    t[0] = 'Total'; t[tc] = { formula: 'SUM(' + L + '2:' + L + (rows.length + 1) + ')', result: rows.reduce((a, r) => a + (+r[tc] || 0), 0) };
+    ws.addRow(t);
+  }
+  const last = ws.rowCount, med = { style: 'medium', color: { argb: 'FF000000' } };
+  for (let i = 1; i <= last; i++) {
+    const row = ws.getRow(i); row.height = i === 1 ? 16.5 : 15.75;
+    for (let c = 1; c <= header.length; c++) {
+      const cell = row.getCell(c);
+      cell.font = { name: F.font, size: +F.size || 12, bold: i === 1, color: { argb: i === 1 ? hex(F.headerFont) : 'FF000000' } };
+      if (i === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: hex(F.header) } };
+      else if (i % 2 === 0) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: hex(F.band) } };
+      const b = {}; if (i <= 2) b.top = med; if (i === last) b.bottom = med; cell.border = b;
+    }
+  }
+  (opt.dateCols || []).forEach(ci => { ws.getColumn(ci + 1).numFmt = 'mm/dd/yyyy'; });
+  header.forEach((h, i) => {
+    let w = String(h).length + 3;
+    for (const r of rows.slice(0, 400)) { const v = r[i]; const l = v instanceof Date ? 11 : String(v == null ? '' : v).length + 2; if (l > w) w = l; }
+    ws.getColumn(i + 1).width = Math.min(48, w * (+F.size || 12) / 11);
+  });
+  return await wb.xlsx.writeBuffer();
+}
+const mdy = s => { const d = Core.parseISO(s); return String(d.getMonth() + 1).padStart(2, '0') + ' ' + String(d.getDate()).padStart(2, '0') + ' ' + d.getFullYear(); };
+function xlSerial(s) { const d = Core.parseISO(s); return d ? (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(1899, 11, 30)) / 864e5 : null; }
+async function exportOC() {
+  if (!S.dir) return toast('Conecta la carpeta del proyecto.');
+  const tab = S.ocTab, act = ocLines().filter(l => l.tab === tab && l.incl && +l.qty > 0);
+  if (!act.length) return toast('No hay líneas incluidas.');
+  const V = S.params.vendor; let buf, name;
+  if (tab === '37') {
+    const first = act.map(l => l.cancel).filter(Boolean).sort()[0] || S.A.t0;
+    name = 'OC ADD Cancel Date ' + mdy(first) + ' Directa.xlsx';
+    buf = await styledXlsx('DIRECTAS', ['VNDL1', 'VENDOR', 'STORE NBR', 'FORMATO', 'NOMBRE DE TIENDA', 'TYPE', 'TYPE', 'ITEM NBR', 'DESCRIPCION', 'CÓDIGO', 'OC SUGERIDO', 'CANCEL DATE'],
+      act.map(l => [+V.vndl1, V.nombreDirecta, l.c.s, Core.formatoOC(l.c.formato), l.c.name, '37', 'DIRECTO', l.c.item, l.c.descOC, l.c.codigoOC, +l.qty, utcDate(l.cancel)]),
+      { dateCols: [11] });
+  } else {
+    const seq = +tab.slice(-1), cd = S.ocCediDate;
+    name = 'OC ADD Cancel Date ' + mdy(cd) + ' PANISA ' + seq + '.xlsx';
+    buf = await styledXlsx('CANCEL DATE ' + mdy(cd), ['VENDOR', 'VENDOR NAME', 'SECUENCIA', 'ORDER TYPE', 'TIENDA', 'NOMBRE', 'ITEM NBR', 'DESCRIPCION', 'CLAVE', 'OC'],
+      act.map(l => [+(V.base9 + seq), V.nombreCedi, +('81' + seq), 73, l.c.s, l.c.dssName, l.c.item, l.c.desc, l.c.clave + ' CD', +l.qty]),
+      { totalCol: 9 });
+  }
+  await writeFile(S.dir, 'OC Manuales/Solicitudes/' + name, buf);
+  const sol = { fecha: new Date().toISOString(), formato: tab === '37' ? 'Directas 810' : 'CEDI 81' + tab.slice(-1), archivo: name, lines: act.map(l => ({ s: l.c.s, i: l.c.item, clave: l.c.clave, qty: +l.qty, cancel: l.cancel || S.ocCediDate })) };
+  const datos = await sub(S.dir, '_datos', true); await writeJSON(datos, 'solicitudes/' + stamp(sol.fecha) + '_' + tab + '.json', sol);
+  S.solicitudes.push(sol); S.track = Core.trackOC(S.solicitudes, S.data.fr, S.params);
+  render(); toast('Guardado en OC Manuales\\Solicitudes\\' + name, 6000);
+}
+/* ---------- Ajuste FCST ---------- */
+function fcLines() {
+  const L = S.A.combos.filter(c => Object.keys(c.fcstSug).length).map(c => { const e = S.fcEdits[c.key] || {}; return { c, incl: e.incl !== false, base: e.base != null ? +e.base : Math.round(c.dem) }; });
+  const ya = new Set(L.map(l => l.c.key));
+  for (const f of dvFcstForzadas()) { if (ya.has(f.c.key)) continue; const e = S.fcEdits[f.c.key] || {}; L.push({ c: f.c, incl: e.incl !== false, base: e.base != null ? +e.base : f.base }); }
+  return L;
+}
+function fcVisible() {
+  const FS = new Set(filtered(true)); const base = fcLines().filter(l => FS.has(l.c));
+  const mot = S.fcMot; return { base, L: mot ? base.filter(l => mot.includes(l.c.motivo)) : base };
+}
+function vFcst() {
+  const { base, L } = fcVisible(), W = S.A.fcstWeeks.slice(0, 6);
+  const cnt = {}; base.forEach(l => cnt[l.c.motivo] = (cnt[l.c.motivo] || 0) + 1);
+  const mots = Object.entries(cnt).sort((a, b) => b[1] - a[1]);
+  const act = L.filter(l => l.incl);
+  const up = c => Object.fromEntries(c.uplifts.map(u => [u.L, u.pct]));
+  return `
+  <div class="between"><div><div class="eyebrow">FCST vigente del ${S.status.fcst && S.status.fcst.length ? new Date(S.status.fcst[S.status.fcst.length - 1]).toLocaleDateString('es-GT') : '—'} · formato Sugerido de ajuste GT de Walmart</div><h1>Ajuste de FCST</h1></div>
+  <div class="chips"><button class="btn ghost" data-act="fcExport" title="Lista simple por semana">Lista simple</button><button class="btn" data-act="fcExportWM">Sugerido de ajuste Walmart · ${act.length} combinaciones</button></div></div>
+  ${filterBar(true)}
+  <section class="card pad"><div class="between" style="align-items:center"><h2>Motivos a incluir</h2><span class="chips"><button class="btn ghost" data-act="fcMotAll">Todos</button><button class="btn ghost" data-act="fcMotNone">Ninguno</button></span></div>
+   <div class="chips" style="margin-top:12px">${mots.map(([m, n]) => `<label class="chip" style="cursor:pointer;${!S.fcMot || S.fcMot.includes(m) ? 'background:var(--s2);color:var(--tx)' : ''}"><input type="checkbox" data-fc-mot="${esc(m)}" ${!S.fcMot || S.fcMot.includes(m) ? 'checked' : ''}> ${esc(m)} · ${n}</label>`).join('') || '<span class="muted small">Sin combinaciones con ajuste sugerido.</span>'}</div>
+   <div class="small muted" style="margin-top:8px">El reporte de Excel incluye solo los motivos marcados y las combinaciones con casilla activa.</div></section>
+  <div class="kpis">
+   <div class="card kpi"><div class="l">Subir FCST</div><div class="v">${act.filter(l => l.base > (l.c.fcst4 || 0)).length}</div><div class="s">venta sostenida sobre el pronóstico</div></div>
+   <div class="card kpi"><div class="l">Bajar FCST</div><div class="v">${act.filter(l => l.base < (l.c.fcst4 || 0)).length}</div><div class="s">venta bajo el pronóstico o devolución alta</div></div>
+   <div class="card kpi"><div class="l">Diferencia neta/sem</div><div class="v">${fmt(act.reduce((a, l) => a + l.base - (l.c.fcst4 || 0), 0))} u</div></div>
+  </div>
+  <section class="card"><div class="between pad" style="align-items:center"><h2>Combinaciones con sesgo</h2><span class="small muted">La base semanal se ajusta por evento en cada semana. Edita la base si lo necesitas.</span></div>
+  <div class="tw"><table><thead><tr><th></th><th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th>Item Nbr</th><th>Clave</th><th>Motivo</th><th class="r">FCST prom.</th><th class="r">Base sugerida</th>${W.map(w => `<th class="r">${wkTxt(w)}</th>`).join('')}</tr></thead>
+  <tbody>${L.slice(0, 300).map(l => { const c = l.c, u = up(c); return `<tr style="${l.incl ? '' : 'opacity:.45'}"><td><input type="checkbox" data-fc-incl="${esc(c.key)}" ${l.incl ? 'checked' : ''} aria-label="Incluir ${c.s} ${esc(c.clave)}"></td><td><a data-det="${esc(c.key)}">${c.s}</a></td><td>${esc(c.formato || api.tienda(c.s).formato || '')}</td><td>${esc(c.name || '')}</td><td>${esc(canalDe(c))}</td><td>${c.item}</td><td>${esc(c.clave)}</td><td class="small">${esc(c.motivo)}${c.sesgoTxt ? '<br><span class="muted">' + esc(c.sesgoTxt) + '</span>' : ''}</td><td class="r">${fmt(c.fcst4)}</td><td class="r"><input class="num" type="number" min="0" data-fc-base="${esc(c.key)}" value="${l.base}" aria-label="Base ${c.s} ${esc(c.clave)}"></td>${W.map(w => { const f = c.fcstW[w], s = Math.round(l.base * (1 + (u[w] || 0))); return `<td class="r"><span class="muted">${fmt(f)}</span> → <b>${fmt(s)}</b></td>`; }).join('')}</tr>`; }).join('') || `<tr><td colspan="${11 + W.length}" class="empty">Sin ajustes sugeridos con estos filtros.</td></tr>`}</tbody></table></div>
+  ${L.length > 300 ? `<div class="pager muted">Mostrando 300 de ${L.length}. Usa los filtros para acotar; la exportación incluye todas las marcadas.</div>` : ''}</section>`;
+}
+function dvFcstForzadas() {
+  if (!S.A) return [];
+  const a = (() => { try { return JSON.parse(localStorage.getItem('rz.devAcciones') || '{}') || {}; } catch (e) { return {}; } })(), DV = api.devol && api.devol(), R = DV ? DV.datos() : null, out = [];
+  for (const [k, x] of Object.entries(a)) {
+    if (!x.fcst) continue;
+    const c = S.A.combos.find(z => z.key === k); if (!c) continue;
+    let p = 0; if (R) { const C = DV.dvCtx(R); const o = DV.dvSum(R, R.recs.filter(r => r.s + '|' + r.clave === k), C.u4); p = o.pct == null ? 1 : o.pct; }
+    out.push({ c: Object.assign(Object.create(c), { motivo: 'Devolución alta (marcada en Devoluciones)' }), base: Math.max(0, Math.round((c.dem || 0) * (1 - Math.min(1, p)))) });
+  }
+  return out;
+}
+async function exportFcst() {
+  if (!S.dir) return toast('Conecta la carpeta del proyecto.');
+  const L = fcVisible().L.filter(l => l.incl); if (!L.length) return toast('No hay combinaciones marcadas con esos motivos.');
+  const W = S.A.fcstWeeks.slice(0, 6), rows = [];
+  for (const l of L) { const c = l.c, u = Object.fromEntries(c.uplifts.map(x => [x.L, x.pct]));
+    for (const w of W) { const f = c.fcstW[w] == null ? null : Math.round(c.fcstW[w] * 100) / 100, s = Math.round(l.base * (1 + (u[w] || 0))); rows.push([c.canal, c.s, c.name, c.item, c.clave, c.desc, w, f, s, f == null ? null : Math.round((s - f) * 100) / 100, c.motivo, 'K1_WMT_ST_' + String(c.s).padStart(5, '0')]); } }
+  const buf = await styledXlsx('AJUSTE FCST', ['CANAL', 'STORE NBR', 'NOMBRE', 'ITEM NBR', 'CLAVE', 'DESCRIPCION', 'SEMANA WM', 'FCST ACTUAL', 'FCST SUGERIDO', 'LIFT', 'MOTIVO', 'LLAVE TDA'], rows);
+  const name = 'Ajuste FCST ' + mdy(Core.ymd(new Date())) + '.xlsx';
+  await writeFile(S.dir, 'Ajuste FCST/Solicitudes/' + name, buf);
+  toast('Guardado en Ajuste FCST\\Solicitudes\\' + name + ' · ' + L.length + ' combinaciones', 6000);
+}
+/* Sugerido de ajuste en el formato que pide Walmart (Sugerido_de_ajuste_GT.xlsx):
+   «Plantilla CARGA» = lifts positivos en unidades (NUMBER); «LIFT NEGATIVO CARGA» = bajas en % (PERCENT,
+   con tope); «Resumen» por semana; «CALCULO» con la base de cada combinación. 5 semanas siguientes. */
+function fcCostoQ() {
+  /* costo unitario a Walmart (sin IVA) por item: la OC más reciente; si no, el precio del crudo semanal ÷ 1.12 */
+  const out = {};
+  try { const o = JSON.parse(localStorage.getItem('rz.ocWM.D') || '{}').ocs || {}; Object.values(o).sort((a, b) => (a.cancel || '') < (b.cancel || '') ? -1 : 1).forEach(x => (x.lineas || []).forEach(([it, , c]) => { if (c) out['i' + (+it)] = c; })); } catch (e) { }
+  const pw = preciosWM(); if (pw && pw.precios) for (const [c, p] of Object.entries(pw.precios)) out['c' + c] = Math.round(p / 1.12 * 10000) / 10000;
+  return out;
+}
+async function exportFcstWM() {
+  if (!S.dir) return toast('Conecta la carpeta del proyecto.');
+  const L = fcVisible().L.filter(l => l.incl); if (!L.length) return toast('No hay combinaciones marcadas con esos motivos.');
+  const V = S.params.vendor || {}, tc = +V.tipoCambio || 7.7, tope = Math.abs(+V.topeNegativo || 20), res = V.resurtidor || '';
+  const W = S.A.fcstWeeks.filter(w => w > S.A.week).slice(0, 5); if (!W.length) return toast('El FCST no trae semanas siguientes.');
+  const wk = w => 'WK' + String(w % 100).padStart(2, '0');
+  const CQ = fcCostoQ(), pos = [], neg = [], calc = [];
+  const VN = {}; ((S.data && S.data.dss && S.data.dss.rows) || []).forEach(r => { if (r.vnpk) VN[r.s + '|' + r.i] = r.vnpk; });
+  /* para el libro de Walmart: 18 semanas de venta por tienda × item (de la Venta Semanal cargada) */
+  const HW = (S.A.ventaWeeks || []).slice(0, 18).reverse();
+  const OFF = 18 - HW.length;   // la más reciente siempre en VTA_LW1
+  const VT = {}; HW.forEach((w, i) => { const v = S.data.venta && S.data.venta[w]; if (v) v.rows.forEach(r => { const k = r.s + '|' + r.i; (VT[k] || (VT[k] = new Array(18).fill(null)))[OFF + i] = (VT[k][OFF + i] || 0) + (r.pos || 0); }); });
+  const wmPos = [], wmNeg = [], wmCalc = [];
+  for (const l of L) {
+    const c = l.c, it = S.params.items[c.clave] || {}, u = Object.fromEntries(c.uplifts.map(x => [x.L, x.pct]));
+    const uxe = VN[c.s + '|' + c.item] || c.vnpk || 1, cq = CQ['i' + c.item] || CQ['c' + c.clave] || 0, cu = Math.round(cq / tc * 1000000) / 1000000;
+    const P = [], N = [], NU = [], fin = [];
+    for (const w of W) {
+      const f = c.fcstW[w], s = Math.round(l.base * (1 + (u[w] || 0)));
+      fin.push(s);
+      if (f == null) { P.push(0); N.push(0); NU.push(0); continue; }
+      const d = s - f;
+      P.push(d > 0 ? Math.round(d) : 0);
+      const p = d < 0 && f > 0 ? Math.max(-tope, d / f * 100) : 0;
+      N.push(Math.round(p * 100) / 100); NU.push(Math.round(f * p / 100));
+    }
+    const base = [res, it.cid || '', 'STORE', c.s, null];
+    if (P.some(v => v > 0)) wmPos.push({ res, cid: it.cid || '', store: c.s, lifts: P, name: c.name, uxe, costo: cu });
+    if (N.some(v => v < 0)) wmNeg.push({ cid: it.cid || '', store: c.s, pct: N, units: NU, name: c.name, uxe, precioCaja: Math.round(cu * uxe * 1000000) / 1000000 });
+    wmCalc.push({ res, depto: V.depto || null, categoria: V.categoria || null, formato: c.formato || '', vndr9: (V.base9 || '') + String(c.seq || 0), vendor: c.st === 33 ? V.nombreCedi : V.nombreDirecta,
+      item: c.item, cid: it.cid || '', desc: c.desc, store: c.s, name: c.name, tipo: c.st, whpk: uxe, aprov: c.canal, hist: VT[c.s + '|' + c.item] || new Array(18).fill(null),
+      oh: c.oh, it: c.it, iw: c.iw, oo: c.oo, doh: c.cov, fcstLW: null, fcstTW: c.fcstW[S.A.week] == null ? null : Math.round(c.fcstW[S.A.week] * 100) / 100,
+      fcst: W.map(w => c.fcstW[w] == null ? null : Math.round(c.fcstW[w] * 100) / 100), lifts: P });
+    if (P.some(v => v > 0)) {
+      const tot = P.reduce((a, b) => a + b, 0);
+      pos.push([...base, 'NUMBER', ...P, tot, Math.round(tot / uxe * 100) / 100, c.s, c.name, uxe, cu, ...P.map(v => Math.round(v * cu * 100) / 100), ...P.map(v => Math.round(v / uxe * 100) / 100), ...P.map(v => v > 0.1 ? 1 : 0)]);
+    }
+    if (N.some(v => v < 0)) {
+      const tot = NU.reduce((a, b) => a + b, 0), cajas = Math.round(tot / uxe * 100) / 100, pc = Math.round(cu * uxe * 1000000) / 1000000;
+      neg.push([it.cid || '', 'STORE', c.s, null, 'PERCENT', ...N, ...NU, tot, cajas, c.s, c.name, pc, Math.round(cajas * pc * 100) / 100]);
+    }
+    calc.push([res, c.canal, c.s, c.name, c.item, it.cid || '', c.clave, c.desc, uxe, ...c.hist.map(h => h.pos), c.oh, c.it, c.iw, c.oo, ...W.map(w => c.fcstW[w] == null ? null : Math.round(c.fcstW[w] * 100) / 100), l.base, ...fin, c.motivo, cq || null, cu || null]);
+  }
+  /* Si en Ajuste FCST está el libro de Walmart (Sugerido_de_ajuste_GT.xlsx), se llena ése sin cambiarle el formato. */
+  let modelo = null;
+  try { const af = await sub(S.dir, 'Ajuste FCST'); if (af) for await (const [n, h] of af.entries()) if (h.kind === 'file' && /^Sugerido_de_ajuste.*\.xlsx$/i.test(n) && !n.startsWith('~$')) { modelo = { n, f: await h.getFile() }; break; } } catch (e) { }
+  const nameWM = 'Sugerido de ajuste GT ' + mdy(Core.ymd(new Date())) + '.xlsx';
+  const sinCostoWM = L.filter(l => !(CQ['i' + l.c.item] || CQ['c' + l.c.clave])).length;
+  if (modelo) {
+    const out = await PlantillaWM.llenar(JSZip, await modelo.f.arrayBuffer(), { weeks: W, histWeeks: new Array(OFF).fill(null).concat(HW), pos: wmPos, neg: wmNeg, calc: wmCalc });
+    await writeFile(S.dir, 'Ajuste FCST/Solicitudes/' + nameWM, out);
+    toast('Llené el libro de Walmart (' + modelo.n + ') → Ajuste FCST\\Solicitudes\\' + nameWM + ' · ' + wmPos.length + ' con lift positivo, ' + wmNeg.length + ' con baja' + (sinCostoWM ? ' · ' + sinCostoWM + ' sin costo' : '') + '. Al abrirlo, Excel recalcula y actualiza el Resumen.', 9000);
+    return;
+  }
+  toast('No encontré Sugerido_de_ajuste_GT.xlsx en la carpeta Ajuste FCST: armé el libro con el mismo formato de columnas.', 7000);
+  const F = S.params.formato, hx = v => 'FF' + String(v || '000000').replace('#', '').toUpperCase();
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Análisis Desviaciones';
+  const hoja = (nombre, filasCab, filas) => {
+    const ws = wb.addWorksheet(nombre); filasCab.forEach(r => ws.addRow(r)); filas.forEach(r => ws.addRow(r));
+    const hr = ws.getRow(filasCab.length); hr.font = { bold: true, color: { argb: hx(F.headerFont) }, name: F.font }; hr.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: hx(F.header) } };
+    filasCab[filasCab.length - 1].forEach((h, i) => { ws.getColumn(i + 1).width = Math.max(9, String(h == null ? '' : h).length + 2); });
+    ws.views = [{ state: 'frozen', ySplit: filasCab.length }]; return ws;
+  };
+  hoja('Plantilla CARGA', [['Resurtidor', 'CID', 'GRANULARITY', 'ID', 'PROMOTION_NAME', 'ADJUSTMENT_TYPE', ...W.map(w => 'Lift ' + wk(w)), 'TOTAL LIFT', 'TOTAL CAJAS', 'TIENDA', 'NOMBRE TIENDA', 'UXE', 'Costo US$', ...W.map((w, i) => 'MONTO $ WK ' + String(i + 1).padStart(2, '0')), ...W.map((w, i) => 'Cajas WK ' + String(i + 1).padStart(2, '0')), ...W.map((w, i) => 'Combinaciones WM' + String(i + 1).padStart(2, '0'))]], pos);
+  const nW = W.length, cabN = new Array(5 + nW * 2 + 6).fill(null); cabN[5] = 'LIFT'; cabN[5 + nW] = 'UNIDADES';
+  hoja('LIFT NEGATIVO CARGA', [cabN, ['CID', 'GRANULARITY', 'ID', 'PROMOTION_NAME', 'ADJUSTMENT_TYPE', ...W.map(wk), ...W.map(wk), 'TOTAL LIFT', 'TOTAL CAJAS', 'TIENDA', 'NOMBRE TIENDA', 'PRECIO CAJA $', 'MONTO $']], neg);
+  const resu = W.map((w, i) => {
+    const p = pos.filter(r => r[6 + i] > 0), n = neg.filter(r => r[5 + i] < 0);
+    const off = 6 + nW + 6;   // primera columna de MONTO $ en Plantilla CARGA
+    return ['WK ' + String(w % 100).padStart(2, '0') + ' (' + w + ')', p.length, Math.round(p.reduce((a, r) => a + r[off + nW + i], 0) * 100) / 100, Math.round(p.reduce((a, r) => a + r[off + i], 0) * 100) / 100,
+      n.length, n.reduce((a, r) => a + r[5 + nW + i], 0)];
+  });
+  hoja('Resumen', [['Semana', 'Combinaciones lift +', 'Cajas lift +', 'Monto US$ lift +', 'Combinaciones lift −', 'Unidades lift −']], resu);
+  const nh = L[0] ? L[0].c.hist.length : 0;
+  hoja('CALCULO', [['Resurtidor', 'Canal', 'Tienda', 'Nombre', 'Item', 'CID', 'Clave', 'Descripción', 'UXE', ...(L[0] ? L[0].c.hist.map(h => 'VTA ' + h.label) : []), 'OH', 'IT', 'IW', 'OO', ...W.map(w => 'FCST ' + w), 'Base semanal', ...W.map(w => 'FCST FINAL ' + w), 'Motivo', 'Costo Q', 'Costo US$']], calc);
+  const buf = await wb.xlsx.writeBuffer();
+  const name = 'Sugerido de ajuste GT ' + mdy(Core.ymd(new Date())) + '.xlsx';
+  await writeFile(S.dir, 'Ajuste FCST/Solicitudes/' + name, buf);
+  const sinCosto = L.filter(l => !(CQ['i' + l.c.item] || CQ['c' + l.c.clave])).length;
+  toast('Guardado en Ajuste FCST\\Solicitudes\\' + name + ' · ' + pos.length + ' con lift positivo, ' + neg.length + ' con baja' + (sinCosto ? ' · ' + sinCosto + ' sin costo (sube el crudo semanal de bodega o las OC en Documentos)' : ''), 8000);
+}
+S.ow = S.ow || { desde: null, hasta: null, canal: '', clave: '', tipo: '', q: '', tienda: null, cd: null, dFolder: null, leyendo: false, msg: '' };
+{ const h = new Date(); const d1 = new Date(h.getFullYear(), h.getMonth(), h.getDate() - 1), d0 = new Date(h.getFullYear(), h.getMonth(), h.getDate() - 14);
+  const f = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); S.ow.desde = f(d0); S.ow.hasta = f(new Date(h.getFullYear(), h.getMonth(), h.getDate() + 3)); }
+async function owCrudos(pedir) {
+  try {
+    const db = await new Promise((ok, mal) => { const r = indexedDB.open('centro_docs', 1); r.onupgradeneeded = () => r.transaction.abort(); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
+    if (!db.objectStoreNames.contains('carpetas')) { db.close(); return null; }
+    const h = await new Promise(ok => { const r = db.transaction('carpetas').objectStore('carpetas').get('crudos'); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); });
+    if (!h) return null;
+    let p = await h.queryPermission({ mode: 'readwrite' }); if (p !== 'granted' && pedir) p = await h.requestPermission({ mode: 'readwrite' });
+    return p === 'granted' ? h : null;
+  } catch (e) { return null; }
+}
+async function owLeer(pedir) {
+  S.ow.leyendo = true; render();
+  const h = await owCrudos(pedir);
+  S.ow.cd = {}; S.ow.dFolder = {};
+  if (h) {
+    const cd = await readJSON(h, 'OC Walmart CD/oc_cd.json'); if (cd && cd.ocs) S.ow.cd = cd.ocs;
+    const dd = await sub(h, 'OC Walmart D');
+    if (dd) for await (const [n, fh] of dd.entries()) { if (fh.kind === 'file' && /^oc_\d{4}-\d{2}\.json$/.test(n)) { try { Object.assign(S.ow.dFolder, JSON.parse(await (await fh.getFile()).text()).ocs || {}); } catch (e) { } } }
+    S.ow.msg = '';
+  } else S.ow.msg = 'Sin acceso a la carpeta Crudos del Centro: sólo las OC a tienda de los últimos 75 días (sin las de CEDI).';
+  S.ow.leyendo = false; render();
+}
+function owLineas() {
+  const ls = (() => { try { return JSON.parse(localStorage.getItem('rz.ocWM.D') || '{}').ocs || {}; } catch (e) { return {}; } })();
+  const gl = (() => { try { return JSON.parse(localStorage.getItem('rz.glnWM') || '{}') || {}; } catch (e) { return {}; } })();
+  const D = Object.assign({}, S.ow.dFolder || {}, ls), out = [], W = S.ow;
+  for (const o of Object.values(D)) {
+    if (!o.cancel || o.cancel < W.desde || o.cancel > W.hasta) continue;
+    const s = +(o.tienda || gl[o.gln] || 0); if (!s) continue;
+    (o.lineas || []).forEach(([item, cant, costo]) => out.push({ po: o.po, canal: 'Directo', s, item: +item, cant, costo, cancel: o.cancel }));
+  }
+  for (const o of Object.values(S.ow.cd || {})) {
+    if (!o.cancel || o.cancel < W.desde || o.cancel > W.hasta || !o.dist) continue;
+    const cost = {}; (o.items || []).forEach(([it, , c]) => { cost[it] = c; });
+    for (const [item, pares] of Object.entries(o.dist)) (pares || []).forEach(([s, q]) => out.push({ po: o.po, canal: 'CrossDock', s: +s, item: +item, cant: q, costo: cost[item] || 0, cancel: o.cancel }));
+  }
+  return out;
+}
+const OW_COL = { 'Sobre pedido': '#E24B4A', 'Mínimo de empaque': '#EF9F27', 'Bajo pedido': '#378ADD', 'En línea': '#639922', 'Sin datos': '#888780' };
+const owTag = t => `<span class="tag" style="background:${OW_COL[t]}22;color:${OW_COL[t]};border:1px solid ${OW_COL[t]}55">${esc(t)}</span>`;
+function owSum(l) {
+  const o = { oc: 0, venta: 0, fcst: 0, conV: 0, conF: 0, sobre: 0, falta: 0, q: 0, qSobre: 0, n: l.length, pos: new Set() };
+  l.forEach(r => { o.oc += r.cant; o.q += r.cant * r.costo; o.pos.add(r.po); if (r.venta != null) { o.venta += r.venta; o.conV += r.cant; o.sobre += r.sobre; o.falta += r.falta; o.qSobre += r.sobre * r.costo; } if (r.fcst != null) { o.fcst += r.fcst; o.conF += r.cant; } });
+  o.rV = o.venta > 0 ? o.conV / o.venta : null; o.rF = o.fcst > 0 ? o.conF / o.fcst : null; o.nPo = o.pos.size;
+  return o;
+}
+function owDatos() {
+  const W = S.ow, all = Core.ocAnalisis(owLineas(), S.A, S.params);
+  const L = all.filter(r => (!W.canal || r.canal === W.canal) && (!W.clave || r.clave === W.clave) && (!W.tipo || r.tipo === W.tipo) && (!W.q || (String(r.s) + ' ' + (r.name || '')).toLowerCase().includes(W.q.toLowerCase())));
+  const grp = (f) => { const m = {}; L.forEach(r => { const k = f(r); (m[k] || (m[k] = [])).push(r); }); return m; };
+  const tiendas = Object.entries(grp(r => r.s)).map(([s, l]) => ({ s: +s, name: l[0].name, canal: l[0].canal, formato: l[0].formato, l, o: owSum(l), dev: l.reduce((a, r) => Math.max(a, r.devPct || 0), 0), devAlta: l.some(r => r.devAlta) }));
+  const claves = Object.entries(grp(r => r.clave)).map(([c, l]) => ({ c, l, o: owSum(l) }));
+  const tipos = Object.entries(grp(r => r.tipo)).map(([t, l]) => ({ t, l, o: owSum(l) }));
+  return { all, L, o: owSum(L), tiendas, claves, tipos };
+}
+function vOCwm() {
+  const W = S.ow;
+  if (W.cd == null && !W.leyendo) setTimeout(() => owLeer(false), 0);
+  const R = owDatos(), o = R.o;
+  const cab = `<div class="between"><div><div class="eyebrow">OC de Walmart leídas en Documentos · entrega (cancel date) del ${esc(fdate(W.desde))} al ${esc(fdate(W.hasta))}</div><h1>OC Walmart</h1></div>
+   <div class="chips"><button class="btn ghost" data-act="owLeer">${W.leyendo ? 'Leyendo…' : 'Volver a leer'}</button><button class="btn" data-act="owExcel"${R.L.length ? '' : ' disabled'}>Exportar Excel</button></div></div>
+   <div class="card pad filters" style="display:flex;flex-wrap:wrap;gap:10px;align-items:end">
+    <label>Entrega del <input type="date" data-ow="desde" value="${W.desde}"></label><label>al <input type="date" data-ow="hasta" value="${W.hasta}"></label>
+    <label>Canal <select data-ow="canal"><option value="">Todos</option>${['Directo', 'CrossDock'].map(c => `<option${W.canal === c ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
+    <label>Clave <select data-ow="clave"><option value="">Todas</option>${[...new Set(R.all.map(r => r.clave))].sort().map(c => `<option${W.clave === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+    <label>Resultado <select data-ow="tipo"><option value="">Todos</option>${Object.keys(OW_COL).map(c => `<option${W.tipo === c ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
+    <label>Tienda <input type="text" data-ow="q" value="${esc(W.q)}" placeholder="número o nombre"></label>
+    ${W.msg ? `<span class="small muted">${esc(W.msg)} <a data-act="owPermiso">Dar acceso</a></span>` : ''}</div>`;
+  if (!R.all.length) return cab + `<div class="card pad">No hay OC con entrega en estas fechas. Suelta los PDF de OC de Walmart en <b>Documentos</b> del Centro (tiendas y CEDI) y vuelve a leer.</div>`;
+  if (W.tienda != null) return cab + owTienda(R);
+  const tol = S.params.general.ocTolPct != null ? S.params.general.ocTolPct : 30;
+  const ts = R.tiendas.slice().sort((a, b) => b.o.sobre - a.o.sobre);
+  const mins = R.tipos.find(x => x.t === 'Mínimo de empaque'), sobreP = R.tipos.find(x => x.t === 'Sobre pedido');
+  const sobreDev = R.L.filter(r => r.sobre > 0 && r.devAlta).reduce((a, r) => a + r.sobre, 0);
+  const ins = [];
+  if (o.sobre > 0) ins.push(`<b>${fmt(o.sobre)} u.</b> (${pct(o.conV ? o.sobre / o.conV : null, 1)} de lo pedido) vienen arriba de la venta esperada del ciclo${o.qSobre ? ' · Q' + fmt(o.qSobre) + ' a costo' : ''}.`);
+  if (mins && mins.o.oc) ins.push(`${fmt(mins.l.length)} líneas son el <b>mínimo de empaque</b> en tiendas que venden menos que eso en el ciclo: ${fmt(mins.l.reduce((a, r) => a + r.sobre, 0))} u. de sobre pedido que no se corrigen con FCST.`);
+  if (sobreDev > 0) ins.push(`${fmt(sobreDev)} u. del sobre pedido van a tiendas × clave con <b>devolución alta</b> (≥ ${S.params.general.devAltaPct}%): ahí la OC alimenta la devolución.`);
+  const top = ts.filter(x => x.o.sobre > 0).slice(0, 3); if (top.length) ins.push('Más sobre pedido: ' + top.map(x => `<a data-owtienda="${x.s}">${x.s} ${esc(x.name || '')}</a> (${fmt(x.o.sobre)} u.)`).join(', ') + '.');
+  if (o.rF != null) ins.push(`Las OC traen ${pct(o.rF, 0)} de lo que dice el FCST para esos días${o.rF > 1 + tol / 100 ? ': piden más que su propio pronóstico (inventario de seguridad, mínimos o ajustes).' : '.'}`);
+  const kpi = (l, v, s, c) => `<div class="card kpi"><div class="l">${l}</div><div class="v"${c ? ` style="color:${c}"` : ''}>${v}</div>${s ? `<div class="s small muted">${s}</div>` : ''}</div>`;
+  const fila = x => `<tr class="click" data-owtienda="${x.s}">${tdS(x.s, x.name)}<td class="r">${x.o.nPo}</td><td class="r">${fmt(x.o.oc)}</td><td class="r">${fmt(x.o.venta, 0)}</td><td class="r">${x.o.fcst ? fmt(x.o.fcst, 0) : '—'}</td><td class="r">${pct(x.o.rV, 0)}</td><td class="r">${pct(x.o.rF, 0)}</td><td class="r" style="color:${x.o.sobre ? '#E24B4A' : ''}">${fmt(x.o.sobre)}</td><td class="r">${x.o.qSobre ? fmt(x.o.qSobre) : '—'}</td><td class="r">${x.dev ? pct(x.dev, 1) : '—'}</td></tr>`;
+  return cab + `
+   <section class="card pad"><h2>Lo que hay que ver</h2><ul class="ins">${ins.map(t => `<li>${t}</li>`).join('')}</ul>
+   <p class="small muted" style="margin:6px 0 0">Venta del ciclo = demanda semanal de la combinación (la de Resumen) repartida por día, desde la entrega hasta la siguiente según la frecuencia de la tienda. Sobre pedido: la OC pasa la venta del ciclo en más de ${tol}% y de ${S.params.general.desvMinU} u. (o del empaque). Lo de CrossDock sale de la distribución por tienda de la OC de CEDI.</p></section>
+   <div class="kpis">
+    ${kpi('OC', fmt(o.nPo), fmt(R.tiendas.length) + ' tiendas')}
+    ${kpi('Pedido', fmt(o.oc) + ' u.', o.q ? 'Q' + fmt(o.q) + ' a costo' : '')}
+    ${kpi('Venta esperada del ciclo', fmt(o.venta, 0) + ' u.', 'OC ÷ venta: ' + pct(o.rV, 0), o.rV > 1 + tol / 100 ? '#E24B4A' : '')}
+    ${kpi('FCST del ciclo', o.fcst ? fmt(o.fcst, 0) + ' u.' : '—', 'OC ÷ FCST: ' + pct(o.rF, 0))}
+    ${kpi('Sobre pedido', fmt(o.sobre) + ' u.', pct(o.conV ? o.sobre / o.conV : null, 1) + ' de lo pedido' + (o.qSobre ? ' · Q' + fmt(o.qSobre) : ''), o.sobre ? '#E24B4A' : '')}
+    ${kpi('Bajo pedido', fmt(o.falta) + ' u.', 'venta del ciclo que la OC no cubre')}
+   </div>
+   <div class="g2">
+    <section class="card"><div class="pad"><h2>Resultado por línea</h2></div><div class="tw"><table><thead><tr><th>Resultado</th><th class="r">Líneas</th><th class="r">Pedido</th><th class="r">Venta ciclo</th><th class="r">Sobre</th></tr></thead><tbody>
+     ${R.tipos.sort((a, b) => b.o.oc - a.o.oc).map(x => `<tr class="click" data-owtipo="${esc(x.t)}"><td>${owTag(x.t)}</td><td class="r">${fmt(x.l.length)}</td><td class="r">${fmt(x.o.oc)}</td><td class="r">${fmt(x.o.venta, 0)}</td><td class="r">${fmt(x.o.sobre)}</td></tr>`).join('')}</tbody></table></div></section>
+    <section class="card"><div class="pad"><h2>Por clave</h2></div><div class="tw"><table><thead><tr><th>Clave</th><th class="r">Pedido</th><th class="r">Venta ciclo</th><th class="r">OC÷venta</th><th class="r">OC÷FCST</th><th class="r">Sobre</th></tr></thead><tbody>
+     ${R.claves.sort((a, b) => b.o.sobre - a.o.sobre).map(x => `<tr class="click" data-owclave="${esc(x.c)}"><td><b>${esc(x.c)}</b></td><td class="r">${fmt(x.o.oc)}</td><td class="r">${fmt(x.o.venta, 0)}</td><td class="r">${pct(x.o.rV, 0)}</td><td class="r">${pct(x.o.rF, 0)}</td><td class="r">${fmt(x.o.sobre)}</td></tr>`).join('')}</tbody></table></div></section>
+   </div>
+   <section class="card"><div class="between pad" style="align-items:center"><h2>Tiendas · de más a menos sobre pedido</h2><span class="small muted">${ts.length} tiendas · toca una para ver sus OC por clave</span></div>
+   <div class="tw"><table><thead><tr><th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th class="r">OC</th><th class="r">Pedido</th><th class="r">Venta ciclo</th><th class="r">FCST ciclo</th><th class="r">OC÷venta</th><th class="r">OC÷FCST</th><th class="r">Sobre u.</th><th class="r">Sobre Q</th><th class="r">Dev. 4 sem</th></tr></thead>
+   <tbody>${ts.slice(0, 80).map(fila).join('')}</tbody></table></div>${ts.length > 80 ? `<div class="pager muted">Mostrando 80 de ${ts.length}. Usa los filtros para acotar.</div>` : ''}</section>`;
+}
+function owTienda(R) {
+  const x = R.tiendas.find(t => t.s === S.ow.tienda);
+  if (!x) return `<div class="card pad">Sin OC para esa tienda con estos filtros. <a data-act="owVolver">Volver</a></div>`;
+  const l = x.l.slice().sort((a, b) => a.cancel < b.cancel ? -1 : a.cancel > b.cancel ? 1 : a.clave < b.clave ? -1 : 1);
+  return `<div class="between" style="margin-top:6px"><div><div class="eyebrow"><a data-act="owVolver">OC Walmart</a> › Tienda</div><h2 style="margin:4px 0">${x.s} ${esc(x.name || '')} <span class="small muted">${esc(x.canal)}${x.formato ? ' · ' + esc(x.formato) : ''}</span></h2></div><button class="btn ghost" data-act="owVolver">Volver</button></div>
+   <div class="kpis"><div class="card kpi"><div class="l">OC</div><div class="v">${x.o.nPo}</div></div><div class="card kpi"><div class="l">Pedido</div><div class="v">${fmt(x.o.oc)}</div></div><div class="card kpi"><div class="l">Venta ciclo</div><div class="v">${fmt(x.o.venta, 0)}</div></div><div class="card kpi"><div class="l">OC ÷ venta</div><div class="v">${pct(x.o.rV, 0)}</div></div><div class="card kpi"><div class="l">Sobre pedido</div><div class="v" style="color:${x.o.sobre ? '#E24B4A' : ''}">${fmt(x.o.sobre)}</div></div></div>
+   <section class="card"><div class="tw"><table><thead><tr><th>Entrega</th><th>OC</th><th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th>Item Nbr</th><th>Clave</th><th class="r">Pedido</th><th class="r">Ciclo (días)</th><th class="r">Venta ciclo</th><th class="r">FCST ciclo</th><th class="r">Empaque</th><th class="r">OH hoy</th><th class="r">Dev. 4 sem</th><th>Resultado</th><th></th></tr></thead><tbody>
+   ${l.map(r => `<tr><td data-v="${r.cancel}">${esc(fdate(r.cancel))}</td><td class="small">${esc(r.po)}</td>${tdS(r.s, r.name)}<td>${r.item}</td><td><b>${esc(r.clave)}</b></td><td class="r">${fmt(r.cant)}</td><td class="r">${r.ciclo || '—'}</td><td class="r">${r.venta == null ? '—' : fmt(r.venta, 1)}</td><td class="r">${r.fcst == null ? '—' : fmt(r.fcst, 1)}${r.sobreF ? ' <span title="Arriba del FCST" style="color:#E24B4A">▲</span>' : ''}</td><td class="r">${r.vnpk}</td><td class="r">${r.oh == null ? '—' : fmt(r.oh)}</td><td class="r">${r.devPct ? pct(r.devPct, 1) : '—'}</td><td>${owTag(r.tipo)}</td><td>${S.A && S.A.combos.some(c => c.key === r.s + '|' + r.clave) ? `<a data-det="${r.s}|${esc(r.clave)}">Detalle ›</a>` : ''}</td></tr>`).join('')}
+   </tbody></table></div></section>`;
+}
+async function owExcel() {
+  const R = owDatos(), wb = new ExcelJS.Workbook();
+  const hoja = (nombre, head, rows) => { const ws = wb.addWorksheet(nombre); ws.addRow(head); rows.forEach(r => ws.addRow(r)); ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }; ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2937' } }; head.forEach((h, i) => { ws.getColumn(i + 1).width = Math.max(10, String(h).length + 2); }); ws.views = [{ state: 'frozen', ySplit: 1 }]; return ws; };
+  const p = v => v == null ? null : Math.round(v * 10000) / 10000, r1 = v => v == null ? null : Math.round(v * 10) / 10;
+  hoja('Por tienda', ['Tienda', 'Formato', 'Nombre', 'Canal', 'OC', 'Pedido', 'Venta ciclo', 'FCST ciclo', 'OC/venta', 'OC/FCST', 'Sobre u', 'Sobre Q', 'Bajo u', 'Dev 4 sem'],
+    R.tiendas.sort((a, b) => b.o.sobre - a.o.sobre).map(x => [x.s, api.tienda(x.s).formato || x.formato || '', x.name, x.canal, x.o.nPo, x.o.oc, r1(x.o.venta), r1(x.o.fcst), p(x.o.rV), p(x.o.rF), r1(x.o.sobre), Math.round(x.o.qSobre * 100) / 100, r1(x.o.falta), p(x.dev)]));
+  hoja('Por clave', ['Clave', 'Pedido', 'Venta ciclo', 'FCST ciclo', 'OC/venta', 'OC/FCST', 'Sobre u', 'Bajo u'], R.claves.map(x => [x.c, x.o.oc, r1(x.o.venta), r1(x.o.fcst), p(x.o.rV), p(x.o.rF), r1(x.o.sobre), r1(x.o.falta)]));
+  hoja('Detalle', ['Entrega', 'OC', 'Tienda', 'Formato', 'Nombre', 'Canal', 'Item', 'Clave', 'Pedido', 'Costo', 'Ciclo días', 'Venta ciclo', 'FCST ciclo', 'Empaque', 'OH hoy', 'Dev 4 sem', 'Resultado', 'Arriba FCST'],
+    R.L.map(r => [r.cancel, r.po, r.s, api.tienda(r.s).formato || r.formato || '', r.name, r.canal, r.item, r.clave, r.cant, r.costo, r.ciclo, r.venta, r.fcst, r.vnpk, r.oh, p(r.devPct), r.tipo, r.sobreF ? 'Sí' : '']));
+  const buf = await wb.xlsx.writeBuffer();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf])); a.download = 'OC Walmart ' + S.ow.desde + ' al ' + S.ow.hasta + '.xlsx'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+
+  return { vOC, vFcst, vOCwm, exportOC, exportFcst, exportFcstWM, owLeer, owExcel, fcLines, saveDraft };
+};
