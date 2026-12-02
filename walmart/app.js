@@ -643,7 +643,7 @@
         const card = b.closest('.card'), t = card && card.querySelector('table'); if (!t) return;
         const tit = b.dataset.share, cv = tablaACanvas(t, tit, b.dataset.sub || '');
         const r = await compartirCanvas(cv, tit.replace(/[\\/:]/g, '-').replace(/[*?"<>|·]/g, '').replace(/\s+/g, ' ').trim() + '.png');
-        if (r) { b.textContent = r.replace(/\.$/, ''); setTimeout(() => { b.textContent = 'Compartir'; }, 2500); }
+        if (r) { b.title = r; b.classList.add('ok'); setTimeout(() => b.classList.remove('ok'), 2000); }
       };
     });
   }
@@ -685,7 +685,7 @@
       <div class="dos"><div class="card"><h2>Por formato</h2>${tablaHTML('semFmt', colsAg('Formato'), agrupar(D.filas, 'formato'), { orden: { k: 'vt', d: -1 } })}</div>
         <div class="card"><h2>Por canal de distribución</h2>${tablaHTML('semCanal', colsAg('Canal'), agrupar(D.filas, 'canal'), { orden: { k: 'vt', d: -1 } })}</div></div>
       <div class="card"><h2>Por clave</h2><p class="sub">Venta y devoluciones de la semana por clave e item (cada canal por separado).</p>${tablaHTML('semClave', colsClave, porItem, { orden: { k: 'vt', d: -1 }, total: { clave: 'Total', vt: n0(D.vt), dev: n0(D.dev), pd: pct2(D.vt ? D.dev / D.vt : null) } })}</div>
-      <div class="card"><div class="fila" style="justify-content:space-between"><h2>Tendencia</h2><div class="fila"><label>Semanas <select id="nGraf">${[8, 13, 26, 52].map((n) => `<option${n === (UI.nGraf || 13) ? ' selected' : ''}>${n}</option>`).join('')}</select></label><button class="btn sec" id="gVenta">Compartir venta y devoluciones</button><button class="btn sec" id="gFR">Compartir Fill Rate</button></div></div>
+      <div class="card"><div class="fila" style="justify-content:space-between"><h2>Tendencia</h2><div class="fila"><label>Semanas <select id="nGraf">${[8, 13, 26, 52].map((n) => `<option${n === (UI.nGraf || 13) ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div></div>
         <div id="graf" style="margin-top:10px;display:grid;gap:10px"></div></div>
       <div class="card"><div class="fila" style="justify-content:space-between"><h2>Mensaje de WhatsApp</h2><div class="fila"><button class="btn" id="wCopiar">Copiar texto</button><button class="btn sec" id="wEnviar">Enviar por WhatsApp</button></div></div>
         <textarea id="wTexto" style="width:100%;min-height:320px;margin-top:10px;background:var(--s2);color:var(--tx);border:1px solid var(--line2);border-radius:8px;padding:10px;font:13px/1.5 ui-monospace,Consolas,monospace">${esc(textoWhatsApp(UI.sem))}</textarea></div>
@@ -696,10 +696,8 @@
     $('#bFR').onclick = () => actualizarFR(true);
     const n = UI.nGraf || 13, ss = sems.filter((w) => w <= UI.sem).slice(-n);
     const c1 = graficaSemanas(ss), c2 = graficaFR(ss);
-    [c1, c2].forEach((c) => { c.style.width = '100%'; c.style.maxWidth = '1000px'; c.style.borderRadius = '8px'; $('#graf').appendChild(c); });
+    [c1, c2].forEach((c) => { c.style.width = '100%'; c.style.borderRadius = '8px'; const w = document.createElement('div'); w.style.position = 'relative'; w.appendChild(c); $('#graf').appendChild(w); });
     $('#nGraf').onchange = (e) => { UI.nGraf = +e.target.value; pintarSemanal(); };
-    $('#gVenta').onclick = async () => { $('#semMsg').textContent = await compartirCanvas(c1, `Venta y devoluciones ${UI.sem}.png`); };
-    $('#gFR').onclick = async () => { $('#semMsg').textContent = await compartirCanvas(c2, `Fill Rate ${UI.sem}.png`); };
     $('#wCopiar').onclick = async () => { try { await navigator.clipboard.writeText($('#wTexto').value); $('#semMsg').textContent = 'Texto copiado: pégalo en WhatsApp.'; } catch (_) { $('#wTexto').select(); document.execCommand('copy'); } };
     /* Como Control de Producción: el menú Compartir del sistema (WhatsApp u otra app); si el equipo no lo
        tiene, el texto queda copiado. Nunca WhatsApp Web. */
@@ -781,6 +779,10 @@
     clave: { k: 'clave', t: 'Clave', v: (r) => `<b>${esc(r.clave)}</b>`, o: (r) => r.clave },
     item: { k: 'it', t: 'Item Nbr', v: (r) => r.it, o: (r) => +r.it },
   };
+  /* Regla general: toda tabla con tiendas lleva Tienda, Formato, Nombre, Canal, Item Nbr y Clave, en ese orden. */
+  const STD = [C.tienda, C.formato, C.nombre, C.canal, C.item, C.clave];
+  const STD_T = [C.tienda, C.formato, C.nombre, C.canal];
+  const ICO_COMP = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l5 5-5 5"/><path d="M20 10h-7a8 8 0 0 0-8 8v1"/></svg>';
 
   /* Venta por día de la semana Walmart del día elegido contra el promedio de ese día de la semana en las
      últimas N semanas completas (todas las combinaciones). */
@@ -795,7 +797,7 @@
     const sv = vt.reduce((a, v) => a + (v || 0), 0), spTot = prom.reduce((a, v) => a + (v || 0), 0), spHasta = prom.slice(0, hasta + 1).reduce((a, v) => a + (v || 0), 0);
     const pct = (a, b) => (a == null || !b ? '' : `<span class="${a / b - 1 < 0 ? 'neg' : 'pos'}">${Math.round((a / b - 1) * 100)}%</span>`);
     const nom = ['Sáb', 'Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie'];
-    return `<div class="card"><div class="fila" style="justify-content:space-between"><h2>Venta por día · semana WM ${semWM(deIso(sab))}</h2><button class="btn sec mini" data-share="Venta por día · semana WM ${semWM(deIso(sab))}" data-sub="Al cierre del ${corta(dia)} · promedio de ${sems.length} semanas">Compartir</button></div><p class="sub">Todos los formatos. Promedio por día de la semana de las ${sems.length} semanas completas anteriores (${sems.map((w) => w.wm).join(', ')}). La variación de la semana compara lo vendido a la fecha contra el promedio de esos mismos días.</p>
+    return `<div class="card"><div class="fila" style="justify-content:space-between"><h2>Venta por día · semana WM ${semWM(deIso(sab))}</h2><button class="btn sec mini ico" title="Compartir tabla" aria-label="Compartir tabla" data-share="Venta por día · semana WM ${semWM(deIso(sab))}" data-sub="Al cierre del ${corta(dia)} · promedio de ${sems.length} semanas">${ICO_COMP}</button></div><p class="sub">Todos los formatos. Promedio por día de la semana de las ${sems.length} semanas completas anteriores (${sems.map((w) => w.wm).join(', ')}). La variación de la semana compara lo vendido a la fecha contra el promedio de esos mismos días.</p>
       <div class="tbox"><table class="tb"><thead><tr><th></th>${dias.map((f, j) => `<th class="r">${nom[j]} ${p2(deIso(f).getDate())}</th>`).join('')}<th class="r">Semana</th></tr></thead><tbody>
       <tr><td><b>Venta diaria</b></td>${vt.map((v) => `<td class="r">${v == null ? '' : n0(v)}</td>`).join('')}<td class="r"><b>${n0(sv)}</b></td></tr>
       <tr><td>Prom. diario ${sems.length} semanas</td>${prom.map((v) => `<td class="r">${n0(v)}</td>`).join('')}<td class="r">${n0(spTot)}</td></tr>
@@ -830,9 +832,9 @@
         <div class="kpi"><small>Regularizadas</small><b>${n0(K.cruce)}</b><span>tiendas con ítem del otro canal</span></div>
       </div></div>
       ${tablaSemana(UI.dia)}
-      <div class="dos"><div class="card"><div class="fila" style="justify-content:space-between"><h2>Por clave</h2><button class="btn sec mini" data-share="Por clave · cierre ${corta(UI.dia)}" data-sub="Semana WM ${semWM(deIso(UI.dia))} · días de inventario con promedio de ${NSEM()} semanas">Compartir</button></div><p class="sub">Días de inventario = OH ÷ venta diaria promedio (${NSEM()} semanas).</p>
+      <div class="dos"><div class="card"><div class="fila" style="justify-content:space-between"><h2>Por clave</h2><button class="btn sec mini ico" title="Compartir tabla" aria-label="Compartir tabla" data-share="Por clave · cierre ${corta(UI.dia)}" data-sub="Semana WM ${semWM(deIso(UI.dia))} · días de inventario con promedio de ${NSEM()} semanas">${ICO_COMP}</button></div><p class="sub">Días de inventario = OH ÷ venta diaria promedio (${NSEM()} semanas).</p>
         ${tablaHTML('resClave', colsClave, [...porItem.values()], { orden: { k: 'vsem', d: -1 }, total: { clave: 'Total', oh: n0(K.oh), vt: n0(K.vt), vsem: n0(K.vsem), ins: pc(K.ins), cero: n0(rows.filter((r) => r.oh <= 0).length) } })}</div>
-      <div class="card"><div class="fila" style="justify-content:space-between"><h2>Por formato</h2><button class="btn sec mini" data-share="Por formato · cierre ${corta(UI.dia)}" data-sub="Semana WM ${semWM(deIso(UI.dia))}">Compartir</button></div><p class="sub">Formato de la tienda según el maestro de tiendas.</p>
+      <div class="card"><div class="fila" style="justify-content:space-between"><h2>Por formato</h2><button class="btn sec mini ico" title="Compartir tabla" aria-label="Compartir tabla" data-share="Por formato · cierre ${corta(UI.dia)}" data-sub="Semana WM ${semWM(deIso(UI.dia))}">${ICO_COMP}</button></div><p class="sub">Formato de la tienda según el maestro de tiendas.</p>
         ${tablaHTML('resFmt', colsFmt, [...porFmt.values()], { orden: { k: 'vsem', d: -1 } })}</div></div>`;
     wireDia(); wireTablas(el, pintarResumen); wireCompartir(el);
   }
@@ -846,7 +848,7 @@
       && (!F.q || (r.s + ' ' + r.nombre).toLowerCase().includes(F.q.toLowerCase()))
       && (!F.solo || (F.solo === 'cero' ? r.oh === 0 : F.solo === 'neg' ? r.ohWM < 0 : F.solo === 'calc' ? r.m & 3 : F.solo === 'cruce' ? r.m & 4 : F.solo === 'alto' ? r.doh != null && r.doh > 7 : true)));
     const sel = (id, v, l, ops) => `<select id="${id}"><option value="">${l}</option>${ops.map((x) => `<option${String(x) === String(v) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
-    const cols = [C.tienda, C.nombre, C.formato, C.canal, C.clave, C.item,
+    const cols = [...STD,
       { k: 'oh', t: 'OH', r: 1, v: (r) => n0(r.oh), o: (r) => r.oh, cls: (r) => (r.oh < 0 ? 'neg' : r.oh === 0 ? 'cero' : r.m & 3 ? 'calc' : '') },
       { k: 'ohWM', t: 'OH Walmart', r: 1, v: (r) => n0(r.ohWM), o: (r) => r.ohWM, cls: (r) => (r.ohWM < 0 ? 'neg' : '') },
       { k: 'vt', t: 'Venta día', r: 1, v: (r) => n0(r.vt), o: (r) => r.vt }, { k: 'vsem', t: 'Venta sem.', r: 1, v: (r) => n0(r.vsem), o: (r) => r.vsem },
@@ -880,7 +882,7 @@
     const opts = (k) => [...new Set(todas.map((r) => r[k]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true }));
     const rows = todas.filter((r) => (!F.clave || r.clave === F.clave) && (!F.item || r.it === F.item) && (!F.formato || r.formato === F.formato) && (!F.q || (r.s + ' ' + r.nombre).toLowerCase().includes(F.q.toLowerCase())));
     const sel = (id, v, l, ops) => `<select id="${id}"><option value="">${l}</option>${ops.map((x) => `<option${String(x) === String(v) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
-    const cols = [C.tienda, C.nombre, C.formato, C.clave, C.item,
+    const cols = [...STD,
       ...P.sems.map((w, j) => ({ k: 'w' + w.wm, t: w.wm, r: 1, v: (r) => (r.sem[j] == null ? '' : n0(r.sem[j])), o: (r) => r.sem[j] })),
       { k: 'prom', t: 'Promedio', r: 1, v: (r) => `<b>${n0(r.prom)}</b>`, o: (r) => r.prom }, { k: 'diaria', t: 'Venta diaria', r: 1, v: (r) => r.diaria, o: (r) => r.diaria }];
     el.innerHTML = `<div class="card"><div class="fila" style="justify-content:space-between"><div><h2>Promedio de venta de ${P.sems.length} semanas</h2>
@@ -1042,14 +1044,14 @@
     const fil = todas.filter((r) => (!F.canal || r.canal === F.canal) && (!F.formato || r.formato === F.formato) && (!F.est || (F.est === 'Activa') === tiendaActiva(r)) && (!F.q || (r.s + ' ' + r.nombre + ' ' + (r.gln || '')).toLowerCase().includes(F.q.toLowerCase())));
     const sel = (id, v, l, ops) => `<select id="${id}"><option value="">${l}</option>${ops.map((x) => `<option${String(x) === String(v) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
     const opts = (k, l) => [...new Set(l.map((r) => r[k]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true }));
-    const colsT = [C.tienda, C.canal, { k: 'tipo', t: 'Type', v: (r) => r.tipo || '', o: (r) => r.tipo }, C.formato, C.nombre, { k: 'gln', t: 'GLN', v: (r) => esc(r.gln || ''), o: (r) => r.gln || '' },
+    const colsT = [...STD_T, { k: 'tipo', t: 'Type', v: (r) => r.tipo || '', o: (r) => r.tipo }, { k: 'gln', t: 'GLN', v: (r) => esc(r.gln || ''), o: (r) => r.gln || '' },
       { k: 'estado', t: 'Status', v: (r) => (tiendaActiva(r) ? 'Activa' : '<span class="neg">Inactiva</span>'), o: (r) => (tiendaActiva(r) ? 0 : 1) },
       { k: 'direccion', t: 'Dirección', v: (r) => esc(r.direccion || ''), o: (r) => r.direccion || '' }, { k: 'nota', t: 'Nota', v: (r) => esc(r.nota || ''), o: (r) => r.nota || '' },
       { k: 'ed', t: '', v: (r) => `<button class="btn sec mini" data-edt="${r.sk}">Editar</button>` }];
     const cmb = combinaciones();
     const cfil = cmb.filter((r) => (!F.cst || (F.cst === 'A' ? r.activa : F.cst === 'sin' ? !r.st : r.st && !r.activa)) && (!F.cclave || r.clave === F.cclave) && (!F.cq || (r.s + ' ' + r.nombre).toLowerCase().includes(F.cq.toLowerCase())));
     const act = cmb.filter((r) => r.activa).length, sinSt = cmb.filter((r) => !r.st).length;
-    const colsC = [C.tienda, C.nombre, C.formato, C.canal, C.clave, C.item,
+    const colsC = [...STD,
       { k: 'st', t: 'Item Status', v: (r) => (r.st ? (r.activa ? '<b>A</b>' : `<span class="neg">${esc(r.st)}</span>`) : '<span class="muted">------</span>') + (r.de ? ` <span class="muted" title="La tienda lo maneja con el ítem del otro canal">(${r.de})</span>` : ''), o: (r) => r.st || '~' }];
     const editados = Object.keys(lsGet('wm.tiendas', {}) || {}).length;
     el.innerHTML = `<div class="card"><div class="fila" style="justify-content:space-between"><div><h2>Tiendas</h2><p class="sub" style="margin:0">Los campos de STRNBR. ${n0(todas.filter(tiendaActiva).length)} activas de ${n0(todas.length)}.${editados ? ` ${n0(editados)} con cambios hechos aquí.` : ''} Una tienda Inactiva sale de las combinaciones pero conserva su historia.</p></div>

@@ -1,20 +1,21 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.10';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.11';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Walmart Análisis · Centro de Control</title>
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
 <script>(function(){var h=document.documentElement,t='oscuro';try{if(top!==self)h.classList.add('rz-en-centro')}catch(_){h.classList.add('rz-en-centro')}try{t=localStorage.getItem('rz.tema')||t}catch(_){}try{if(top!==self)t=top.localStorage.getItem('rz.tema')||t}catch(_){}function ap(x){h.setAttribute('data-tema',x)}window.rzTema=ap;ap(t);addEventListener('message',function(e){if(e.data&&e.data.tipo==='cc:tema'&&(e.data.tema==='claro'||e.data.tema==='oscuro')){try{localStorage.setItem('rz.tema',e.data.tema)}catch(_){}ap(e.data.tema)}})})();</script>
 <link rel="stylesheet" href="/tema/rinze-tema.css">
+<script src="https://centrocontrolpana.vercel.app/tema/rz-tablas.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:var(--rz-bg,#0D0F12);--s1:var(--rz-card,#16191E);--s2:var(--rz-elev,#1F232B);--line:var(--rz-card-borde,#262A32);--line2:var(--rz-elev-borde,#323741);--tx:var(--rz-tx,#F3F4F6);--tx2:var(--rz-tx2,#9CA3AF);--tx3:var(--rz-tx3,#6B7280)}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 var(--rz-font,Inter,system-ui,sans-serif)}
-.wrap{max-width:1280px;margin:0 auto;padding:18px 20px 60px}
+.wrap{max-width:none;margin:0;padding:18px 24px 60px}
 h1{font-size:20px;margin:0 0 2px;font-weight:600}
 .sub{color:var(--tx2);font-size:13px;margin:0 0 14px}
 .tabs{display:flex;gap:6px;margin:6px 0 16px;flex-wrap:wrap}
@@ -77,6 +78,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--s2)}
 .gridT .ancho{grid-column:1/-1}
 .gridT input,.gridT select{font-size:14px}
 .btn.mini{padding:3px 10px;font-size:12px}
+.btn.ico{width:28px;height:28px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center}.btn.ico.ok{color:var(--rz-ok);border-color:var(--rz-ok)}
 .muted{color:var(--tx3)}
 .barra{height:6px;border-radius:3px;background:var(--s2);overflow:hidden;min-width:60px}
 .barra i{display:block;height:100%;background:var(--rz-ok)}
