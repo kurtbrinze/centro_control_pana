@@ -11,7 +11,7 @@ window.DesvWM = function (api) {
   const fmt = (n, d = 0) => (n == null || isNaN(n) ? '—' : Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }));
   const pct = (n, d = 0) => (n == null || isNaN(n) ? '—' : fmt(n * 100, d) + '%');
   const ESTADO_TXT = { rojo: '● Rojo', amarillo: '▲ Amarillo', verde: '✓ Verde' };
-  const S = { ocTab: '37', fcMot: null, trackOpen: null, ocEdits: {}, ocExtra: [], fcEdits: {}, solicitudes: [], track: [], dir: null, vista: 'resumen', filt: { canal: '', estado: '', motivo: '', vendedor: '', formato: '', clave: '', q: '', mant: false }, page: 1, detKey: null, detItem: '', snapAt: 0, A: null, data: null, chart: null };
+  const S = { log: [], status: {}, frDir: null, paramTab: 'general', cmpFreq: [], itemsFuente: '', params: null, ocTab: '37', fcMot: null, trackOpen: null, ocEdits: {}, ocExtra: [], fcEdits: {}, solicitudes: [], track: [], dir: null, vista: 'resumen', filt: { canal: '', estado: '', motivo: '', vendedor: '', formato: '', clave: '', q: '', mant: false }, page: 1, detKey: null, detItem: '', snapAt: 0, A: null, data: null, chart: null };
   const el = () => document.getElementById('desvCont');
   const Core = () => window.Core;
   const fdate = (s) => { if (!s) return '—'; const d = Core().parseISO(s); return Core().DIA[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
@@ -44,6 +44,7 @@ window.DesvWM = function (api) {
   async function preparar() {
     await cargarCore();
     const snap = await leerSnap();
+    if (!S.params) S.params = (snap && snap.data && snap.data.params) || Core().defaultParams();
     if (!snap || !snap.data) { S.A = null; return false; }
     if (snap.at !== S.snapAt) {
       S.snapAt = snap.at; S.data = snap.data; S.status = snap.status || {};
@@ -53,6 +54,7 @@ window.DesvWM = function (api) {
       S.params = S.data.params; S.solicitudes = snap.solicitudes || [];
       S.track = Core().trackOC(S.solicitudes, S.data.fr, S.params);
       S.ocCediDate = Core().ymd(Core().addDays(Core().parseISO(S.A.t0), S.params.general.cancelCedi));
+      S.cmpFreq = Core().compareFrecuencias(S.data.masters.freq || {}, S.data.fr || {}, S.params);
     }
     const B = borrador(); S.ocEdits = B.ocEdits; S.ocExtra = B.ocExtra; S.fcEdits = B.fcEdits;
     if (!S.dir) S.dir = await leerKV('dir');
@@ -113,7 +115,7 @@ window.DesvWM = function (api) {
     const mant = all.filter((c) => c.mant).length;
     const barra = (v, max, color) => `<div class="dvbar"><div style="width:${Math.round((v / (max || 1)) * 100)}%;background:${color || 'var(--tx3)'}"></div></div>`;
     return `<div class="card"><div class="fila" style="justify-content:space-between;align-items:flex-end"><div><div class="eyebrow">Semana Walmart ${A.week} · ${fdate(A.weekStart)} a ${fdate(A.weekEnd)} · inventario al ${fdate(A.t0)} · datos de Desviaciones del ${new Date(S.snapAt).toLocaleString('es-GT', { dateStyle: 'short', timeStyle: 'short' })}</div><h2 class="dvH">Resumen semanal</h2></div>
-      <div class="chips">${chips()}<button class="btn sec" data-a="app" title="Carga de datos y Parámetros están en la app completa">Actualizar datos</button></div></div>
+      <div class="chips">${chips()}<button class="btn sec" data-act="refresh">Actualizar datos</button></div></div>
       ${filterBar()}
       <div class="kpis">
        <div class="kpi"><small>Combinaciones activas</small><b>${fmt(L.length)}</b><span>${fmt(L.filter((c) => c.st === 37).length)} Directas · ${fmt(L.filter((c) => c.st === 33).length)} CEDI</span></div>
@@ -220,7 +222,7 @@ window.DesvWM = function (api) {
   /* Para guardar en la carpeta del proyecto de Desviaciones (OC Manuales/Solicitudes, Ajuste FCST/Solicitudes). */
   async function permisoCarpeta() {
     if (!S.dir) S.dir = await leerKV('dir');
-    if (!S.dir) throw new Error('Desviaciones todavía no tiene su carpeta del proyecto: ábrela en «Carga de datos y Parámetros» y conéctala.');
+    if (!S.dir) throw new Error('Desviaciones todavía no tiene su carpeta del proyecto: conéctala en «Carga de datos».');
     let p = await S.dir.queryPermission({ mode: 'readwrite' }); if (p !== 'granted') p = await S.dir.requestPermission({ mode: 'readwrite' });
     if (p !== 'granted') throw new Error('Sin permiso para escribir en la carpeta del proyecto de Desviaciones.');
   }
@@ -229,29 +231,51 @@ window.DesvWM = function (api) {
     catch (e) { msg('No se pudo: ' + (e.message || e), true); }
   }
 
+  /* ---------- Carga de datos y Parámetros (desv-carga.js, generado del código de Desviaciones) ---------- */
+  let CAR = null;
+  /* Igual que Desviaciones al analizar: deja la copia (snap) que usan estas pestañas. */
+  async function analizar() {
+    if (!S.data) return;
+    S.data.params = S.params;
+    S.A = Core().analyze(S.data);
+    const frL = Object.keys(S.data.fr || {}).map(Number).sort((a, b) => b - a);
+    S.frWeek = frL[0] || null; S.frSum = S.frWeek ? Core().frSummary(S.data.fr[S.frWeek], S.params) : null;
+    S.cmpFreq = Core().compareFrecuencias(S.data.masters.freq || {}, S.data.fr || {}, S.params);
+    S.track = Core().trackOC(S.solicitudes, S.data.fr, S.params);
+    S.ocCediDate = Core().ymd(Core().addDays(Core().parseISO(S.A.t0), S.params.general.cancelCedi));
+    try { localStorage.setItem('ad_paramsDev', JSON.stringify({ devMeta: S.params.general.devMeta, devDiasObj: S.params.general.devDiasObj })); } catch (_) {}
+    const at = Date.now();
+    try { await car().idb.set('snap', { data: S.data, solicitudes: S.solicitudes, status: S.status, at }); S.snapAt = at; } catch (_) {}
+  }
+  const car = () => CAR || (CAR = window.DesvCarga({ S, api, esc, fmt, pct, analizar, render: () => pintar(), toast: (t) => msg(t), busy: (on, t) => msg(on ? t || 'Procesando…' : '') }));
+  /* Al abrir la pestaña: si ya hay permiso sobre la carpeta del proyecto, se leen los reportes nuevos (como hacía Desviaciones al abrir). */
+  async function arranque() {
+    if (S.arrancado) return; S.arrancado = true;
+    try {
+      S.dir = S.dir || await car().idb.get('dir'); S.frDir = await car().idb.get('frDir');
+      if (S.dir && (await S.dir.queryPermission({ mode: 'readwrite' })) === 'granted') { await car().actualizar(false); }
+    } catch (_) {}
+  }
+
   /* ---------- pintar ---------- */
   function subnav() {
     const b = (v, t) => `<button class="btn ${S.vista === v ? '' : 'sec'}" data-a="vista" data-v="${v}">${t}</button>`;
-    return `<div class="fila" style="margin-bottom:12px">${b('resumen', 'Resumen semanal')}${b('detalle', 'Detalle combinación')}${b('oc', 'OC Manuales')}${b('fcst', 'Ajuste FCST')}${b('ocwm', 'OC Walmart')}${b('app', 'Carga de datos y Parámetros')}</div><p class="msg" id="desvMsg"></p>`;
+    return `<div class="fila" style="margin-bottom:12px">${b('resumen', 'Resumen semanal')}${b('detalle', 'Detalle combinación')}${b('oc', 'OC Manuales')}${b('fcst', 'Ajuste FCST')}${b('ocwm', 'OC Walmart')}${b('carga', 'Carga de datos')}${b('param', 'Parámetros')}</div><p class="msg" id="desvMsg"></p>`;
   }
   async function pintar() {
     const root = document.getElementById('v-desv'); if (!root) return;
     if (!root.dataset.ok) {
       root.dataset.ok = '1';
-      root.innerHTML = `<div id="desvNav"></div><div id="desvCont"></div><div id="desvApp" class="oculto"><div class="card" style="padding:0;overflow:hidden"><iframe title="Desviaciones" style="width:100%;height:calc(100vh - 220px);min-height:600px;border:0;display:block" allow="clipboard-read; clipboard-write; web-share; fullscreen"></iframe></div></div>`;
+      root.innerHTML = `<div id="desvNav"></div><div id="desvCont"></div>`;
       enlazar(root);
+      setTimeout(arranque, 50);
     }
     document.getElementById('desvNav').innerHTML = subnav();
-    const app = document.getElementById('desvApp'), cont = el();
-    if (S.vista === 'app') {
-      app.classList.remove('oculto'); cont.classList.add('oculto');
-      const f = app.querySelector('iframe'); if (!f.src) f.src = '/apps/desviaciones/';
-      return;
-    }
-    app.classList.add('oculto'); cont.classList.remove('oculto');
+    const cont = el();
     let ok = false;
     try { ok = await preparar(); } catch (e) { cont.innerHTML = `<div class="card"><p class="neg">${esc(e.message)}</p></div>`; return; }
-    if (!ok) { cont.innerHTML = `<div class="card"><h2>Falta cargar Desviaciones una vez</h2><p class="sub">El Resumen semanal y el Detalle usan los reportes que lee Desviaciones (FCST, Venta, RTL, Instock, Fill Rate, Frecuencias). Abre «App completa», deja que lea sus carpetas o toca «Actualizar datos», y vuelve aquí.</p><button class="btn" data-a="vista" data-v="app">Abrir la app completa</button></div>`; return; }
+    if (S.vista === 'carga' || S.vista === 'param') { cont.innerHTML = '<div class="dvx">' + (S.vista === 'carga' ? car().vCarga() : car().vParam()) + '</div>'; return; }
+    if (!ok) { cont.innerHTML = `<div class="card"><h2>Falta conectar las carpetas</h2><p class="sub">Desviaciones lee los reportes de Retail Link (FCST, Venta Semanal, Devoluciones, RTL, Instock) de la carpeta «IA Analisis Desviaciones» y el Fill Rate de «DataBase\\Fill Rate\\Por Combinacion».</p><button class="btn" data-a="vista" data-v="carga">Ir a Carga de datos</button></div>`; return; }
     const V = { detalle: vDetalle, oc: () => ocm().vOC(), fcst: () => ocm().vFcst(), ocwm: () => ocm().vOCwm() }[S.vista] || vResumen;
     cont.innerHTML = '<div class="dvx">' + V() + '</div>';
     if (S.vista === 'detalle') drawChart();
@@ -262,7 +286,7 @@ window.DesvWM = function (api) {
       if (a) {
         const ac = a.dataset.a;
         if (ac === 'vista') { S.vista = a.dataset.v; pintar(); return; }
-        if (ac === 'app') { S.vista = 'app'; pintar(); return; }
+        if (ac === 'app') { S.vista = 'carga'; pintar(); return; }
         if (ac === 'resumen') { S.vista = 'resumen'; pintar(); return; }
         if (ac === 'limpiar') { Object.assign(S.filt, { canal: '', estado: '', motivo: '', vendedor: '', formato: '', clave: '', q: '', mant: false }); S.page = 1; pintar(); return; }
         if (ac === 'pg') { S.page += +a.dataset.d; pintar(); return; }
@@ -282,6 +306,7 @@ window.DesvWM = function (api) {
       }
       const tk = e.target.closest('[data-track]'); if (tk) { S.trackOpen = S.trackOpen === tk.dataset.track ? null : tk.dataset.track; pintar(); return; }
       const tb = e.target.closest('[data-octab]'); if (tb) { S.ocTab = tb.dataset.octab; pintar(); return; }
+      const pt = e.target.closest('[data-ptab]'); if (pt) { S.paramTab = pt.dataset.ptab; pintar(); return; }
       const da = e.target.closest('[data-act]');
       if (da && da.tagName !== 'SELECT' && da.tagName !== 'INPUT') {
         const act = da.dataset.act;
@@ -294,6 +319,19 @@ window.DesvWM = function (api) {
         if (act === 'owVolver') { S.ow.tienda = null; pintar(); return; }
         if (act === 'owLeer' || act === 'owPermiso') { ocm().owLeer(true); return; }
         if (act === 'owExcel') { exportar('owExcel'); return; }
+        const C = car();
+        const corre = async (f) => { try { await f(); } catch (er) { msg('Error: ' + (er.message || er), true); } };
+        if (act === 'connect') { corre(() => C.connectProject()); return; }
+        if (act === 'connectFr') { corre(() => C.connectFr()); return; }
+        if (act === 'reopen') { corre(() => C.reopen()); return; }
+        if (act === 'refresh') { corre(() => C.actualizar(false)); return; }
+        if (act === 'reprocess') { if (confirm('¿Volver a leer todos los archivos de las carpetas? La historia guardada se conserva.')) corre(() => C.actualizar(true)); return; }
+        if (act === 'histImportar') { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,.xlsm'; inp.multiple = true; inp.onchange = () => { if (inp.files.length) corre(() => C.importarHistoria([...inp.files])); }; inp.click(); return; }
+        if (act === 'saveParams') { corre(() => C.saveParams(false)); return; }
+        if (act === 'addItem') { const k = (prompt('Clave del nuevo item (ej. 5HM4):') || '').trim().toUpperCase(); if (!k) return; if (S.params.items[k]) { msg('Esa clave ya existe'); return; } S.params.items[k] = { clave: k, cid: null, ean: '', desc: '', itemD: null, itemC: null, seqC: null, codigoOC: k.replace(/^\d+(?=[A-Z])/, ''), descOC: '', vida: null, vnpk: 1, activo: true }; pintar(); return; }
+        if (act === 'delItem') { if (confirm('¿Eliminar la clave ' + da.dataset.k + '? Sus combinaciones dejarán de analizarse.')) { delete S.params.items[da.dataset.k]; pintar(); } return; }
+        if (act === 'addEv') { S.params.eventos.push({ id: 'ev' + Date.now(), nombre: 'Nuevo evento', tipo: 'fecha', mes: 1, dia: 1, pct: 10, activo: true }); pintar(); return; }
+        if (act === 'delEv') { S.params.eventos.splice(+da.dataset.i, 1); pintar(); return; }
       }
       const det = e.target.closest('[data-det]');
       if (det && !e.target.closest('button,select,input')) { S.detKey = det.dataset.det; S.vista = 'detalle'; pintar(); window.scrollTo(0, 0); }
@@ -304,6 +342,16 @@ window.DesvWM = function (api) {
       if (t.dataset.sel === 'detItem') { S.detItem = t.value; S.detKey = null; pintar(); return; }
       if (t.dataset.sel === 'goto') { S.detKey = t.value; pintar(); return; }
       const save = () => ocm().saveDraft();
+      if (t.dataset.p) {
+        let val = t.type === 'checkbox' ? t.checked : t.value;
+        if (!t.dataset.txt && t.type !== 'checkbox') val = t.value === '' ? null : +t.value;
+        if (t.tagName === 'SELECT' && !t.dataset.txt) val = t.value === '' ? null : +t.value;
+        if (t.dataset.hex) val = String(val).replace('#', '').toUpperCase();
+        if (t.dataset.p.startsWith('fyOverrides.') && !val) { delete S.params.fyOverrides[t.dataset.p.split('.')[1]]; return; }
+        car().setPath(S.params, t.dataset.p, val);
+        if (t.dataset.p.startsWith('formato.')) pintar();
+        return;
+      }
       if (t.dataset.ow) { S.ow[t.dataset.ow] = t.value; if (S.ow.desde > S.ow.hasta) { const x = S.ow.desde; S.ow.desde = S.ow.hasta; S.ow.hasta = x; } pintar(); return; }
       if (t.dataset.act === 'cediDate') { S.ocCediDate = t.value; pintar(); return; }
       if (t.dataset.ocIncl) { const k = t.dataset.ocIncl, c = S.A.combos.find((x) => x.key === k); if (c.estado === 'rojo') (S.ocEdits[k] || (S.ocEdits[k] = {})).incl = t.checked; else if (!t.checked) S.ocExtra = S.ocExtra.filter((x) => x.key !== k); save(); pintar(); return; }

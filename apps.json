@@ -65,7 +65,7 @@
       "id": "walmart",
       "nombre": "Walmart Análisis",
       "corto": "Walmart",
-      "descripcion": "Inventario (OH), venta diaria, instock y promedios de Walmart en una sola base.",
+      "descripcion": "Inventario (OH), venta, promedios, desviaciones (FCST, OC manuales, OC Walmart), devoluciones y tiendas de Walmart en una sola base.",
       "url": "/walmart/",
       "icono": "inventario",
       "dispositivos": [
@@ -73,20 +73,6 @@
       ],
       "hosting": "Vercel",
       "modo": "embebida"
-    },
-    {
-      "id": "desviaciones",
-      "nombre": "Desviaciones",
-      "corto": "Desviaciones",
-      "descripcion": "Análisis de lo pedido contra lo entregado.",
-      "url": "/apps/desviaciones/",
-      "icono": "desviaciones",
-      "dispositivos": [
-        "Laptop"
-      ],
-      "hosting": "GitHub",
-      "modo": "embebida",
-      "original": "https://kurtbrinze.github.io/Desviaciones/"
     },
     {
       "id": "rutas",
