@@ -11,6 +11,13 @@
 
    Regla de color: la interfaz es neutra (silencio visual). El color
    sólo aparece en estados y alertas: éxito, advertencia y crítico.
+
+   Ajuste dic-2026 (pedido de Kurt, para todas las apps futuras):
+   - Oscuro: los colores que acentúan (estados, texto secundario,
+     bordes y fondos de badges) van más claros para que contrasten
+     mejor sobre el grafito.
+   - Claro: los fondos dejan el blanco puro y bajan a grises suaves,
+     más cómodos para leer; el texto y el ámbar no cambian.
    ===================================================================== */
 :root, [data-tema="oscuro"] {
   color-scheme: dark;
@@ -19,12 +26,12 @@
   --rz-card: #16191E;          /* tarjetas */
   --rz-card-borde: #262A32;
   --rz-elev: #1F232B;          /* elevada, hover, inputs */
-  --rz-elev-borde: #323741;
+  --rz-elev-borde: #3A404B;
   --rz-linea: #262A32;         /* divisores de tabla */
   /* Texto */
   --rz-tx: #F3F4F6;
-  --rz-tx2: #9CA3AF;
-  --rz-tx3: #6B7280;
+  --rz-tx2: #B8BEC8;
+  --rz-tx3: #8D95A2;
   /* Acción principal: blanco hueso */
   --rz-pri: #F3F4F6;
   --rz-pri-tx: #0D0F12;
@@ -36,27 +43,27 @@
   /* Enlaces de acción */
   --rz-link: #D1D5DB;
   --rz-link-hover: #FFFFFF;
-  --rz-foco: #9CA3AF;
+  --rz-foco: #C4C9D1;
   /* Semánticos */
-  --rz-ok-bg: rgba(22, 163, 74, .15);   --rz-ok-borde: rgba(22, 163, 74, .3);   --rz-ok: #4ADE80;
-  --rz-warn-bg: rgba(217, 119, 6, .15); --rz-warn-borde: rgba(217, 119, 6, .3); --rz-warn: #FBBF24;
-  --rz-crit-bg: rgba(220, 38, 38, .15); --rz-crit-borde: rgba(220, 38, 38, .3); --rz-crit: #F87171;
+  --rz-ok-bg: rgba(74, 222, 128, .16);   --rz-ok-borde: rgba(134, 239, 172, .50);  --rz-ok: #86EFAC;
+  --rz-warn-bg: rgba(251, 191, 36, .16); --rz-warn-borde: rgba(252, 211, 77, .50); --rz-warn: #FCD34D;
+  --rz-crit-bg: rgba(248, 113, 113, .16); --rz-crit-borde: rgba(252, 165, 165, .50); --rz-crit: #FCA5A5;
   /* Neutro para badges sin significado (cancelado, sin cita…) */
-  --rz-neu-bg: rgba(156, 163, 175, .10); --rz-neu-borde: rgba(156, 163, 175, .25); --rz-neu: #9CA3AF;
+  --rz-neu-bg: rgba(196, 201, 209, .12); --rz-neu-borde: rgba(196, 201, 209, .35); --rz-neu: #C4C9D1;
   --rz-sombra: none;
   /* Marca: el logo va en plata */
   --rz-logo-1: #F3F4F6;
-  --rz-logo-2: #9CA3AF;
+  --rz-logo-2: #B8BEC8;
 }
 
 [data-tema="claro"] {
   color-scheme: light;
-  --rz-bg: #F8FAFC;
-  --rz-card: #FFFFFF;
-  --rz-card-borde: #E2E8F0;
-  --rz-elev: #F1F5F9;
-  --rz-elev-borde: #CBD5E1;
-  --rz-linea: #E2E8F0;
+  --rz-bg: #E6EAEF;            /* canvas gris suave, ya no casi blanco */
+  --rz-card: #F2F4F7;          /* tarjetas: un paso más claro que el canvas */
+  --rz-card-borde: #CDD4DE;
+  --rz-elev: #E2E7EE;          /* hover, inputs */
+  --rz-elev-borde: #B9C3D0;
+  --rz-linea: #D3DAE3;
   --rz-tx: #0F172A;
   --rz-tx2: #475569;
   --rz-tx3: #64748B;
@@ -72,8 +79,8 @@
   --rz-ok-bg: #DCFCE7;   --rz-ok-borde: #86EFAC;   --rz-ok: #166534;
   --rz-warn-bg: #FEF3C7; --rz-warn-borde: #FCD34D; --rz-warn: #92400E;
   --rz-crit-bg: #FEE2E2; --rz-crit-borde: #FCA5A5; --rz-crit: #991B1B;
-  --rz-neu-bg: #F1F5F9;  --rz-neu-borde: #CBD5E1;  --rz-neu: #475569;
-  --rz-sombra: 0 1px 3px rgba(15, 23, 42, .04);
+  --rz-neu-bg: #E2E7EE;  --rz-neu-borde: #B9C3D0;  --rz-neu: #475569;
+  --rz-sombra: 0 1px 3px rgba(15, 23, 42, .06);
   --rz-logo-1: #B45309;
   --rz-logo-2: #78350F;
 }

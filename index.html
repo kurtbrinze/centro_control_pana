@@ -145,7 +145,7 @@ details.cl .cls b{color:var(--tx);font-weight:500}
 .frames{position:absolute;inset:0;pointer-events:none}
 .frame{position:absolute;inset:0;visibility:hidden}
 .frame.on{visibility:visible;pointer-events:auto}
-.frame iframe{width:100%;height:100%;border:0;background:#fff;display:block}
+.frame iframe{width:100%;height:100%;border:0;background:var(--rz-bg,#0D0F12);display:block}
 .loader{position:absolute;inset:0;display:grid;place-items:center;background:var(--bg);transition:opacity .3s}
 .loader.gone{opacity:0;pointer-events:none}
 .loader .box{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center;padding:24px}
@@ -327,7 +327,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.31';
+const VERSION = 'V.2026.32';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -1057,7 +1057,7 @@ function pintarTema(){
   const b = document.getElementById('temaRail');
   b.innerHTML = ico(t === 'oscuro' ? 'sol' : 'luna') + `<span class="lbl">${t === 'oscuro' ? 'Tema claro' : 'Tema oscuro'}</span>`;
   b.title = 'Cambiar a tema ' + otro + ' en el Centro y en todas las apps';
-  document.querySelector('meta[name="theme-color"]').setAttribute('content', t === 'oscuro' ? '#0D0F12' : '#F8FAFC');
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', t === 'oscuro' ? '#0D0F12' : '#E6EAEF');
 }
 function temaAlternar(){
   const t = temaActual() === 'oscuro' ? 'claro' : 'oscuro';
