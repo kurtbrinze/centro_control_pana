@@ -508,11 +508,17 @@
     pintarTodo();
   }
   let FR = null;
+  /* Lo cerrado en Entregas a CEDI («Cerrar envío» o historial importado) manda sobre lo leído de los Excel de cálculo. */
+  function cdConApp(lista) {
+    const app = lsGet('rz.cedi.envios', {}) || {}, m = new Map(lista.map((o) => [String(o.oc), o]));
+    Object.entries(app).forEach(([oc, a]) => { if (a && a.ped > 0) m.set(oc, { oc, fecha: a.f, suf: a.v, ped: a.ped, env: a.env, ok: a.ok, app: true }); });
+    return [...m.values()];
+  }
   function frSemana(wm) {
     const r = rangoWM(wm), w = SEM.get(String(wm)), h = (w && w.frHist) || {};
     const dentro = (o) => o.fecha >= r.desde && o.fecha <= r.hasta;
     const tot = (l) => { const P = l.reduce((a, o) => a + o.ped, 0), OK = l.reduce((a, o) => a + o.ok, 0); return P ? OK / P : null; };
-    const cd = ((FR && FR.cd) || []).filter(dentro), di = ((FR && FR.dir) || []).filter(dentro);
+    const cd = cdConApp((FR && FR.cd) || []).filter(dentro), di = ((FR && FR.dir) || []).filter(dentro);
     const frcd = cd.length ? tot(cd) : h.cd ?? null, frdi = di.length ? tot(di) : h.dir ?? null;
     const todos = cd.concat(di);
     return { cd, di, frcd, frdi, corp: todos.length && cd.length && di.length ? tot(todos) : h.corp ?? (cd.length ? frcd : di.length ? frdi : null), hist: !cd.length && !di.length && (h.cd != null || h.dir != null) };
