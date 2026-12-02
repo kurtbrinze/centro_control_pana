@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.1';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.2';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Walmart Análisis · Centro de Control</title>
@@ -42,7 +42,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
 .pill.g{color:var(--rz-ok);border-color:var(--rz-ok-borde);background:var(--rz-ok-bg)}
 .pill.a{color:var(--rz-warn);border-color:var(--rz-warn-borde);background:var(--rz-warn-bg)}
 .pill.r{color:var(--rz-crit);border-color:var(--rz-crit-borde);background:var(--rz-crit-bg)}
-.neg{color:var(--rz-crit)}.cero{color:var(--rz-warn)}.calc{color:var(--rz-warn);font-style:italic}
+.neg{color:var(--rz-crit)}.pos{color:var(--rz-ok)}.cero{color:var(--rz-warn)}.calc{color:var(--rz-warn);font-style:italic}
 .msg{font-size:13px;color:var(--tx2);margin:10px 0 0;white-space:pre-line}
 .msg.err{color:var(--rz-crit)}
 .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin:4px 0 14px}
