@@ -72,8 +72,8 @@
   /* ---------- base (IndexedDB) ---------- */
   let DB = null;
   const abrir = () => new Promise((ok, mal) => {
-    const r = indexedDB.open('walmart_base', 1);
-    r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains('dias')) db.createObjectStore('dias', { keyPath: 'iso' }); if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta'); };
+    const r = indexedDB.open('walmart_base', 2);
+    r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains('dias')) db.createObjectStore('dias', { keyPath: 'iso' }); if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta'); if (!db.objectStoreNames.contains('semanas')) db.createObjectStore('semanas', { keyPath: 'wm' }); };
     r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error);
   });
   const tx = (st, modo, fn) => new Promise((ok, mal) => { const t = DB.transaction(st, modo); const r = fn(t.objectStore(st)); t.oncomplete = () => ok(r && r.result !== undefined ? r.result : r); t.onerror = () => mal(t.error); t.onabort = () => mal(t.error); });
@@ -141,34 +141,48 @@
   }
 
   /* ---------- despachos a tienda (crudos diarios de Rutas) ---------- */
-  const CACHE_DESP = 'wm.despCache.v1';
+  /* Caché de los crudos de despacho ya leídos (en la base, no en localStorage: pesa). */
+  const cacheDesp = async () => (await metaGet('despCache')) || {};
+  async function guardarCacheDesp(c) { const lim = Date.now() - 150 * DIA; Object.keys(c).forEach((k) => { if ((c[k].t || 0) < lim) delete c[k]; }); await metaSet('despCache', c); }
   const UMBRAL_REP = 0.25; // proporción de combinaciones con el mismo OH que el día anterior
+  /* Lee (con caché) los crudos de despacho de un mes: por archivo, lo despachado por fecha|tienda|clave
+     y por OC (para el Fill Rate de tiendas directas). */
+  async function despachosMes(crudos, mes, cache) {
+    const out = [];
+    let dir; try { dir = await sub(crudos, 'Despachos diarios/' + mes); } catch (_) { return out; }
+    for await (const [n, h] of dir.entries()) {
+      if (h.kind !== 'file' || !/\.xls[xm]?$/i.test(n) || n.startsWith('~$')) continue;
+      const f = await h.getFile(); const k = mes + '/' + n + '|' + f.size + '|' + f.lastModified;
+      if (!cache[k] || !cache[k].ocs) {
+        try {
+          const a = window.Core.leerLibro(new Uint8Array(await f.arrayBuffer()), n, XLSX);
+          const m = {}, ocs = {};
+          a.lineas.forEach((l) => {
+            const t = String(l.tienda || '').replace(/^0+/, ''), cl = String(l.codigo).toUpperCase();
+            if (t && l.tipo !== 'Cambios') { const kk = l.fecha + '|' + t + '|' + cl; m[kk] = (m[kk] || 0) + (l.cantidad || 0); }
+            const oc = String(l.oc || '').replace(/\.0+$/, '');
+            if (/^\d{6,}$/.test(oc) && !/^0+$/.test(oc)) { const o = ocs[oc] || (ocs[oc] = { t, f: l.fecha, c: {} }); if (l.fecha > o.f) o.f = l.fecha; o.c[cl] = (o.c[cl] || 0) + (l.cantidad || 0); }
+          });
+          cache[k] = { t: f.lastModified, fecha: a.fecha, m, ocs };
+        } catch (_) { cache[k] = { t: f.lastModified, m: {}, ocs: {} }; }
+      }
+      out.push(cache[k]);
+    }
+    return out;
+  }
   async function despachosDe(crudos, dia) {
     if (!crudos || !window.Core || !window.Core.leerLibro) return null;
-    const cache = lsGet(CACHE_DESP, {});
-    const out = {}; let hay = false;
+    const cache = await cacheDesp();
+    let mejor = null;
     for (const mes of new Set([dia.slice(0, 7), sumarIso(dia, 1).slice(0, 7)])) {
-      let dir; try { dir = await sub(crudos, 'Despachos diarios/' + mes); } catch (_) { continue; }
-      for await (const [n, h] of dir.entries()) {
-        if (h.kind !== 'file' || !/\.xls[xm]?$/i.test(n) || n.startsWith('~$')) continue;
-        const f = await h.getFile(); const k = mes + '/' + n + '|' + f.size + '|' + f.lastModified;
-        if (!cache[k]) {
-          try {
-            const a = window.Core.leerLibro(new Uint8Array(await f.arrayBuffer()), n, XLSX);
-            const m = {};
-            a.lineas.forEach((l) => { if (!l.tienda || /^0+$/.test(l.tienda) || l.tipo === 'Cambios') return; const kk = l.fecha + '|' + String(l.tienda).replace(/^0+/, '') + '|' + String(l.codigo).toUpperCase(); m[kk] = (m[kk] || 0) + (l.cantidad || 0); });
-            cache[k] = { t: f.lastModified, fecha: a.fecha, m };
-          } catch (_) { cache[k] = { t: f.lastModified, m: {} }; }
-        }
-        /* El AM y el cierre repiten líneas: de cada fecha vale el archivo más nuevo. */
-        const fechaArch = cache[k].fecha;
-        if (fechaArch !== dia) continue;
-        if (!out._t || cache[k].t > out._t) { Object.keys(out).forEach((x) => delete out[x]); Object.entries(cache[k].m).forEach(([kk, v]) => { const [fe, t, cl] = kk.split('|'); if (fe === dia) out[t + '|' + cl] = v; }); out._t = cache[k].t; hay = true; }
-      }
+      /* El AM y el cierre repiten líneas: de cada fecha vale el archivo más nuevo. */
+      for (const x of await despachosMes(crudos, mes, cache)) if (x.fecha === dia && (!mejor || x.t > mejor.t)) mejor = x;
     }
-    try { lsSet(CACHE_DESP, cache); } catch (_) {}
-    delete out._t;
-    return hay ? out : null;
+    await guardarCacheDesp(cache);
+    if (!mejor) return null;
+    const out = {};
+    Object.entries(mejor.m).forEach(([kk, v]) => { const [fe, t, cl] = kk.split('|'); if (fe === dia) out[t + '|' + cl] = v; });
+    return out;
   }
 
   /* ---------- procesar un crudo ---------- */
@@ -232,31 +246,44 @@
     msg.className = 'msg'; msg.textContent = 'Buscando crudos OH diarios en la carpeta Crudos…';
     const crudos = await carpetaCrudos(pedir);
     if (!crudos) { if (msg) { msg.className = 'msg err'; msg.textContent = 'No tengo acceso a la carpeta Crudos. Elígela en Documentos y vuelve a intentar («Actualizar» pide permiso).'; } return; }
-    let raiz; try { raiz = await sub(crudos, 'Walmart OH diario'); } catch (_) { if (msg) msg.textContent = 'Todavía no hay crudos OH diarios: cárgalos en Documentos.'; return; }
     const proc = (await metaGet('procesados')) || {};
     const lista = [];
-    for await (const [mes, dh] of raiz.entries()) {
-      if (dh.kind !== 'directory') continue;
-      for await (const [n, h] of dh.entries()) {
-        const m = n.match(/^OH_(\d{4}-\d{2}-\d{2})\.xlsx$/i); if (!m || h.kind !== 'file') continue;
-        const f = await h.getFile();
-        if (proc[n] === f.lastModified + '|' + f.size) continue;
-        lista.push({ dia: m[1], n, h, sello: f.lastModified + '|' + f.size });
-      }
-    }
-    lista.sort((a, b) => a.dia.localeCompare(b.dia));
-    if (!lista.length) { if (msg) msg.textContent = 'La base ya está al día con los crudos de la carpeta.'; pintarTodo(); return; }
+    const juntar = async (carpeta, rx, tipo, recursivo) => {
+      let raiz; try { raiz = await sub(crudos, carpeta); } catch (_) { return; }
+      const ver = async (dh) => { for await (const [n, h] of dh.entries()) {
+        if (h.kind === 'directory') { if (recursivo) await ver(h); continue; }
+        const m = n.match(rx); if (!m) continue;
+        const f = await h.getFile(), key = tipo === 'oh' ? n : tipo + ':' + n, sello = f.lastModified + '|' + f.size;
+        if (proc[key] === sello) continue;
+        lista.push({ tipo, id: m[1], n, h, key, sello });
+      } };
+      await ver(raiz);
+    };
+    await juntar('Walmart OH diario', /^OH_(\d{4}-\d{2}-\d{2})\.xlsx$/i, 'oh', true);
+    await juntar('Walmart venta', /^OH_WM(\d{6})\.xlsx$/i, 'sem', false);
+    await juntar('Devoluciones Walmart', /^Dev_SMWM_(\d{6})\.xlsx$/i, 'dev', false);
+    /* Primero los OH diarios en orden; luego el cierre de cada semana (manda en la venta) y las devoluciones. */
+    const pri = { oh: 0, sem: 1, dev: 2 };
+    lista.sort((a, b) => pri[a.tipo] - pri[b.tipo] || a.id.localeCompare(b.id));
+    if (!lista.length) { msg.textContent = 'La base ya está al día con los crudos de la carpeta.'; pintarTodo(); return; }
     const res = [];
     for (const x of lista) {
-      if (msg) msg.textContent = `Procesando OH del ${corta(x.dia)} (${res.length + 1} de ${lista.length})…`;
+      msg.textContent = `Procesando ${x.n} (${res.length + 1} de ${lista.length})…`;
       try {
         const { buf } = await leerArchivo(x.h);
-        const filas = leerOH(buf);
-        const desp = await despachosDe(crudos, x.dia);
-        const r = await procesarOH(x.dia, x.n, filas, desp);
-        proc[x.n] = x.sello;
-        res.push(`${corta(x.dia)}: ${n0(r.combos)} combinaciones${r.repetido ? ` · Walmart repitió el OH en ${pc(r.repetido)}: se recalculó` : ''} · ${r.cruces} cruces regularizados${r.calc ? ' · ' + r.calc + ' OH calculados' : ''}${r.est ? ' · ' + r.est + ' OH estimados' : ''}${desp ? '' : ' · sin crudo de despacho de ese día'}`);
-      } catch (e) { res.push(`${corta(x.dia)}: no se pudo leer (${e.message || e})`); }
+        if (x.tipo === 'oh') {
+          const filas = leerOH(buf), desp = await despachosDe(crudos, x.id);
+          const r = await procesarOH(x.id, x.n, filas, desp);
+          res.push(`${corta(x.id)}: ${n0(r.combos)} combinaciones${r.repetido ? ` · Walmart repitió el OH en ${pc(r.repetido)}: se recalculó` : ''} · ${r.cruces} cruces regularizados${r.calc ? ' · ' + r.calc + ' OH calculados' : ''}${r.est ? ' · ' + r.est + ' OH estimados' : ''}${desp ? '' : ' · sin crudo de despacho de ese día'}`);
+        } else if (x.tipo === 'sem') {
+          const n = await procesarVentaSemana(x.id, x.n, leerOH(buf));
+          res.push(`Semana ${x.id}: venta de sábado a viernes cerrada con «Inv Semana Anterior» (${n0(n)} combinaciones)`);
+        } else {
+          const n = await procesarDev(x.id, x.n, leerDev(buf));
+          res.push(`Semana ${x.id}: ${n0(n)} líneas de devoluciones`);
+        }
+        proc[x.key] = x.sello;
+      } catch (e) { res.push(`${x.n}: no se pudo leer (${e.message || e})`); }
     }
     await metaSet('procesados', proc);
     publicarPromedios();
@@ -270,6 +297,7 @@
     msg.className = 'msg'; msg.textContent = 'Leyendo la historia…';
     try {
       const h = JSON.parse(await file.text());
+      if (h && Array.isArray(h.semanas) && Array.isArray(h.dev)) { await importarHistoriaSemanal(h, msg); pintarTodo(); return; }
       if (!h || !Array.isArray(h.dias) || !Array.isArray(h.combos)) throw new Error('El archivo no es una historia de Walmart Análisis.');
       const regs = new Map();
       h.dias.forEach((d) => { const e = DIAS.get(d); regs.set(d, e && e.fuente === 'crudo' ? null : { iso: d, fuente: 'hist', archivo: h.origen || file.name, c: e ? { ...e.c } : {} }); });
@@ -333,6 +361,300 @@
     const m = new Map(); const sab = sabadoDe(dia);
     for (let f = sab; f <= dia; f = sumarIso(f, 1)) { const d = DIAS.get(f); if (!d) continue; for (const [k, v] of Object.entries(d.c)) if (v[1] != null) m.set(k, (m.get(k) || 0) + v[1]); }
     return m;
+  }
+
+  /* =================== Fase 2: lo semanal ===================
+     - Venta semanal: suma de la venta diaria de la base (sábado a viernes). El reporte «Inv Semana Anterior»
+       (Crudos/Walmart venta/OH_WM<sem>.xlsx) cierra la semana: su venta de sábado a viernes manda.
+     - Devoluciones: Crudos/Devoluciones Walmart/Dev_SMWM_<sem>.xlsx (VC + devolución de cliente), regularizadas
+       al ítem del canal de la tienda. Historia: DEV SEMANAL de DB 2026 (Historia_WM_2026_semanal.json).
+     - Fill Rate CD: por OC, Pedido OC (F) contra Enviar (H) de la pestaña OC Table de los Excel de cálculo de
+       envío (la carpeta que tiene vinculada Entregas a CEDI). Fill Rate Directo: OC Walmart a tienda contra lo
+       despachado con ese número de OC (Documentos + crudos diarios de despacho, como en Resumen de Rutas).
+     Registro por semana: { wm, desde, hasta, dev: { 'tienda|item': [vc, cliente, total] }, devArchivo, frHist } */
+  const SEM = new Map();
+  async function cargarSemanas() { SEM.clear(); (await tx('semanas', 'readonly', (st) => st.getAll())).forEach((w) => SEM.set(w.wm, w)); }
+  async function guardarSemanas(lista) {
+    await new Promise((ok, mal) => { const t = DB.transaction('semanas', 'readwrite'); const st = t.objectStore('semanas'); lista.forEach((w) => st.put(w)); t.oncomplete = ok; t.onerror = () => mal(t.error); });
+    lista.forEach((w) => SEM.set(w.wm, w));
+  }
+  const rangoWM = (wm) => { const y = +String(wm).slice(0, 4), w = +String(wm).slice(4); const d = sumar(inicioWM(y), (w - 1) * 7); return { wm: String(wm), desde: iso(d), hasta: iso(sumar(d, 6)) }; };
+  const semana = (wm) => SEM.get(String(wm)) || { ...rangoWM(wm), dev: {} };
+
+  function leerDev(buf) {
+    const wb = XLSX.read(buf, { type: 'array', dense: true });
+    const filas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
+    const hi = filas.findIndex((f, i) => i < 40 && f && f.map(norm).includes('storenbr') && f.map(norm).includes('devtotal'));
+    if (hi < 0) throw new Error('No es el reporte de devoluciones (falta DEV TOTAL).');
+    const e = filas[hi].map(norm), ix = (n) => e.indexOf(n);
+    const c = { s: ix('storenbr'), i: ix('itemnbr'), vc: ix('strvcqty'), cl: ix('totalcustomeritemreturn'), t: ix('devtotal') };
+    const out = [];
+    for (let r = hi + 1; r < filas.length; r++) { const f = filas[r]; if (!f || f[c.s] == null || f[c.i] == null) continue; const s = String(f[c.s]).replace(/\.0+$/, ''); if (!/^\d+$/.test(s)) continue; out.push({ s, it: String(f[c.i]).replace(/\.0+$/, ''), vc: +f[c.vc] || 0, cl: +f[c.cl] || 0, t: +f[c.t] || 0 }); }
+    return out;
+  }
+  async function procesarDev(wm, archivo, filas) {
+    const w = { ...semana(wm), dev: {}, devArchivo: archivo, devCargado: new Date().toISOString() };
+    filas.forEach((r) => {
+      const it = IT.has(r.it) ? itemReg(r.s, r.it, IT.get(r.it).tipo).it : r.it;
+      const k = r.s + '|' + it, a = w.dev[k] || [0, 0, 0];
+      a[0] += r.vc; a[1] += r.cl; a[2] += r.t; w.dev[k] = a;
+    });
+    await guardarSemanas([w]);
+    return filas.length;
+  }
+  /* «Inv Semana Anterior»: la venta de los 7 días de esa semana manda sobre la de los crudos diarios. */
+  async function procesarVentaSemana(wm, archivo, filas) {
+    const r = rangoWM(wm), agg = new Map();
+    filas.forEach((x) => { const { it } = itemReg(x.s, x.it, x.ty); const k = x.s + '|' + it; const a = agg.get(k) || [0, 0, 0, 0, 0, 0, 0]; x.d.forEach((v, j) => { a[j] += v; }); agg.set(k, a); });
+    const cambios = [];
+    for (let j = 0; j < 7; j++) {
+      const d = sumarIso(r.desde, j), r0 = DIAS.get(d) || { iso: d, fuente: 'venta', c: {} }, r1 = { ...r0, c: { ...r0.c }, cierreSemana: archivo };
+      for (const k of Object.keys(r1.c)) if (!agg.has(k) && r1.c[k][1] != null) { const v = r1.c[k].slice(); v[1] = null; r1.c[k] = v; }
+      for (const [k, a] of agg) { const v = r1.c[k] ? r1.c[k].slice() : [null, null, null, 0, null]; v[1] = a[j]; r1.c[k] = v; }
+      cambios.push(r1);
+    }
+    await guardarDias(cambios);
+    return agg.size;
+  }
+  async function importarHistoriaSemanal(h, msg) {
+    const ws = new Map();
+    (h.semanas || []).forEach((wm) => { const w = SEM.get(wm); ws.set(wm, w && w.devArchivo ? null : { ...semana(wm), dev: {}, devArchivo: '', devHist: h.origen || 'historia' }); });
+    (h.dev || []).forEach((c) => Object.entries(c.d || {}).forEach(([wm, v]) => { const w = ws.get(wm); if (!w || !v) return; const k = c.s + '|' + c.i, a = w.dev[k] || [0, 0, 0]; a[2] += v; w.dev[k] = a; }));
+    Object.entries(h.fr || {}).forEach(([wm, fr]) => { let w = ws.get(wm); if (w === null) w = { ...SEM.get(wm) }; if (!w) w = { ...semana(wm), dev: {} }; w.frHist = fr; ws.set(wm, w); });
+    await guardarSemanas([...ws.values()].filter(Boolean));
+    msg.textContent = `Historia semanal importada: devoluciones de ${n0((h.semanas || []).length)} semanas y Fill Rate de ${n0(Object.keys(h.fr || {}).length)}. Las semanas que ya venían de un crudo no se tocaron.`;
+  }
+
+  /* ---------- Fill Rate ---------- */
+  async function carpetaCalculosCD() {
+    try {
+      const db = await new Promise((ok, mal) => { const r = indexedDB.open('envios-cd'); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
+      if (!db.objectStoreNames.contains('templates')) { db.close(); return null; }
+      const recs = await new Promise((ok) => { const q = db.transaction('templates').objectStore('templates').getAll(); q.onsuccess = () => ok(q.result || []); q.onerror = () => ok([]); });
+      db.close();
+      const rec = recs.find((r) => r.kind === 'calculos' && r.handle);
+      return rec ? rec.handle : null;
+    } catch (_) { return null; }
+  }
+  const nombreCalculo = (n) => { const m = /^(\d{1,2})[_\s.-]+(\d{1,2})[_\s.-]+(?:[a-záéíóúñ]+[_\s.-]+)?(\d{4})[_\s.-]+panisa[_\s.-]*(\d)/i.exec(n.normalize('NFC')); return m && +m[1] <= 12 ? { fecha: m[3] + '-' + p2(m[1]) + '-' + p2(m[2]), suf: m[4] } : null; };
+  /* Excel de cálculo de envío → { oc, fecha, ped, env, ok } con la pestaña OC Table (F = Pedido OC, H = Enviar). */
+  function leerCalculo(buf, info) {
+    let wb = XLSX.read(buf, { type: 'array', sheets: ['OC Table', 'Formulario de Entrega'], dense: true });
+    let nOC = wb.SheetNames.find((n) => n.trim().toLowerCase() === 'oc table' && wb.Sheets[n]);
+    if (!nOC) { wb = XLSX.read(buf, { type: 'array', dense: true }); nOC = wb.SheetNames.find((n) => n.trim().toLowerCase() === 'oc table'); }
+    if (!nOC) return null;
+    const f = XLSX.utils.sheet_to_json(wb.Sheets[nOC], { header: 1, raw: true, defval: null });
+    let ped = 0, env = 0, ok = 0;
+    for (let r = 2; r < f.length; r++) { const x = f[r]; if (!x) continue; const F = +x[5] || 0, H = +x[7] || 0; if (F <= 0) continue; ped += F; env += H; ok += Math.min(F, H); }
+    const nF = wb.SheetNames.find((n) => n.trim().toLowerCase() === 'formulario de entrega');
+    let oc = '';
+    if (nF) { const c = wb.Sheets[nF]['D8'] || (wb.Sheets[nF]['!data'] && wb.Sheets[nF]['!data'][7] && wb.Sheets[nF]['!data'][7][3]); if (c && c.v != null) oc = String(c.v).replace(/\.0+$/, ''); }
+    return ped > 0 ? { oc, fecha: info.fecha, suf: info.suf, ped, env, ok } : null;
+  }
+  async function frCD(pedir, msg) {
+    const dir = await carpetaCalculosCD(); if (!dir) return { error: 'Entregas a CEDI no tiene vinculada la carpeta de cálculos de envío.' };
+    let p = await dir.queryPermission({ mode: 'read' }); if (p !== 'granted' && pedir) p = await dir.requestPermission({ mode: 'read' });
+    if (p !== 'granted') return { error: 'Falta permiso para leer la carpeta de cálculos de envío («' + dir.name + '»).' };
+    const cache = (await metaGet('frCD')) || {}, files = [];
+    const walk = async (h, depth) => { for await (const [n, e] of h.entries()) { if (e.kind === 'file' && /\.xlsm$/i.test(n) && !n.startsWith('~$')) { const i = nombreCalculo(n); if (i) files.push({ n, e, i }); } else if (e.kind === 'directory' && depth < 2) await walk(e, depth + 1); } };
+    await walk(dir, 0);
+    let leidos = 0;
+    for (const x of files) {
+      const f = await x.e.getFile(), k = x.n + '|' + f.size + '|' + f.lastModified;
+      if (!(k in cache)) { if (msg) msg.textContent = `Leyendo cálculos de envío del CEDI: ${x.n}…`; try { cache[k] = leerCalculo(await f.arrayBuffer(), x.i); } catch (_) { cache[k] = null; } leidos++; }
+    }
+    const vivos = new Set(files.map((x) => x.n)); Object.keys(cache).forEach((k) => { if (!vivos.has(k.split('|')[0])) delete cache[k]; });
+    await metaSet('frCD', cache);
+    /* De cada OC vale el archivo más nuevo (se guarda varias veces). */
+    const porOC = new Map();
+    Object.entries(cache).forEach(([k, v]) => { if (!v) return; const id = v.oc || k.split('|')[0]; const t = +k.split('|')[2]; const a = porOC.get(id); if (!a || t > a._t) porOC.set(id, { ...v, _t: t }); });
+    return { ocs: [...porOC.values()], leidos };
+  }
+  async function frDirecto(crudos, desde, hasta) {
+    const ocs = {};
+    try { const d = await sub(crudos, 'OC Walmart D'); for await (const [n, h] of d.entries()) { if (h.kind !== 'file' || !/^oc_\d{4}-\d{2}\.json$/.test(n)) continue; try { Object.assign(ocs, JSON.parse(await (await h.getFile()).text()).ocs || {}); } catch (_) {} } } catch (_) {}
+    Object.assign(ocs, ((lsGet('rz.ocWM.D', { ocs: {} }) || {}).ocs) || {});
+    const cache = await cacheDesp(), desp = {};
+    const meses = new Set(); for (let f = sumarIso(desde, -7); f <= sumarIso(hasta, 3); f = sumarIso(f, 1)) meses.add(f.slice(0, 7));
+    for (const mes of meses) for (const x of await despachosMes(crudos, mes, cache)) Object.entries(x.ocs || {}).forEach(([oc, v]) => { if (!desp[oc] || x.t >= desp[oc]._t) desp[oc] = { ...v, _t: x.t }; });
+    await guardarCacheDesp(cache);
+    const out = [];
+    Object.values(ocs).forEach((o) => {
+      if (!o.cancel || o.cancel < desde || o.cancel > hasta) return;
+      const d = desp[o.po], ped = {};
+      (o.lineas || []).forEach(([item, cant]) => { const c = claveDe(String(item).replace(/^0+/, '')) || 'Item ' + item; ped[c] = (ped[c] || 0) + cant; });
+      let P = 0, E = 0, OK = 0;
+      Object.entries(ped).forEach(([c, q]) => { const x = d ? d.c[c] || 0 : 0; P += q; E += x; OK += Math.min(q, x); });
+      out.push({ oc: o.po, fecha: o.cancel, tienda: String(o.tienda || (d && d.t) || '').replace(/^0+/, ''), ped: P, env: E, ok: OK, despachada: !!d });
+    });
+    return out;
+  }
+  async function actualizarFR(pedir) {
+    const msg = { set textContent(v) { UI.msgSem = v; const e = $('#semMsg'); if (e) e.textContent = v; } };
+    msg.textContent = 'Calculando el Fill Rate…';
+    const crudos = await carpetaCrudos(pedir);
+    const fin = conOH().pop() || iso(new Date()), ini = sumarIso(fin, -7 * 26);
+    const cd = await frCD(pedir, msg);
+    const dir = crudos ? await frDirecto(crudos, ini, fin) : [];
+    await metaSet('fr', { cd: cd.ocs || [], cdError: cd.error || '', dir, calculado: new Date().toISOString() });
+    FR = await metaGet('fr');
+    msg.textContent = `Fill Rate al día: ${n0((cd.ocs || []).length)} OC del CEDI${cd.error ? ' (' + cd.error + ')' : ''} y ${n0(dir.length)} OC de tiendas directas${crudos ? '' : ' (sin acceso a Crudos)'}.`;
+    pintarTodo();
+  }
+  let FR = null;
+  function frSemana(wm) {
+    const r = rangoWM(wm), w = SEM.get(String(wm)), h = (w && w.frHist) || {};
+    const dentro = (o) => o.fecha >= r.desde && o.fecha <= r.hasta;
+    const tot = (l) => { const P = l.reduce((a, o) => a + o.ped, 0), OK = l.reduce((a, o) => a + o.ok, 0); return P ? OK / P : null; };
+    const cd = ((FR && FR.cd) || []).filter(dentro), di = ((FR && FR.dir) || []).filter(dentro);
+    const frcd = cd.length ? tot(cd) : h.cd ?? null, frdi = di.length ? tot(di) : h.dir ?? null;
+    const todos = cd.concat(di);
+    return { cd, di, frcd, frdi, corp: todos.length && cd.length && di.length ? tot(todos) : h.corp ?? (cd.length ? frcd : di.length ? frdi : null), hist: !cd.length && !di.length && (h.cd != null || h.dir != null) };
+  }
+
+  /* ---------- números de la semana ---------- */
+  function semanasConVenta() {
+    const set = new Set(); fechas().forEach((f) => { if (Object.values(DIAS.get(f).c).some((v) => v[1] != null)) set.add(semWM(deIso(f))); });
+    return [...set].sort();
+  }
+  function datosSemana(wm) {
+    const r = rangoWM(wm), venta = new Map();
+    for (let f = r.desde; f <= r.hasta; f = sumarIso(f, 1)) { const d = DIAS.get(f); if (!d) continue; for (const [k, v] of Object.entries(d.c)) if (v[1] != null) venta.set(k, (venta.get(k) || 0) + v[1]); }
+    const dev = (SEM.get(String(wm)) || {}).dev || {};
+    const keys = new Set([...venta.keys(), ...Object.keys(dev)]);
+    const filas = [...keys].map((k) => { const [s, it] = k.split('|'), t = tienda(s); const x = IT.get(it) || {}; return { k, s: +s, nombre: t.nombre, formato: t.formato || '—', canal: t.canal || (t.tipo === 33 ? 'CrossDock' : 'Directo'), it, clave: claveVis(it), base: x.clave || claveVis(it), vt: venta.get(k) || 0, dev: dev[k] ? dev[k][2] : 0, devVC: dev[k] ? dev[k][0] : 0, devCl: dev[k] ? dev[k][1] : 0 }; });
+    return { ...r, filas, vt: filas.reduce((a, x) => a + x.vt, 0), dev: filas.reduce((a, x) => a + x.dev, 0), hayDev: Object.keys(dev).length > 0, dias: [0, 1, 2, 3, 4, 5, 6].filter((j) => DIAS.has(sumarIso(r.desde, j))).length };
+  }
+  const agrupar = (filas, key) => { const m = new Map(); filas.forEach((x) => { const g = typeof key === 'function' ? key(x) : x[key]; const a = m.get(g) || { g, vt: 0, dev: 0, n: 0, it: x.it, base: x.base, clave: x.clave }; a.vt += x.vt; a.dev += x.dev; a.n++; m.set(g, a); }); return [...m.values()]; };
+  /* Acumulado del año de la base: desde la semana WM que contiene el 1 de enero. */
+  function acumulado(wm) {
+    const r = rangoWM(wm), y = +r.hasta.slice(0, 4), ini = semWM(deIso(y + '-01-01'));
+    let vt = 0, dev = 0;
+    semanasConVenta().filter((w) => w >= ini && w <= wm).forEach((w) => { const d = datosSemana(w); vt += d.vt; dev += d.dev; });
+    return { ini, vt, dev, pct: vt ? dev / vt : null };
+  }
+  const ORDEN_TXT = ['S19', 'SR16', '5HM4', '6PC4', '10HR3', '10HD7', '5HD2', '5CHD', '1CHD', 'S13', 'S26', 'S11', 'S25'];
+  const ordenClave = (a, b) => { const i = ORDEN_TXT.indexOf(a), j = ORDEN_TXT.indexOf(b); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || a.localeCompare(b); };
+  const FMT_TXT = { Despensa: 'DF', Maxi: 'Maxis' };
+  const pct2 = (v) => (v == null ? '—' : (v * 100).toFixed(2) + '%');
+  /* El mensaje de WhatsApp, con el mismo formato que Kurt arma a mano (Textos WhatsApp.txt). */
+  function textoWhatsApp(wm) {
+    const D = datosSemana(wm), A = acumulado(wm), L = [], fmt = (n) => Math.round(n).toLocaleString('en-US');
+    L.push(`Unidades vendidas semana ${wm} = ${fmt(D.vt)}`, '');
+    const pf = agrupar(D.filas, 'formato'); ['Despensa', 'Paiz', 'Walmart', 'Maxi'].concat(pf.map((x) => x.g).filter((g) => !['Despensa', 'Paiz', 'Walmart', 'Maxi', '—'].includes(g))).forEach((g) => { const a = pf.find((x) => x.g === g); if (a) L.push(`Unidades vendidas semana ${FMT_TXT[g] || g} ${wm} = ${fmt(a.vt)}`); });
+    L.push('');
+    if (D.hayDev) {
+      L.push(`Devoluciones Semana ${wm} = ${pct2(D.vt ? D.dev / D.vt : null)}`, `Devoluciones acumuladas = ${pct2(A.pct)}`, '');
+      L.push(`Devoluciones por Semana por Canal de Distribución ${wm}`);
+      const pc2 = agrupar(D.filas, 'canal');
+      [['CrossDock', 'CrossDock'], ['Directo', 'Directas']].forEach(([c, t]) => { const a = pc2.find((x) => x.g === c); if (a) L.push(`${t} = ${pct2(a.vt ? a.dev / a.vt : null)}`); });
+      L.push('');
+    }
+    agrupar(D.filas, 'base').sort((a, b) => ordenClave(a.g, b.g)).filter((a) => a.vt > 0).forEach((a) => L.push(`${a.g} ${wm} = ${fmt(a.vt)}`));
+    if (D.hayDev) {
+      agrupar(D.filas, 'base').sort((a, b) => ordenClave(a.g, b.g)).filter((a) => a.dev > 0).forEach((a) => {
+        const di = D.filas.filter((x) => x.base === a.g && x.canal === 'Directo').reduce((s, x) => s + x.dev, 0), cd = a.dev - di;
+        L.push('', `Devoluciones ${a.g} ${wm}`, `Directas = ${fmt(di)} unidades`, `CrossDock = ${fmt(cd)} unidades`, `Total ${fmt(a.dev)} unidades`);
+      });
+    }
+    const F = frSemana(wm);
+    if (F.frcd != null || F.frdi != null) L.push('', `Fill Rate semana ${wm}`, ...(F.frcd != null ? [`CEDI = ${pc(F.frcd)}`] : []), ...(F.frdi != null ? [`Directas = ${pc(F.frdi)}`] : []));
+    return L.join('\n');
+  }
+
+  /* ---------- gráficas (canvas → imagen para compartir) ---------- */
+  function graficaSemanas(sems) {
+    const W = 1000, H = 460, S = 2, cv = document.createElement('canvas'); cv.width = W * S; cv.height = H * S;
+    const g = cv.getContext('2d'); g.scale(S, S);
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+    const datos = sems.map((wm) => { const d = datosSemana(wm); return { wm, vt: d.vt, pct: d.hayDev && d.vt ? d.dev / d.vt : null, fr: frSemana(wm) }; });
+    const L = 70, R = W - 70, T = 70, B = H - 60, maxV = Math.max(1, ...datos.map((d) => d.vt)) * 1.1, maxP = Math.max(0.05, ...datos.map((d) => d.pct || 0)) * 1.25;
+    g.fillStyle = '#111'; g.font = 'bold 20px Arial'; g.fillText('PANISA · Walmart · venta semanal y devoluciones', L, 34);
+    g.font = '13px Arial'; g.fillStyle = '#555'; g.fillText(`Semanas ${datos[0].wm} a ${datos[datos.length - 1].wm}`, L, 54);
+    const bw = (R - L) / datos.length;
+    g.strokeStyle = '#ddd'; g.lineWidth = 1; for (let i = 0; i <= 4; i++) { const y = B - (B - T) * i / 4; g.beginPath(); g.moveTo(L, y); g.lineTo(R, y); g.stroke(); g.fillStyle = '#777'; g.font = '11px Arial'; g.textAlign = 'right'; g.fillText(Math.round(maxV * i / 4).toLocaleString('en-US'), L - 6, y + 4); g.textAlign = 'left'; g.fillText((maxP * i / 4 * 100).toFixed(1) + '%', R + 6, y + 4); }
+    datos.forEach((d, i) => { const x = L + i * bw + bw * 0.18, h = (B - T) * d.vt / maxV; g.fillStyle = '#334155'; g.fillRect(x, B - h, bw * 0.64, h); g.fillStyle = '#111'; g.font = '10px Arial'; g.textAlign = 'center'; g.fillText(Math.round(d.vt / 1000) + 'k', x + bw * 0.32, B - h - 5); g.fillStyle = '#555'; g.fillText(String(d.wm).slice(4), x + bw * 0.32, B + 16); });
+    g.strokeStyle = '#B45309'; g.lineWidth = 2.5; g.beginPath(); let ini = false;
+    datos.forEach((d, i) => { if (d.pct == null) return; const x = L + i * bw + bw / 2, y = B - (B - T) * d.pct / maxP; if (!ini) { g.moveTo(x, y); ini = true; } else g.lineTo(x, y); }); g.stroke();
+    datos.forEach((d, i) => { if (d.pct == null) return; const x = L + i * bw + bw / 2, y = B - (B - T) * d.pct / maxP; g.fillStyle = '#B45309'; g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill(); g.font = 'bold 10px Arial'; g.fillText((d.pct * 100).toFixed(1) + '%', x, y - 8); });
+    g.textAlign = 'left'; g.font = '12px Arial'; g.fillStyle = '#334155'; g.fillRect(L, H - 26, 12, 12); g.fillStyle = '#111'; g.fillText('Unidades vendidas', L + 18, H - 16); g.fillStyle = '#B45309'; g.fillRect(L + 160, H - 22, 18, 4); g.fillStyle = '#111'; g.fillText('% devoluciones / venta', L + 184, H - 16);
+    g.textAlign = 'center'; g.fillStyle = '#777'; g.fillText('Semana WM', (L + R) / 2, H - 40 + 22);
+    return cv;
+  }
+  function graficaFR(sems) {
+    const W = 1000, H = 400, S = 2, cv = document.createElement('canvas'); cv.width = W * S; cv.height = H * S;
+    const g = cv.getContext('2d'); g.scale(S, S); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+    const datos = sems.map((wm) => ({ wm, ...frSemana(wm) }));
+    const L = 60, R = W - 30, T = 70, B = H - 60, min = 0.5, meta = (+lsGet('rutas.frMeta', 95) || 95) / 100;
+    g.fillStyle = '#111'; g.font = 'bold 20px Arial'; g.fillText('PANISA · Walmart · Fill Rate semanal', L, 34);
+    g.font = '13px Arial'; g.fillStyle = '#555'; g.fillText(`Meta ${Math.round(meta * 100)}% · semanas ${datos[0].wm} a ${datos[datos.length - 1].wm}`, L, 54);
+    const y = (v) => B - (B - T) * (Math.max(min, Math.min(1, v)) - min) / (1 - min), bx = (i) => L + (R - L) * (i + 0.5) / datos.length;
+    g.strokeStyle = '#ddd'; for (let p = 0.5; p <= 1.0001; p += 0.1) { g.beginPath(); g.moveTo(L, y(p)); g.lineTo(R, y(p)); g.stroke(); g.fillStyle = '#777'; g.font = '11px Arial'; g.textAlign = 'right'; g.fillText(Math.round(p * 100) + '%', L - 6, y(p) + 4); }
+    g.setLineDash([6, 4]); g.strokeStyle = '#15803D'; g.beginPath(); g.moveTo(L, y(meta)); g.lineTo(R, y(meta)); g.stroke(); g.setLineDash([]);
+    [['frcd', '#334155', 'CEDI'], ['frdi', '#B45309', 'Directas']].forEach(([k, col], n) => {
+      g.strokeStyle = col; g.lineWidth = 2.5; g.beginPath(); let ini = false;
+      datos.forEach((d, i) => { if (d[k] == null) return; if (!ini) { g.moveTo(bx(i), y(d[k])); ini = true; } else g.lineTo(bx(i), y(d[k])); }); g.stroke();
+      datos.forEach((d, i) => { if (d[k] == null) return; g.fillStyle = col; g.beginPath(); g.arc(bx(i), y(d[k]), 3.5, 0, 7); g.fill(); });
+      g.fillRect(L + n * 130, H - 22, 18, 4); g.fillStyle = '#111'; g.textAlign = 'left'; g.font = '12px Arial'; g.fillText(k === 'frcd' ? 'CEDI' : 'Directas', L + n * 130 + 24, H - 16);
+    });
+    g.textAlign = 'center'; g.fillStyle = '#555'; g.font = '10px Arial'; datos.forEach((d, i) => g.fillText(String(d.wm).slice(4), bx(i), B + 16));
+    return cv;
+  }
+  async function compartirCanvas(cv, nombre) {
+    const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
+    const file = new File([blob], nombre, { type: 'image/png' });
+    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: nombre }); return 'Compartida.'; } } catch (e) { if (e.name === 'AbortError') return ''; }
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); return 'Imagen copiada: pégala en WhatsApp.'; } catch (_) {}
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); return 'Imagen descargada.';
+  }
+
+  /* ---------- pantalla «Semanal» ---------- */
+  function pintarSemanal() {
+    const el = $('#v-semanal'), sems = semanasConVenta();
+    if (!sems.length) { el.innerHTML = '<div class="card"><p class="sub">Sin venta en la base todavía.</p></div>'; return; }
+    const completas = sems.filter((w) => rangoWM(w).hasta <= (conOH().pop() || ''));
+    if (!UI.sem || !sems.includes(UI.sem)) UI.sem = completas[completas.length - 1] || sems[sems.length - 1];
+    const D = datosSemana(UI.sem), A = acumulado(UI.sem), F = frSemana(UI.sem);
+    const iA = sems.indexOf(UI.sem), prev = iA > 0 ? datosSemana(sems[iA - 1]) : null;
+    const P5 = sems.slice(Math.max(0, iA - 5), iA).map((w) => datosSemana(w).vt), p5 = P5.length ? P5.reduce((a, b) => a + b, 0) / P5.length : null;
+    const var_ = (a, b) => (a == null || !b ? '' : `<span class="${a / b - 1 < 0 ? 'neg' : 'pos'}">${a / b - 1 >= 0 ? '+' : ''}${((a / b - 1) * 100).toFixed(1)}%</span>`);
+    const meta = (+lsGet('rutas.frMeta', 95) || 95) / 100, frc = (v) => (v == null ? '' : v >= meta ? 'pos' : 'neg');
+    const pctDev = (a) => (a.vt ? a.dev / a.vt : null);
+    const colsAg = (t) => [{ k: 'g', t, v: (a) => `<b>${esc(a.g)}</b>`, o: (a) => a.g }, { k: 'vt', t: 'Venta', r: 1, v: (a) => n0(a.vt), o: (a) => a.vt }, { k: 'dev', t: 'Devoluciones', r: 1, v: (a) => n0(a.dev), o: (a) => a.dev }, { k: 'pd', t: '% Dev.', r: 1, v: (a) => pct2(pctDev(a)), o: pctDev }];
+    const colsClave = [C.clave, C.item, { k: 'vt', t: 'Venta', r: 1, v: (a) => n0(a.vt), o: (a) => a.vt }, { k: 'dev', t: 'Devoluciones', r: 1, v: (a) => n0(a.dev), o: (a) => a.dev }, { k: 'pd', t: '% Dev.', r: 1, v: (a) => pct2(pctDev(a)), o: pctDev }];
+    const porItem = agrupar(D.filas, 'it').map((a) => ({ ...a, it: a.g }));
+    const colsOC = [{ k: 'fecha', t: 'Entrega', v: (o) => corta(o.fecha), o: (o) => o.fecha }, { k: 'oc', t: 'OC', v: (o) => esc(o.oc), o: (o) => o.oc }, { k: 'suf', t: 'PANISA', v: (o) => esc(o.suf || ''), o: (o) => o.suf }, { k: 'ped', t: 'Pedido OC', r: 1, v: (o) => n0(o.ped), o: (o) => o.ped }, { k: 'env', t: 'Enviado', r: 1, v: (o) => n0(o.env), o: (o) => o.env }, { k: 'fr', t: 'Fill Rate', r: 1, v: (o) => `<span class="${frc(o.ok / o.ped)}">${pc(o.ok / o.ped)}</span>`, o: (o) => o.ok / o.ped }];
+    const totOC = (l) => { const P = l.reduce((a, o) => a + o.ped, 0), E = l.reduce((a, o) => a + o.env, 0), OK = l.reduce((a, o) => a + o.ok, 0); return { fecha: 'Total', ped: n0(P), env: n0(E), fr: pc(P ? OK / P : null) }; };
+    el.innerHTML = `<div class="card"><div class="fila" style="justify-content:space-between"><div><h2>Semana WM ${UI.sem} · ${corta(D.desde)} al ${corta(D.hasta)}</h2><p class="sub" style="margin:0">${D.dias < 7 ? `Semana incompleta: ${D.dias} de 7 días en la base. ` : ''}${D.hayDev ? '' : 'Sin devoluciones cargadas para esta semana (Dev_SMWM en Documentos). '}</p></div>
+        <div class="fila"><label>Semana <select id="selSem">${sems.slice().reverse().map((w) => `<option${w === UI.sem ? ' selected' : ''}>${w}</option>`).join('')}</select></label><button class="btn sec" id="bFR">Actualizar Fill Rate</button></div></div>
+      <div class="kpis" style="margin-top:12px">
+        <div class="kpi"><small>Venta semana</small><b>${n0(D.vt)}</b><span>${prev ? 'vs sem. anterior ' + var_(D.vt, prev.vt) : ''}${p5 ? ' · vs prom. ' + P5.length + ' sem. ' + var_(D.vt, p5) : ''}</span></div>
+        <div class="kpi"><small>Devoluciones</small><b>${D.hayDev ? n0(D.dev) : '—'}</b><span>${D.hayDev ? pct2(D.vt ? D.dev / D.vt : null) + ' de la venta' : 'sin crudo de la semana'}</span></div>
+        <div class="kpi"><small>Devoluciones acumuladas</small><b>${pct2(A.pct)}</b><span>desde la semana ${A.ini} · meta 3.5%</span></div>
+        <div class="kpi"><small>Fill Rate CEDI</small><b class="${frc(F.frcd)}">${pc(F.frcd)}</b><span>${F.cd.length ? F.cd.length + ' OC' : F.hist ? 'de la historia (DB)' : 'sin OC calculadas'}</span></div>
+        <div class="kpi"><small>Fill Rate Directas</small><b class="${frc(F.frdi)}">${pc(F.frdi)}</b><span>${F.di.length ? F.di.length + ' OC a tienda' : F.hist ? 'de la historia (DB)' : 'sin OC'}</span></div>
+        <div class="kpi"><small>Fill Rate Corporativo</small><b class="${frc(F.corp)}">${pc(F.corp)}</b><span>meta ${Math.round(meta * 100)}%</span></div>
+      </div><p class="msg" id="semMsg">${esc(UI.msgSem || '')}</p></div>
+      <div class="dos"><div class="card"><h2>Por formato</h2>${tablaHTML('semFmt', colsAg('Formato'), agrupar(D.filas, 'formato'), { orden: { k: 'vt', d: -1 } })}</div>
+        <div class="card"><h2>Por canal de distribución</h2>${tablaHTML('semCanal', colsAg('Canal'), agrupar(D.filas, 'canal'), { orden: { k: 'vt', d: -1 } })}</div></div>
+      <div class="card"><h2>Por clave</h2><p class="sub">Venta y devoluciones de la semana por clave e item (cada canal por separado).</p>${tablaHTML('semClave', colsClave, porItem, { orden: { k: 'vt', d: -1 }, total: { clave: 'Total', vt: n0(D.vt), dev: n0(D.dev), pd: pct2(D.vt ? D.dev / D.vt : null) } })}</div>
+      <div class="card"><div class="fila" style="justify-content:space-between"><h2>Tendencia</h2><div class="fila"><label>Semanas <select id="nGraf">${[8, 13, 26, 52].map((n) => `<option${n === (UI.nGraf || 13) ? ' selected' : ''}>${n}</option>`).join('')}</select></label><button class="btn sec" id="gVenta">Compartir venta y devoluciones</button><button class="btn sec" id="gFR">Compartir Fill Rate</button></div></div>
+        <div id="graf" style="margin-top:10px;display:grid;gap:10px"></div></div>
+      <div class="card"><div class="fila" style="justify-content:space-between"><h2>Mensaje de WhatsApp</h2><div class="fila"><button class="btn" id="wCopiar">Copiar texto</button><button class="btn sec" id="wEnviar">Abrir WhatsApp</button></div></div>
+        <textarea id="wTexto" style="width:100%;min-height:320px;margin-top:10px;background:var(--s2);color:var(--tx);border:1px solid var(--line2);border-radius:8px;padding:10px;font:13px/1.5 ui-monospace,Consolas,monospace">${esc(textoWhatsApp(UI.sem))}</textarea></div>
+      <div class="card"><h2>Fill Rate por OC del CEDI · semana ${UI.sem}</h2><p class="sub">Pedido OC contra lo que quedó en Enviar en la pestaña OC Table de cada Excel de cálculo de envío.${FR && FR.cdError ? ' ' + esc(FR.cdError) : ''}${FR ? ' Calculado ' + new Date(FR.calculado).toLocaleString('es-GT') + '.' : ' Presiona «Actualizar Fill Rate».'}</p>
+        ${F.cd.length ? tablaHTML('frCD', colsOC, F.cd, { orden: { k: 'fecha', d: 1 }, total: totOC(F.cd) }) : '<p class="muted">Sin OC del CEDI en esta semana.</p>'}</div>`;
+    wireTablas(el, pintarSemanal);
+    $('#selSem').onchange = (e) => { UI.sem = e.target.value; pintarSemanal(); };
+    $('#bFR').onclick = () => actualizarFR(true);
+    const n = UI.nGraf || 13, ss = sems.filter((w) => w <= UI.sem).slice(-n);
+    const c1 = graficaSemanas(ss), c2 = graficaFR(ss);
+    [c1, c2].forEach((c) => { c.style.width = '100%'; c.style.maxWidth = '1000px'; c.style.borderRadius = '8px'; $('#graf').appendChild(c); });
+    $('#nGraf').onchange = (e) => { UI.nGraf = +e.target.value; pintarSemanal(); };
+    $('#gVenta').onclick = async () => { $('#semMsg').textContent = await compartirCanvas(c1, `Venta y devoluciones ${UI.sem}.png`); };
+    $('#gFR').onclick = async () => { $('#semMsg').textContent = await compartirCanvas(c2, `Fill Rate ${UI.sem}.png`); };
+    $('#wCopiar').onclick = async () => { try { await navigator.clipboard.writeText($('#wTexto').value); $('#semMsg').textContent = 'Texto copiado: pégalo en WhatsApp.'; } catch (_) { $('#wTexto').select(); document.execCommand('copy'); } };
+    $('#wEnviar').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent($('#wTexto').value), '_blank');
   }
 
   /* ---------- pantalla ---------- */
@@ -596,7 +918,7 @@
   function pintarTodo() {
     const fo = conOH(); if (!UI.dia || !DIAS.has(UI.dia)) UI.dia = fo[fo.length - 1] || null;
     estado();
-    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, exportar: pintarExportar, base: pintarBase })[UI.vista]();
+    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase })[UI.vista]();
   }
   document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
     UI.vista = b.dataset.v;
@@ -607,11 +929,11 @@
 
   (async function iniciar() {
     cargarItems(); cargarTiendas();
-    try { DB = await abrir(); await cargarDias(); }
+    try { DB = await abrir(); await cargarDias(); await cargarSemanas(); FR = (await metaGet('fr')) || null; }
     catch (e) { $('#estadoBase').textContent = 'No se pudo abrir la base del navegador: ' + (e.message || e); return; }
     pintarTodo();
     /* Al abrir, si ya hay permiso sobre Crudos, se procesan los crudos nuevos sin preguntar. */
     if (await carpetaCrudos(false)) await actualizarDesdeCrudos(false);
   })();
-  window.WalmartAnalisis = { procesarOH, leerOH, importarHistoria, promedios, excelIPAnual, DIAS, filasDia };
+  window.WalmartAnalisis = { procesarOH, leerOH, leerDev, procesarDev, procesarVentaSemana, textoWhatsApp, datosSemana, frSemana, leerCalculo, importarHistoria, promedios, excelIPAnual, DIAS, filasDia };
 })();
