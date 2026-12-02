@@ -74,7 +74,7 @@ svg.i.sm{width:18px;height:18px}
 .home .sub{color:var(--tx2);font-size:14px;max-width:560px;line-height:1.6}
 .home{display:flex;flex-direction:column;padding-bottom:0}
 .home > .hoy{align-self:flex-start}
-.grid{--cols:3;display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));grid-auto-rows:20px;grid-auto-flow:row dense;gap:12px;margin-top:22px;max-width:1400px}
+.grid{--cols:3;display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));grid-auto-rows:20px;grid-auto-flow:row dense;gap:12px;margin-top:22px;max-width:none}
 .card{position:relative;background:var(--s1);border:1px solid var(--line);border-radius:var(--rz-r-card,12px);padding:20px;box-shadow:var(--rz-sombra,none);display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0;overflow:hidden;transition:box-shadow .15s,border-color .15s}
 .c-hd{display:flex;align-items:center;gap:10px;flex:none}
 .c-ic{width:34px;height:34px;flex:none;border-radius:10px;display:grid;place-items:center;background:var(--s2);border:1px solid var(--line2);transition:border-color .2s,transform .2s}
@@ -328,7 +328,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.36';
+const VERSION = 'V.2026.37';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -581,6 +581,24 @@ const RESUMENES = {
       <table class="tb"><thead><tr><th>Clave</th><th class="r">Devuelto</th><th class="r">%</th></tr></thead><tbody>${(d.dev.top || []).map(c => `<tr><td class="k">${esc(c.clave)}</td><td class="r">${num(c.dev, 0)}</td><td class="r b">${pctT(c.pct)}</td></tr>`).join('')}</tbody></table></div>` : '';
     return `<div class="dia-lbl">${faltan ? `<span class="pill r">${faltan} por cargar</span>` : '<span class="pill g">Todo al día</span>'}</div><div class="lst">${tabla}</div>${dv}`;
   },
+  walmart(d){
+    const dv = d.desv, dev = d.dev;
+    const fr = dv ? (dv.fill || []).map(f => { const bajo = f.valor != null && f.valor < f.objetivo; return `<div><small>Fill Rate ${esc(f.nombre)}</small><strong style="${bajo ? 'color:var(--rz-crit,#F87171)' : ''}">${pctT(f.valor)}</strong><div class="lin">objetivo ${pctT(f.objetivo, 0)}</div></div>`; }).join('') : '';
+    const top = dv ? (dv.top || []).map(c => `<div class="f"><span class="pill r">Rojo</span><span class="v">${esc(c.tienda)} ${esc(c.nombre)} · <b style="color:var(--tx);font-weight:500">${esc(c.clave)}</b></span><span class="n">${num(c.riesgo, 0)} u</span></div>`).join('') : '';
+    const vf = dv && dv.ventaFcst && dv.ventaFcst.fcst ? (dv.ventaFcst.venta - dv.ventaFcst.fcst) / dv.ventaFcst.fcst : null;
+    const mini = [
+      dev ? `<span>Devolución sem ${esc(String(dev.semana).slice(-2))}: <b style="color:${dev.pct != null && dev.pct >= dev.meta ? 'var(--rz-crit,#F87171)' : 'var(--rz-ok,#4ADE80)'}">${pctT(dev.pct)}</b> (meta ${pctT(dev.meta)}) · ${num(dev.dev, 0)} u${dev.q ? ' · Q' + num(dev.q, 0) : ''}</span>` : '',
+      dv && dv.ventaFcst ? `<span>Venta vs FCST sem ${esc(String(dv.ventaFcst.semana).slice(-2))}: <b>${vf == null ? 'sin FCST' : (vf > 0 ? '+' : '') + pctT(vf)}</b></span>` : '',
+    ].filter(Boolean).join('');
+    return `<div class="dia-lbl">Cierre ${esc(diaTxt(d.dia))} · semana WM ${esc(d.semana)}${d.neg ? `<span class="pill r">${num(d.neg, 0)} OH negativo</span>` : ''}</div>
+      <div class="big"><div><small>OH total</small><strong>${num(d.oh, 0)}</strong><div class="lin">${num(d.n, 0)} combinaciones</div></div>
+        <div><small>Venta del día</small><strong>${num(d.vt, 0)}</strong><div class="lin">semana ${num(d.vsem, 0)}</div></div>
+        <div><small>Instock</small><strong>${pctT(d.ins)}</strong><div class="lin">${num(d.cero, 0)} en 0</div></div></div>
+      ${dv ? `<div class="dia-lbl">Desviaciones · semana ${esc(dv.semana)}<span class="pill r">${num(dv.rojo, 0)} rojo</span><span class="pill a">${num(dv.amarillo, 0)} amarillo</span></div>
+      <div class="big">${fr}<div><small>OC manuales</small><strong>${num(dv.rojo, 0)}<em>comb.</em></strong><div class="lin">${num(dv.ocU, 0)} u en riesgo</div></div></div>
+      ${top ? `<div class="lst">${top}</div>` : ''}` : ''}
+      ${mini ? `<div class="mini">${mini}</div>` : ''}`;
+  },
   desviaciones(d){
     const fr = (d.fill || []).map(f => {
       const bajo = f.valor != null && f.valor < f.objetivo;
@@ -620,7 +638,7 @@ function ordenApps(){
 function columnas(){
   const g = document.getElementById('tarjetas');
   const w = g ? g.clientWidth : 900;
-  return Math.max(1, Math.min(4, Math.floor((w + HUECO) / (300 + HUECO))));
+  return Math.max(1, Math.min(6, Math.floor((w + HUECO) / (300 + HUECO))));
 }
 function aplicarTablero(){
   const g = document.getElementById('tarjetas'); if (!g) return;

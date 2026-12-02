@@ -55,10 +55,27 @@ window.DesvWM = function (api) {
       S.track = Core().trackOC(S.solicitudes, S.data.fr, S.params);
       S.ocCediDate = Core().ymd(Core().addDays(Core().parseISO(S.A.t0), S.params.general.cancelCedi));
       S.cmpFreq = Core().compareFrecuencias(S.data.masters.freq || {}, S.data.fr || {}, S.params);
+      resumenCentro();
     }
     const B = borrador(); S.ocEdits = B.ocEdits; S.ocExtra = B.ocExtra; S.fcEdits = B.fcEdits;
     if (!S.dir) S.dir = await leerKV('dir');
     return true;
+  }
+
+  /* Resumen para la tarjeta de Walmart Análisis en el Centro (lo que mostraba la de Desviaciones). */
+  function resumenCentro() {
+    try {
+      const A = S.A, G = S.params.general, all = A.combos;
+      const frDe = (t) => { const x = (S.frSum || []).find((o) => o.t === t && o.cls === 'auto'); return x && x.ord ? x.rec / x.ord : null; };
+      const rojos = all.filter((c) => c.estado === 'rojo'), amar = all.filter((c) => c.estado === 'amarillo');
+      const lw = A.ventaWeeks[0]; let vt = 0, ft = 0; if (lw) for (const c of all) { const h = c.hist.find((x) => x.label === lw); if (h) { vt += h.pos; if (h.fcst != null) ft += h.fcst; } }
+      const r = { semana: A.week, frSemana: S.frWeek, fill: [[37, 'Directas'], [33, 'CEDI']].map(([t, nombre]) => ({ nombre, valor: frDe(t), objetivo: G.frObj[t] / 100 })),
+        rojo: rojos.length, amarillo: amar.length, ocU: rojos.reduce((a, c) => a + (c.lostPost || 0), 0),
+        top: rojos.slice(0, 3).map((c) => ({ tienda: c.s, nombre: c.name || '', clave: c.clave, riesgo: c.lostPost || 0 })),
+        ventaFcst: lw ? { semana: lw, venta: vt, fcst: ft || null } : null, at: new Date().toISOString() };
+      localStorage.setItem('wm.desvResumen', JSON.stringify(r));
+      if (api.onResumen) api.onResumen();
+    } catch (_) {}
   }
 
   /* ---------- filtros ---------- */
@@ -241,6 +258,7 @@ window.DesvWM = function (api) {
     const frL = Object.keys(S.data.fr || {}).map(Number).sort((a, b) => b - a);
     S.frWeek = frL[0] || null; S.frSum = S.frWeek ? Core().frSummary(S.data.fr[S.frWeek], S.params) : null;
     S.cmpFreq = Core().compareFrecuencias(S.data.masters.freq || {}, S.data.fr || {}, S.params);
+    resumenCentro();
     S.track = Core().trackOC(S.solicitudes, S.data.fr, S.params);
     S.ocCediDate = Core().ymd(Core().addDays(Core().parseISO(S.A.t0), S.params.general.cancelCedi));
     try { localStorage.setItem('ad_paramsDev', JSON.stringify({ devMeta: S.params.general.devMeta, devDiasObj: S.params.general.devDiasObj })); } catch (_) {}
@@ -372,5 +390,7 @@ window.DesvWM = function (api) {
       enlazar.t = setTimeout(async () => { S.filt.q = v; S.page = 1; await pintar(); const n = root.querySelector('[data-filt=q]'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 350);
     });
   }
-  return { pintar };
+  /* Al abrir Walmart Análisis, en segundo plano: lee los reportes nuevos (si ya hay permiso) y deja el resumen. */
+  async function fondo() { try { if (await preparar()) resumenCentro(); await arranque(); } catch (_) {} }
+  return { pintar, fondo };
 };

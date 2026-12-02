@@ -1228,12 +1228,26 @@
   function pintarDevol() { getDevol().pintar(); }
   /* Desviaciones: Resumen semanal y Detalle (desv.js) + la app completa para lo que falta pasar. */
   let DESV = null;
-  function pintarDesv() { if (!DESV) DESV = window.DesvWM({ esc, tienda, devol: getDevol }); DESV.pintar(); }
+  function pintarDesv() { if (!DESV) DESV = window.DesvWM({ esc, tienda, devol: getDevol, onResumen: () => publicarInsight() }); DESV.pintar(); }
+  /* Resumen para la tarjeta del Centro de Control (cc.insight.walmart). */
+  function publicarInsight() {
+    try {
+      const fo = conOH(), dia = fo[fo.length - 1]; if (!dia) return;
+      const K = kpis(filasDia(dia));
+      let dev = null;
+      try { const D = getDevol(), R = D.datos(); if (R) { const L = R.weeks[R.weeks.length - 1], o = D.dvSum(R, R.recs, [L]); const pa = lsGet('ad_paramsDev', {}) || {}; dev = { semana: L, venta: o.pos, dev: o.dev, q: o.q || null, pct: o.pct, meta: ((pa.devMeta != null ? +pa.devMeta : 3.5) || 3.5) / 100 }; } } catch (_) {}
+      const datos = { dia, semana: semWM(deIso(dia)), oh: K.oh, vt: K.vt, vsem: K.vsem, ins: K.ins, n: K.n, cero: K.cero, neg: K.neg, dev, desv: lsGet('wm.desvResumen', null) };
+      const msg = { v: 1, app: 'walmart', actualizado: new Date().toISOString(), datos };
+      localStorage.setItem('cc.insight.walmart', JSON.stringify(msg));
+      if (window.parent !== window) window.parent.postMessage({ tipo: 'cc:insight', id: 'walmart', insight: msg }, '*');
+    } catch (_) {}
+  }
   const PINT = {};
   function pintarTodo(soloSiCambio) {
     const fo = conOH(); if (!UI.dia || !DIAS.has(UI.dia)) UI.dia = fo[fo.length - 1] || null;
     estado();
     const clave = VER + '|' + UI.dia + (UI.vista === 'semanal' ? '|' + (UI.sem || '') : '');
+    if (publicarInsight.ver !== VER && conOH().length) { publicarInsight.ver = VER; setTimeout(publicarInsight, 0); }
     if (soloSiCambio && PINT[UI.vista] === clave && UI.vista !== 'base') return;
     PINT[UI.vista] = clave;
     ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase, tiendas: pintarTiendas, devol: pintarDevol, desv: pintarDesv })[UI.vista]();
@@ -1252,6 +1266,9 @@
     pintarTodo();
     /* Al abrir, si ya hay permiso sobre Crudos, se procesan los crudos nuevos sin preguntar. */
     if (await carpetaCrudos(false)) await actualizarDesdeCrudos(false);
+    publicarInsight();
+    /* Desviaciones en segundo plano: reportes nuevos y resumen para el Centro. */
+    setTimeout(() => { if (!DESV) DESV = window.DesvWM({ esc, tienda, devol: getDevol, onResumen: () => publicarInsight() }); DESV.fondo(); }, 1500);
   })();
   window.WalmartAnalisis = { procesarOH, leerOH, leerDev, procesarDev, procesarVentaSemana, textoWhatsApp, datosSemana, frSemana, leerCalculo, importarHistoria, promedios, excelIPAnual, DIAS, filasDia, plantillaExcel, combosAnio, combinaciones, guardarTienda, leerItemStatus, guardarStatus };
 })();
