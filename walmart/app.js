@@ -892,14 +892,108 @@
     XLSX.utils.book_append_sheet(wb, hoja('INSTOCK', 'INSTOCK', 2, null, avg), 'INSTOCK');
     return wb;
   }
+  /* ---------- Fase 3: Excel con las plantillas de Kurt (carpeta DataBase\Plantillas IA) ---------- */
+  const PLANT = { prom: 'Promedio Venta.xlsx', ip: 'IP Diario Anual.xlsx', db: 'DB.xlsx' };
+  async function carpetaPlantillas(pedir) {
+    let h = await metaGet('plantillasDir').catch(() => null);
+    if (h && h.queryPermission) {
+      let p = await h.queryPermission({ mode: 'read' });
+      if (p !== 'granted' && pedir) p = await h.requestPermission({ mode: 'read' });
+      if (p === 'granted') return h;
+      if (!pedir) return h;
+    }
+    if (!pedir || !window.showDirectoryPicker) return null;
+    h = await showDirectoryPicker({ id: 'plantillasWM', mode: 'read' });
+    await metaSet('plantillasDir', h); return h;
+  }
+  async function leerPlantilla(nombre) {
+    try {
+      const h = await carpetaPlantillas(true);
+      if (h) { const f = await (await h.getFileHandle(nombre)).getFile(); return { buf: await f.arrayBuffer(), de: h.name }; }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return null;
+      if (!(e && e.name === 'NotFoundError')) throw e;
+    }
+    /* No está en la carpeta (o el navegador no deja vincular carpetas): se pide el archivo. */
+    const f = await new Promise((ok) => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.xlsx'; i.onchange = () => ok(i.files[0] || null); i.click(); });
+    return f ? { buf: await f.arrayBuffer(), de: 'archivo elegido' } : null;
+  }
+  async function guardarBlob(blob, nombre) {
+    if (window.showSaveFilePicker) {
+      try { const h = await showSaveFilePicker({ suggestedName: nombre, types: [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] }); const w = await h.createWritable(); await w.write(blob); await w.close(); return true; }
+      catch (e) { if (e.name === 'AbortError') return false; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 8000); return true;
+  }
+  /* Combinaciones del año con su descripción, como las filas de tus archivos. */
+  function combosAnio(anio) {
+    const keys = new Set();
+    for (const [f, d] of DIAS) if (f.startsWith(anio)) Object.keys(d.c).forEach((k) => keys.add(k));
+    return [...keys].map((k) => {
+      const [s, it] = k.split('|'), t = tienda(s), x = IT.get(it) || {};
+      const tipo = t.tipo || (/cross/i.test(t.canal) ? 33 : 37);
+      return { k, s: +s, it, canal: t.canal || (tipo === 33 ? 'CrossDock' : 'Directo'), tipo, formato: t.formato || '', nombre: t.nombre || '', cid: +x.cid || x.cid || '', itype: x.tipo && String(x.tipo) === String(tipo) ? +x.tipo : '------', clave: claveVis(it) };
+    }).sort((a, b) => a.s - b.s || a.clave.localeCompare(b.clave));
+  }
+  const valorDia = (d, k, j) => { const r = DIAS.get(d); const v = r && r.c[k] ? r.c[k][j] : null; return v == null ? null : v; };
+  function ventaSemanaK(wm) {
+    if (!ventaSemanaK.c) ventaSemanaK.c = new Map();
+    if (!ventaSemanaK.c.has(wm)) { const r = rangoWM(wm); ventaSemanaK.c.set(wm, ventaSemanas([r]) ); }
+    return ventaSemanaK.c.get(wm);
+  }
+  async function plantillaExcel(cual, anio, msg) {
+    const prog = (t) => { msg.textContent = t; };
+    const yield_ = () => new Promise((r) => setTimeout(r, 20));
+    if (!window.JSZip || !window.PlantillasWM) throw new Error('No cargó el lector de plantillas; recarga la página.');
+    prog('Leyendo la plantilla ' + PLANT[cual] + '…');
+    const pl = await leerPlantilla(PLANT[cual]); if (!pl) { prog(''); return; }
+    await yield_();
+    if (cual === 'prom') {
+      const P = promedios(); if (!P.sems.length) throw new Error('Sin venta en la base todavía.');
+      const filas = filasPromedios(P);
+      const blob = await PlantillasWM.promedioVenta(pl.buf, filas, P.sems, prog);
+      const ult = P.sems[P.sems.length - 1].wm;
+      if (await guardarBlob(blob, `Promedio Venta ${P.sems[Math.max(0, P.sems.length - 5)].wm}-${ult}.xlsx`)) prog(`Listo: ${n0(filas.length)} combinaciones, semanas ${P.sems.slice(-5).map((w) => w.wm).join(', ')}.`); else prog('');
+      return;
+    }
+    if (cual === 'ip') {
+      const r = await PlantillasWM.ipDiarioAnual(pl.buf, +anio, valorDia, prog);
+      const conDatos = combosAnio(anio).filter((c) => [...DIAS.keys()].some((d) => d.startsWith(anio) && valorDia(d, c.k, 0) != null));
+      const faltan = conDatos.filter((c) => !r.encontradas.has(c.k));
+      if (await guardarBlob(r.blob, `IP Diario Anual ${anio}.xlsx`)) prog(`Listo: ${n0(r.encontradas.size)} combinaciones llenadas de ${n0(r.filasPl)} filas de la plantilla.` + (faltan.length ? ` ${n0(faltan.length)} combinaciones con datos no están en la plantilla (p. ej. ${faltan.slice(0, 4).map((c) => c.s + ' ' + c.clave).join(', ')}): agrégalas a la plantilla.` : '')); else prog('');
+      return;
+    }
+    if (cual === 'db') {
+      ventaSemanaK.c = null;
+      const combos = combosAnio(anio);
+      const valorSem = (wm, k, q) => {
+        if (q === 'vt') { const a = ventaSemanaK(wm).get(k); return a && a[0] != null ? a[0] : null; }
+        const w = SEM.get(String(wm)); const v = w && w.dev && w.dev[k]; return v ? v[2] : null;
+      };
+      const r = await PlantillasWM.db(pl.buf, +anio, combos, valorDia, null, valorSem, frSemana, prog);
+      if (await guardarBlob(r.blob, `DB ${anio}.xlsx`)) prog(`Listo: ${n0(combos.length)} combinaciones en IP DIARIO, VT DIARIO, VT SEMANAL y DEV SEMANAL, y el Fill Rate.` + (r.reporte.length ? ' ' + r.reporte.join(' ') : '')); else prog('');
+    }
+  }
   function pintarExportar() {
     const el = $('#v-exportar');
     const anios = [...new Set(fechas().map((f) => f.slice(0, 4)))].sort().reverse();
-    el.innerHTML = `<div class="card"><h2>IP Diario Anual</h2><p class="sub">Las pestañas de tu archivo: IP, V Diaria, IP Negativos, IP 0 e INSTOCK, una columna por día y una fila por combinación tienda × ítem (ya regularizada). Por ahora con formato sencillo; los colores y formatos de tu plantilla llegan en la Fase 3.</p>
+    el.innerHTML = `<div class="card"><h2>IP Diario Anual</h2><p class="sub">Las pestañas de tu archivo: IP, V Diaria, IP Negativos, IP 0 e INSTOCK, una columna por día y una fila por combinación tienda × ítem (ya regularizada). Con formato sencillo; para tu formato exacto usa «Con tus plantillas».</p>
       <div class="fila"><select id="xAnio">${anios.map((a) => `<option>${a}</option>`).join('')}</select><button class="btn" id="xIP" ${anios.length ? '' : 'disabled'}>Generar IP Diario Anual</button></div><p class="msg" id="xMsg"></p></div>
-      <div class="card"><h2>Promedios de venta</h2><p class="sub">El promedio de ${NSEM()} semanas por combinación (lo que compartes cada semana).</p><button class="btn" id="xProm">Excel de promedios</button></div>`;
+      <div class="card"><h2>Promedios de venta</h2><p class="sub">El promedio de ${NSEM()} semanas por combinación (lo que compartes cada semana).</p><button class="btn" id="xProm">Excel de promedios</button></div>
+      <div class="card"><h2>Con tus plantillas</h2><p class="sub">Llena tus archivos de <b>DataBase\\Plantillas IA</b> tal cual: mismos formatos, colores, tablas y fórmulas (Excel recalcula al abrir). La primera vez elige esa carpeta; queda vinculada. IP Diario Anual llena las combinaciones que ya trae la plantilla (tienda en C, ítem en H).</p>
+      <div class="fila"><select id="pAnio">${anios.map((a) => `<option>${a}</option>`).join('')}</select>
+      <button class="btn" id="pProm">Promedio Venta</button><button class="btn" id="pIP" ${anios.length ? '' : 'disabled'}>IP Diario Anual</button><button class="btn" id="pDB" ${anios.length ? '' : 'disabled'}>DB del año</button>
+      <button class="btn sec" id="pDir">Cambiar carpeta de plantillas</button></div><p class="msg" id="pMsg"></p></div>`;
     $('#xIP').onclick = async () => { const a = $('#xAnio').value; $('#xMsg').textContent = 'Armando el libro…'; await new Promise((r) => setTimeout(r, 30)); const wb = excelIPAnual(a); if (!wb) { $('#xMsg').textContent = 'No hay datos de ese año.'; return; } await guardarLibro(wb, `IP Diario Anual ${a}.xlsx`); $('#xMsg').textContent = 'Listo.'; };
     $('#xProm').onclick = () => { const P = promedios(); excelPromedios(P, filasPromedios(P)); };
+    const corre = (cual) => async () => {
+      const m = $('#pMsg'); m.classList.remove('err');
+      el.querySelectorAll('#pProm,#pIP,#pDB').forEach((b) => { b.disabled = true; });
+      try { await plantillaExcel(cual, $('#pAnio').value, m); } catch (e) { m.classList.add('err'); m.textContent = 'No se pudo: ' + (e.message || e); }
+      el.querySelectorAll('#pProm,#pIP,#pDB').forEach((b) => { b.disabled = false; });
+    };
+    $('#pProm').onclick = corre('prom'); $('#pIP').onclick = corre('ip'); $('#pDB').onclick = corre('db');
+    $('#pDir').onclick = async () => { try { await metaSet('plantillasDir', null); const h = await carpetaPlantillas(true); $('#pMsg').textContent = h ? 'Carpeta de plantillas: ' + h.name : ''; } catch (e) { if (e.name !== 'AbortError') $('#pMsg').textContent = 'No se pudo: ' + e.message; } };
   }
 
   function pintarBase() {
@@ -945,5 +1039,5 @@
     /* Al abrir, si ya hay permiso sobre Crudos, se procesan los crudos nuevos sin preguntar. */
     if (await carpetaCrudos(false)) await actualizarDesdeCrudos(false);
   })();
-  window.WalmartAnalisis = { procesarOH, leerOH, leerDev, procesarDev, procesarVentaSemana, textoWhatsApp, datosSemana, frSemana, leerCalculo, importarHistoria, promedios, excelIPAnual, DIAS, filasDia };
+  window.WalmartAnalisis = { procesarOH, leerOH, leerDev, procesarDev, procesarVentaSemana, textoWhatsApp, datosSemana, frSemana, leerCalculo, importarHistoria, promedios, excelIPAnual, DIAS, filasDia, plantillaExcel, combosAnio };
 })();
