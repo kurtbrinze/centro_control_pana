@@ -654,16 +654,15 @@
     $('#gVenta').onclick = async () => { $('#semMsg').textContent = await compartirCanvas(c1, `Venta y devoluciones ${UI.sem}.png`); };
     $('#gFR').onclick = async () => { $('#semMsg').textContent = await compartirCanvas(c2, `Fill Rate ${UI.sem}.png`); };
     $('#wCopiar').onclick = async () => { try { await navigator.clipboard.writeText($('#wTexto').value); $('#semMsg').textContent = 'Texto copiado: pégalo en WhatsApp.'; } catch (_) { $('#wTexto').select(); document.execCommand('copy'); } };
-    /* Como Entregas a CEDI y Resumen Rutas: menú Compartir del sistema (en la laptop, la app de WhatsApp);
-       si el equipo no lo tiene, se abre la app de WhatsApp directo con el texto. */
+    /* Como Control de Producción: el menú Compartir del sistema (WhatsApp u otra app); si el equipo no lo
+       tiene, el texto queda copiado. Nunca WhatsApp Web. */
     $('#wEnviar').onclick = async () => {
       const text = $('#wTexto').value;
       if (navigator.share && (!navigator.canShare || navigator.canShare({ text }))) {
         try { await navigator.share({ text }); $('#semMsg').textContent = 'Compartido.'; return; } catch (e) { if (e && e.name === 'AbortError') return; }
       }
-      try { await navigator.clipboard.writeText(text); } catch (_) {}
-      location.href = 'whatsapp://send?text=' + encodeURIComponent(text);
-      $('#semMsg').textContent = 'Abriendo la app de WhatsApp (el texto también quedó copiado).';
+      try { await navigator.clipboard.writeText(text); $('#semMsg').textContent = 'Este equipo no abrió el menú Compartir: el texto quedó copiado, pégalo en WhatsApp.'; }
+      catch (_) { $('#semMsg').textContent = 'No se pudo compartir ni copiar: usa «Copiar texto».'; }
     };
   }
 
