@@ -62,9 +62,11 @@
     TI = new Map();
     const tw = lsGet('rz.tiendasWM', {}) || {};
     Object.entries(tw).forEach(([s, t]) => TI.set(s, { tipo: /cross/i.test(t.canal) ? 33 : t.canal ? 37 : null, canal: t.canal || '', formato: t.formato || '', nombre: t.nombre || '' }));
-    Object.entries(window.TIENDAS_INICIAL || {}).forEach(([s, t]) => TI.set(s, { tipo: t.tipo || (/cross/i.test(t.canal) ? 33 : 37), canal: t.canal || '', formato: t.formato || '', nombre: t.nombre || '', estado: t.estado || '' }));
-    Object.entries(lsGet('wm.tiendas', {}) || {}).forEach(([s, t]) => TI.set(s, { ...(TI.get(s) || {}), ...t }));
+    Object.entries(window.TIENDAS_INICIAL || {}).forEach(([s, t]) => TI.set(s, { ...t, tipo: t.tipo || (/cross/i.test(t.canal) ? 33 : 37), canal: t.canal || '', formato: t.formato || '', nombre: t.nombre || '', estado: t.estado || '' }));
+    /* Altas, bajas y cambios hechos en el módulo Tiendas. */
+    Object.entries(lsGet('wm.tiendas', {}) || {}).forEach(([s, t]) => { if (t && t._quitada) TI.delete(s); else TI.set(s, { ...(TI.get(s) || {}), ...t }); });
   }
+  const tiendaActiva = (t) => !/inactiv/i.test(t.estado || '');
   const tienda = (s) => TI.get(String(s)) || { tipo: null, canal: '', formato: '', nombre: '' };
   const claveVis = (item) => { const x = IT.get(String(item)); return x ? x.clave + (x.tipo === '33' ? ' CD' : '') : 'Item ' + item; };
   const claveDe = (item) => { const x = IT.get(String(item)); return x ? x.clave : ''; };
@@ -197,6 +199,7 @@
       a.oh += r.oh; r.d.forEach((v, j) => { a.d[j] += v; }); if (r.ins != null) a.ins.push(r.ins); a.cruce = a.cruce || cruce;
       agg.set(k, a);
     }
+    await guardarStatus(dia, 'OH diario ' + dia, filas);
     const prev = DIAS.get(sumarIso(dia, -1));
     const reg = { iso: dia, fuente: 'crudo', archivo, cargado: new Date().toISOString(), c: {} };
     const antes = DIAS.get(dia);
@@ -891,6 +894,154 @@
     XLSX.utils.book_append_sheet(wb, hoja('INSTOCK', 'INSTOCK', 2, null, avg), 'INSTOCK');
     return wb;
   }
+  /* =================== Tiendas y combinaciones ===================
+     Maestro de tiendas con los campos de STRNBR (DB): Store Nbr, Canal, Type, Formato, Nombre, GLN, Status,
+     Dirección y Nota. Las altas, cambios y bajas se guardan en wm.tiendas (encima de la carga inicial).
+     Combinaciones: cada tienda activa × cada ítem activo de su canal (Item NBR), con su Item Status. El
+     Item Status sale del crudo OH diario más reciente (Item Status, Traited, Valid) o de un reporte
+     Item Status de Retail Link que cargues aquí. Entran a los Excel las que están en status A. */
+  const CAMPOS_T = [['s', 'Store Nbr'], ['canal', 'Canal'], ['tipo', 'Type'], ['formato', 'Formato'], ['nombre', 'Nombre de tienda'], ['gln', 'GLN'], ['estado', 'Status tienda'], ['direccion', 'Dirección'], ['nota', 'Nota']];
+  let STATUS = null; // { fecha, fuente, m: { 'tienda|item': [status, traited, valid, itemType] } }
+  async function cargarStatus() { STATUS = (await metaGet('itemStatus').catch(() => null)) || { fecha: '', fuente: '', m: {} }; }
+  async function guardarStatus(fecha, fuente, filas) {
+    if (!STATUS) await cargarStatus();
+    if (STATUS.fecha && fecha < STATUS.fecha) return false;
+    const m = {}; let n = 0;
+    for (const r of filas) { if (r.st == null || r.st === '') continue; m[r.s + '|' + r.it] = [String(r.st).trim().toUpperCase(), r.tr, r.va, r.ty]; n++; }
+    if (!n) return false;
+    STATUS = { fecha, fuente, m }; await metaSet('itemStatus', STATUS); return true;
+  }
+  function leerItemStatus(buf) {
+    const wb = XLSX.read(buf, { type: 'array', dense: true });
+    for (const nom of wb.SheetNames) {
+      const filas = XLSX.utils.sheet_to_json(wb.Sheets[nom], { header: 1, raw: true, defval: null });
+      const hi = filas.findIndex((f, i) => i < 40 && f && f.map(norm).includes('storenbr') && f.map(norm).includes('itemstatus'));
+      if (hi < 0) continue;
+      const e = filas[hi].map(norm), ix = (n) => e.indexOf(n);
+      const c = { s: ix('storenbr'), i: ix('itemnbr'), st: ix('itemstatus'), tr: ix('currtraitedstoreitemcomb'), va: ix('currvalidstoreitemcomb'), ty: ix('itemtype') };
+      const out = [];
+      for (let r = hi + 1; r < filas.length; r++) {
+        const f = filas[r]; if (!f || f[c.s] == null || f[c.i] == null) continue;
+        const s = String(f[c.s]).replace(/\.0+$/, ''), it = String(f[c.i]).replace(/\.0+$/, ''); if (!/^\d+$/.test(s)) continue;
+        out.push({ s, it, st: f[c.st], tr: c.tr < 0 ? null : +f[c.tr] || 0, va: c.va < 0 ? null : +f[c.va] || 0, ty: c.ty < 0 ? '' : String(f[c.ty] ?? '').replace(/\.0+$/, '') });
+      }
+      return out;
+    }
+    throw new Error('No encontré las columnas Store Nbr e Item Status.');
+  }
+  /* Status de la combinación: el del ítem del canal; si la tienda lo maneja con el ítem del otro canal, ése. */
+  function statusDe(s, it) {
+    const m = (STATUS && STATUS.m) || {};
+    const d = m[s + '|' + it]; if (d) return { st: d[0], tr: d[1], va: d[2], de: it };
+    const x = IT.get(it); if (!x) return null;
+    const otro = CONTRA.get(x.clave + '|' + (x.tipo === '33' ? '37' : '33'));
+    const o = otro && m[s + '|' + otro]; return o ? { st: o[0], tr: o[1], va: o[2], de: otro } : null;
+  }
+  function combinaciones() {
+    const its = items().filter((x) => x.activo !== false);
+    const out = [];
+    for (const [s, t] of TI) {
+      if (!tiendaActiva(t)) continue;
+      const tipo = String(t.tipo || (/cross/i.test(t.canal) ? 33 : 37));
+      its.filter((x) => x.tipo === tipo).forEach((x) => {
+        const st = statusDe(s, x.item);
+        out.push({ k: s + '|' + x.item, s: +s, it: x.item, nombre: t.nombre || '', formato: t.formato || '', canal: t.canal || '', tipo: +tipo, clave: claveVis(x.item), cid: x.cid, st: st ? st.st : '', de: st && st.de !== x.item ? st.de : '', activa: !!st && st.st === 'A' });
+      });
+    }
+    return out.sort((a, b) => a.s - b.s || a.clave.localeCompare(b.clave));
+  }
+  function guardarTienda(s, datos) { const w = lsGet('wm.tiendas', {}) || {}; w[s] = { ...(w[s] && !w[s]._quitada ? w[s] : {}), ...datos }; delete w[s]._quitada; lsSet('wm.tiendas', w); cargarTiendas(); }
+  function quitarTienda(s) { const w = lsGet('wm.tiendas', {}) || {}; if ((window.TIENDAS_INICIAL || {})[s]) w[s] = { _quitada: true }; else delete w[s]; lsSet('wm.tiendas', w); cargarTiendas(); }
+
+  function dlgTienda(s) {
+    const t = s ? { ...tienda(s), s } : { s: '', tipo: 37, canal: 'Directo', formato: '', nombre: '', gln: '', estado: 'Activa', direccion: '', nota: '' };
+    const formatos = [...new Set([...TI.values()].map((x) => x.formato).filter(Boolean))].sort();
+    const d = document.createElement('dialog'); d.className = 'dlgT';
+    d.innerHTML = `<form method="dialog"><h2 style="margin:0 0 12px">${s ? 'Tienda ' + esc(s) : 'Nueva tienda'}</h2>
+      <div class="gridT">
+        <label>Store Nbr<input name="s" value="${esc(t.s)}" ${s ? 'readonly' : 'required'} inputmode="numeric" pattern="\\d+"></label>
+        <label>Type<select name="tipo"><option value="37"${String(t.tipo) === '37' ? ' selected' : ''}>37 · Directo</option><option value="33"${String(t.tipo) === '33' ? ' selected' : ''}>33 · CrossDock</option></select></label>
+        <label>Formato<input name="formato" list="lFmt" value="${esc(t.formato)}" required><datalist id="lFmt">${formatos.map((f) => `<option value="${esc(f)}">`).join('')}</datalist></label>
+        <label>Status tienda<select name="estado"><option${!/inactiv/i.test(t.estado || '') ? ' selected' : ''}>Activa</option><option${/inactiv/i.test(t.estado || '') ? ' selected' : ''}>Inactiva</option></select></label>
+        <label class="ancho">Nombre de tienda<input name="nombre" value="${esc(t.nombre)}" required></label>
+        <label>GLN<input name="gln" value="${esc(t.gln || '')}" inputmode="numeric"></label>
+        <label class="ancho">Dirección<input name="direccion" value="${esc(t.direccion || '')}"></label>
+        <label class="ancho">Nota<input name="nota" value="${esc(t.nota || '')}"></label>
+      </div>
+      <p class="msg err" id="tErr"></p>
+      <div class="fila" style="justify-content:space-between;margin-top:14px"><div class="fila">${s ? '<button type="button" class="btn sec" id="tQuitar">Quitar del maestro</button>' : ''}</div>
+      <div class="fila"><button type="button" class="btn sec" id="tCancel">Cancelar</button><button class="btn" id="tOk">Guardar</button></div></div></form>`;
+    document.body.appendChild(d); d.showModal();
+    const cerrar = () => { d.close(); d.remove(); };
+    d.querySelector('#tCancel').onclick = cerrar;
+    d.addEventListener('cancel', () => setTimeout(() => d.remove(), 0));
+    const q = d.querySelector('#tQuitar');
+    if (q) q.onclick = () => { if (!confirm(`¿Quitar la tienda ${s} del maestro? Si sólo cerró, mejor márcala Inactiva: así se conserva su historia.`)) return; quitarTienda(s); cerrar(); pintarTiendas(); };
+    d.querySelector('form').onsubmit = (e) => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target).entries()); const nb = String(f.s || '').trim();
+      if (!/^\d+$/.test(nb)) { d.querySelector('#tErr').textContent = 'Store Nbr debe ser un número.'; return; }
+      if (!s && TI.has(nb)) { d.querySelector('#tErr').textContent = `La tienda ${nb} ya existe: búscala en la lista para editarla.`; return; }
+      const tipo = +f.tipo;
+      guardarTienda(nb, { tipo, canal: tipo === 33 ? 'CrossDock' : 'Directo', formato: f.formato.trim(), nombre: f.nombre.trim().toUpperCase(), gln: f.gln.trim(), estado: f.estado, direccion: f.direccion.trim(), nota: f.nota.trim() });
+      cerrar(); pintarTiendas();
+    };
+  }
+  function pintarTiendas() {
+    const el = $('#v-tiendas'); const F = UI.ft || (UI.ft = { q: '', canal: '', formato: '', est: '', cq: '', cst: 'A', cclave: '' });
+    const todas = [...TI.entries()].map(([s, t]) => ({ ...t, s: +s, sk: s }));
+    const fil = todas.filter((r) => (!F.canal || r.canal === F.canal) && (!F.formato || r.formato === F.formato) && (!F.est || (F.est === 'Activa') === tiendaActiva(r)) && (!F.q || (r.s + ' ' + r.nombre + ' ' + (r.gln || '')).toLowerCase().includes(F.q.toLowerCase())));
+    const sel = (id, v, l, ops) => `<select id="${id}"><option value="">${l}</option>${ops.map((x) => `<option${String(x) === String(v) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
+    const opts = (k, l) => [...new Set(l.map((r) => r[k]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true }));
+    const colsT = [C.tienda, C.canal, { k: 'tipo', t: 'Type', v: (r) => r.tipo || '', o: (r) => r.tipo }, C.formato, C.nombre, { k: 'gln', t: 'GLN', v: (r) => esc(r.gln || ''), o: (r) => r.gln || '' },
+      { k: 'estado', t: 'Status', v: (r) => (tiendaActiva(r) ? 'Activa' : '<span class="neg">Inactiva</span>'), o: (r) => (tiendaActiva(r) ? 0 : 1) },
+      { k: 'direccion', t: 'Dirección', v: (r) => esc(r.direccion || ''), o: (r) => r.direccion || '' }, { k: 'nota', t: 'Nota', v: (r) => esc(r.nota || ''), o: (r) => r.nota || '' },
+      { k: 'ed', t: '', v: (r) => `<button class="btn sec mini" data-edt="${r.sk}">Editar</button>` }];
+    const cmb = combinaciones();
+    const cfil = cmb.filter((r) => (!F.cst || (F.cst === 'A' ? r.activa : F.cst === 'sin' ? !r.st : r.st && !r.activa)) && (!F.cclave || r.clave === F.cclave) && (!F.cq || (r.s + ' ' + r.nombre).toLowerCase().includes(F.cq.toLowerCase())));
+    const act = cmb.filter((r) => r.activa).length, sinSt = cmb.filter((r) => !r.st).length;
+    const colsC = [C.tienda, C.nombre, C.formato, C.canal, C.clave, C.item,
+      { k: 'st', t: 'Item Status', v: (r) => (r.st ? (r.activa ? '<b>A</b>' : `<span class="neg">${esc(r.st)}</span>`) : '<span class="muted">------</span>') + (r.de ? ` <span class="muted" title="La tienda lo maneja con el ítem del otro canal">(${r.de})</span>` : ''), o: (r) => r.st || '~' }];
+    const editados = Object.keys(lsGet('wm.tiendas', {}) || {}).length;
+    el.innerHTML = `<div class="card"><div class="fila" style="justify-content:space-between"><div><h2>Tiendas</h2><p class="sub" style="margin:0">Los campos de STRNBR. ${n0(todas.filter(tiendaActiva).length)} activas de ${n0(todas.length)}.${editados ? ` ${n0(editados)} con cambios hechos aquí.` : ''} Una tienda Inactiva sale de las combinaciones pero conserva su historia.</p></div>
+      <div class="fila"><button class="btn" id="tNueva">Nueva tienda</button><button class="btn sec" id="tXls">Excel STRNBR</button></div></div>
+      <div class="fila" style="margin:12px 0 10px"><input type="search" id="tQ" placeholder="Número, nombre o GLN…" value="${esc(F.q)}">${sel('tCanal', F.canal, 'Todos los canales', opts('canal', todas))}${sel('tFmt', F.formato, 'Todos los formatos', opts('formato', todas))}${sel('tEst', F.est, 'Activas e inactivas', ['Activa', 'Inactiva'])}<span class="muted">${n0(fil.length)} de ${n0(todas.length)}</span></div>
+      ${tablaHTML('tiendas', colsT, fil, { orden: { k: 's', d: 1 }, alto: '460px' })}</div>
+      <div class="card"><div class="fila" style="justify-content:space-between"><div><h2>Combinaciones</h2><p class="sub" style="margin:0">Cada tienda activa × cada ítem activo de su canal (Item NBR). Entran a los Excel las de Item Status <b>A</b>: ${n0(act)} de ${n0(cmb.length)}.${sinSt ? ` ${n0(sinSt)} sin status (------).` : ''}<br>Item Status: ${STATUS && STATUS.fecha ? `${esc(STATUS.fuente)} (${corta(STATUS.fecha)}/${STATUS.fecha.slice(0, 4)}), se actualiza solo con cada crudo OH diario` : 'todavía no hay; se toma del próximo crudo OH diario o carga un reporte Item Status'}.</p></div>
+      <div class="fila"><label class="btn sec" style="cursor:pointer">Cargar reporte Item Status…<input type="file" id="cSt" accept=".xlsx,.xls,.csv" hidden></label><button class="btn sec" id="cXls">Excel combinaciones</button></div></div>
+      <div class="fila" style="margin:12px 0 10px"><input type="search" id="cQ" placeholder="Tienda…" value="${esc(F.cq)}">${sel('cClave', F.cclave, 'Todas las claves', opts('clave', cmb))}<select id="cEst"><option value="A"${F.cst === 'A' ? ' selected' : ''}>Status A (entran)</option><option value="otro"${F.cst === 'otro' ? ' selected' : ''}>Otro status</option><option value="sin"${F.cst === 'sin' ? ' selected' : ''}>Sin status</option><option value=""${!F.cst ? ' selected' : ''}>Todas</option></select><span class="muted">${n0(cfil.length)}</span></div>
+      ${tablaHTML('comb', colsC, cfil, { orden: { k: 's', d: 1 }, limite: 1500, alto: '520px' })}<p class="msg" id="cMsg"></p></div>`;
+    wireTablas(el, pintarTiendas);
+    const re = (id) => { clearTimeout(re.t); re.t = setTimeout(() => { pintarTiendas(); const i = $('#' + id); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
+    $('#tQ').oninput = (e) => { F.q = e.target.value; re('tQ'); };
+    $('#cQ').oninput = (e) => { F.cq = e.target.value; re('cQ'); };
+    $('#tCanal').onchange = (e) => { F.canal = e.target.value; pintarTiendas(); };
+    $('#tFmt').onchange = (e) => { F.formato = e.target.value; pintarTiendas(); };
+    $('#tEst').onchange = (e) => { F.est = e.target.value; pintarTiendas(); };
+    $('#cClave').onchange = (e) => { F.cclave = e.target.value; pintarTiendas(); };
+    $('#cEst').onchange = (e) => { F.cst = e.target.value; pintarTiendas(); };
+    $('#tNueva').onclick = () => dlgTienda(null);
+    el.querySelectorAll('[data-edt]').forEach((b) => { b.onclick = () => dlgTienda(b.dataset.edt); });
+    $('#tXls').onclick = () => {
+      const aoa = [CAMPOS_T.map((c) => c[1].toUpperCase())].concat(todas.sort((a, b) => a.s - b.s).map((r) => [r.s, r.canal, r.tipo, r.formato, r.nombre, r.gln ? +r.gln || r.gln : '', tiendaActiva(r) ? 'Activa' : 'Inactiva', r.direccion || '', r.nota || '']));
+      const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [8, 11, 6, 12, 28, 15, 10, 40, 24].map((w) => ({ wch: w }));
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'STRNBR'); guardarLibro(wb, 'STRNBR.xlsx');
+    };
+    $('#cXls').onclick = () => {
+      const aoa = [['STR STATUS', 'CANAL', 'STR TYPE', 'STR NBR', 'FORMATO', 'STR NAME', 'CID', 'ITEM NBR', 'CLAVE', 'ITEM STATUS']].concat(cmb.map((r) => ['Activa', r.canal, r.tipo, r.s, r.formato, r.nombre, +r.cid || r.cid || '', +r.it, r.clave, r.st || '------']));
+      const ws = XLSX.utils.aoa_to_sheet(aoa); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Combinaciones'); guardarLibro(wb, 'Combinaciones.xlsx');
+    };
+    $('#cSt').onchange = async (e) => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      try {
+        const filas = leerItemStatus(await f.arrayBuffer());
+        const hoy = iso(new Date());
+        STATUS = { fecha: '', fuente: '', m: {} }; await guardarStatus(hoy, 'reporte ' + f.name, filas);
+        pintarTiendas(); $('#cMsg').textContent = `Item Status cargado: ${n0(filas.length)} filas de ${f.name}.`;
+      } catch (err) { $('#cMsg').classList.add('err'); $('#cMsg').textContent = 'No se pudo leer: ' + (err.message || err); }
+    };
+  }
+
   /* ---------- Fase 3: Excel con las plantillas de Kurt (carpeta DataBase\Plantillas IA) ---------- */
   const PLANT = { prom: 'Promedio Venta.xlsx', ip: 'IP Diario Anual.xlsx', db: 'DB.xlsx' };
   async function carpetaPlantillas(pedir) {
@@ -928,6 +1079,8 @@
   function combosAnio(anio) {
     const keys = new Set();
     for (const [f, d] of DIAS) if (f.startsWith(anio)) Object.keys(d.c).forEach((k) => keys.add(k));
+    /* Más las combinaciones vigentes (tienda activa, Item Status A), aunque todavía no tengan datos. */
+    if (+anio >= new Date().getFullYear()) combinaciones().forEach((c) => { if (c.activa) keys.add(c.k); });
     return [...keys].map((k) => {
       const [s, it] = k.split('|'), t = tienda(s), x = IT.get(it) || {};
       const tipo = t.tipo || (/cross/i.test(t.canal) ? 33 : 37);
@@ -956,10 +1109,9 @@
       return;
     }
     if (cual === 'ip') {
-      const r = await PlantillasWM.ipDiarioAnual(pl.buf, +anio, valorDia, prog);
-      const conDatos = combosAnio(anio).filter((c) => [...DIAS.keys()].some((d) => d.startsWith(anio) && valorDia(d, c.k, 0) != null));
-      const faltan = conDatos.filter((c) => !r.encontradas.has(c.k));
-      if (await guardarBlob(r.blob, `IP Diario Anual ${anio}.xlsx`)) prog(`Listo: ${n0(r.encontradas.size)} combinaciones llenadas de ${n0(r.filasPl)} filas de la plantilla.` + (faltan.length ? ` ${n0(faltan.length)} combinaciones con datos no están en la plantilla (p. ej. ${faltan.slice(0, 4).map((c) => c.s + ' ' + c.clave).join(', ')}): agrégalas a la plantilla.` : '')); else prog('');
+      const combos = combosAnio(anio);
+      const r = await PlantillasWM.ipDiarioAnual(pl.buf, +anio, valorDia, prog, combos);
+      if (await guardarBlob(r.blob, `IP Diario Anual ${anio}.xlsx`)) prog(`Listo: ${n0(r.filasPl)} filas de la plantilla` + (r.agregadas ? ` + ${n0(r.agregadas)} combinaciones nuevas agregadas al final` : '') + '.'); else prog('');
       return;
     }
     if (cual === 'db') {
@@ -976,12 +1128,13 @@
   function pintarExportar() {
     const el = $('#v-exportar');
     const anios = [...new Set(fechas().map((f) => f.slice(0, 4)))].sort().reverse();
+    const anioSig = String(new Date().getFullYear() + 1), aniosP = [anioSig].concat(anios.filter((a) => a !== anioSig));
     el.innerHTML = `<div class="card"><h2>IP Diario Anual</h2><p class="sub">Las pestañas de tu archivo: IP, V Diaria, IP Negativos, IP 0 e INSTOCK, una columna por día y una fila por combinación tienda × ítem (ya regularizada). Con formato sencillo; para tu formato exacto usa «Con tus plantillas».</p>
       <div class="fila"><select id="xAnio">${anios.map((a) => `<option>${a}</option>`).join('')}</select><button class="btn" id="xIP" ${anios.length ? '' : 'disabled'}>Generar IP Diario Anual</button></div><p class="msg" id="xMsg"></p></div>
       <div class="card"><h2>Promedios de venta</h2><p class="sub">El promedio de ${NSEM()} semanas por combinación (lo que compartes cada semana).</p><button class="btn" id="xProm">Excel de promedios</button></div>
       <div class="card"><h2>Con tus plantillas</h2><p class="sub">Llena tus archivos de <b>DataBase\\Plantillas IA</b> tal cual: mismos formatos, colores, tablas y fórmulas (Excel recalcula al abrir). La primera vez elige esa carpeta; queda vinculada. IP Diario Anual llena las combinaciones que ya trae la plantilla (tienda en C, ítem en H).</p>
-      <div class="fila"><select id="pAnio">${anios.map((a) => `<option>${a}</option>`).join('')}</select>
-      <button class="btn" id="pProm">Promedio Venta</button><button class="btn" id="pIP" ${anios.length ? '' : 'disabled'}>IP Diario Anual</button><button class="btn" id="pDB" ${anios.length ? '' : 'disabled'}>DB del año</button>
+      <div class="fila"><select id="pAnio">${aniosP.map((a) => `<option${a === anios[0] ? ' selected' : ''}>${a}</option>`).join('')}</select>
+      <button class="btn" id="pProm">Promedio Venta</button><button class="btn" id="pIP">IP Diario Anual</button><button class="btn" id="pDB">DB del año</button>
       <button class="btn sec" id="pDir">Cambiar carpeta de plantillas</button></div><p class="msg" id="pMsg"></p></div>`;
     $('#xIP').onclick = async () => { const a = $('#xAnio').value; $('#xMsg').textContent = 'Armando el libro…'; await new Promise((r) => setTimeout(r, 30)); const wb = excelIPAnual(a); if (!wb) { $('#xMsg').textContent = 'No hay datos de ese año.'; return; } await guardarLibro(wb, `IP Diario Anual ${a}.xlsx`); $('#xMsg').textContent = 'Listo.'; };
     $('#xProm').onclick = () => { const P = promedios(); excelPromedios(P, filasPromedios(P)); };
@@ -1021,7 +1174,7 @@
   function pintarTodo() {
     const fo = conOH(); if (!UI.dia || !DIAS.has(UI.dia)) UI.dia = fo[fo.length - 1] || null;
     estado();
-    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase })[UI.vista]();
+    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase, tiendas: pintarTiendas })[UI.vista]();
   }
   document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
     UI.vista = b.dataset.v;
@@ -1032,11 +1185,11 @@
 
   (async function iniciar() {
     cargarItems(); cargarTiendas();
-    try { DB = await abrir(); await cargarDias(); await cargarSemanas(); FR = (await metaGet('fr')) || null; }
+    try { DB = await abrir(); await cargarStatus(); await cargarDias(); await cargarSemanas(); FR = (await metaGet('fr')) || null; }
     catch (e) { $('#estadoBase').textContent = 'No se pudo abrir la base del navegador: ' + (e.message || e); return; }
     pintarTodo();
     /* Al abrir, si ya hay permiso sobre Crudos, se procesan los crudos nuevos sin preguntar. */
     if (await carpetaCrudos(false)) await actualizarDesdeCrudos(false);
   })();
-  window.WalmartAnalisis = { procesarOH, leerOH, leerDev, procesarDev, procesarVentaSemana, textoWhatsApp, datosSemana, frSemana, leerCalculo, importarHistoria, promedios, excelIPAnual, DIAS, filasDia, plantillaExcel, combosAnio };
+  window.WalmartAnalisis = { procesarOH, leerOH, leerDev, procesarDev, procesarVentaSemana, textoWhatsApp, datosSemana, frSemana, leerCalculo, importarHistoria, promedios, excelIPAnual, DIAS, filasDia, plantillaExcel, combosAnio, combinaciones, guardarTienda, leerItemStatus, guardarStatus };
 })();

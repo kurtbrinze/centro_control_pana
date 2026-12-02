@@ -117,30 +117,46 @@
 
   /* ---------- IP Diario Anual ---------- */
   const DSEM = ['Dom', 'Lun', 'Mar', 'Mie', 'Jue', 'Vie', 'Sab'];
-  async function ipDiarioAnual(buf, anio, valor, prog) {
+  async function ipDiarioAnual(buf, anio, valor, prog, combos) {
     const zip = await abrirZip(buf); let { wb, out } = await hojas(zip); const S = await sst(zip);
     const nIP = Object.keys(out).find((n) => /^IP \d{4}$/.test(n)) || Object.keys(out).find((n) => /^IP\b/.test(n) && !/neg|0/i.test(n));
     const conf = [[nIP, 0, null], ['V Diaria', 1, null], ['IP Negativos', 0, (v) => (v < 0 ? v : undefined)], ['IP 0', 0, (v) => (v === 0 ? 0 : undefined)], ['INSTOCK', 2, null]];
     const fechas = []; const f0 = new Date(anio, 0, 1, 12); for (let i = 0; i < 366; i++) { const f = new Date(anio, 0, 1 + i, 12); if (f.getFullYear() !== anio) break; fechas.push(f); }
     const iso = (f) => f.getFullYear() + '-' + String(f.getMonth() + 1).padStart(2, '0') + '-' + String(f.getDate()).padStart(2, '0');
     const isos = fechas.map(iso);
-    let encontradas = new Set(), filasPl = 0;
+    let encontradas = new Set(), filasPl = 0, agregadas = 0;
     for (const [nom, campo, filtro] of conf) {
       if (!nom || !out[nom]) continue;
       prog('Llenando ' + nom + '…'); await new Promise((r) => setTimeout(r, 20));
       let x = await zip.file(out[nom]).async('string');
+      const enHoja = new Set(); let ultFila = 0, estUlt = null;
       x = porFila(x, (n, fila) => {
         if (nom === 'V Diaria' && n === 1) { const v = {}; fechas.forEach((f, j) => { v[COL(9 + j)] = DSEM[f.getDay()]; }); return escribirFila(fila, n, v); }
         let s = null, it = null;
         fila.replace(RX_C, (m, col, rn, attrs, _, inner) => { if (col === 'C') s = valorCelda(attrs, inner, S); else if (col === 'H') it = valorCelda(attrs, inner, S); return m; });
         if (!s || !it || !/^\d+$/.test(String(s).trim()) || !/^\d+$/.test(String(it).trim())) return fila;
         const k = String(s).trim() + '|' + String(it).trim();
+        enHoja.add(k); ultFila = n; estUlt = {}; fila.replace(RX_C, (m, col, rn, a) => { estUlt[col] = estiloDe(a); return m; });
         if (nom === nIP) filasPl++;
         const v = {}; let hay = false;
         isos.forEach((d, j) => { const q = valor(d, k, campo); if (q == null) return; const w = filtro ? filtro(q) : q; if (w === undefined) return; v[COL(9 + j)] = w; hay = true; });
         if (hay && nom === nIP) encontradas.add(k);
         return hay ? escribirFila(fila, n, v) : fila;
       });
+      /* Combinaciones vigentes que la plantilla no trae: se agregan al final, con el estilo de la última fila. */
+      const faltan = (combos || []).filter((c) => !enHoja.has(c.k));
+      if (faltan.length && ultFila) {
+        let n = Math.max(ultFila, +((x.match(/<row r="(\d+)"(?![\s\S]*<row r=")/) || [0, 0])[1])) ;
+        const add = faltan.map((c) => {
+          n++;
+          const v = { A: c.canal, B: c.tipo, C: c.s, D: c.formato, E: c.nombre, F: c.cid === '' ? '' : (+c.cid || c.cid), G: c.itype, H: +c.it, I: c.clave };
+          isos.forEach((d, j) => { const q = valor(d, c.k, campo); if (q == null) return; const w = filtro ? filtro(q) : q; if (w === undefined) return; v[COL(9 + j)] = w; });
+          if (nom === nIP) { agregadas++; encontradas.add(c.k); }
+          const cols = Object.keys(estUlt || {}).concat(Object.keys(v)).filter((c2, i, a) => a.indexOf(c2) === i).sort((a, b) => IDX(a) - IDX(b));
+          return `<row r="${n}">${cols.map((c2) => celda(c2 + n, estUlt && estUlt[c2], v[c2] === undefined ? null : v[c2])).join('')}</row>`;
+        }).join('');
+        x = x.replace('</sheetData>', add + '</sheetData>').replace(/<dimension ref="([A-Z]+\d+):([A-Z]+)\d+"/, (m, a, b) => `<dimension ref="${a}:${b}${n}"`);
+      }
       zip.file(out[nom], x);
     }
     /* La hoja de inventario lleva el año en el nombre. */
@@ -148,7 +164,7 @@
     zip.file('xl/workbook.xml', calcularAlAbrir(wb));
     prog('Comprimiendo…');
     const blob = await generar(zip, (p) => prog(`Comprimiendo… ${Math.round(p)}%`));
-    return { blob, filasPl, encontradas };
+    return { blob, filasPl, encontradas, agregadas };
   }
 
   /* ---------- DB ---------- */

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.6';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.7';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Walmart Análisis · Centro de Control</title>
@@ -53,6 +53,13 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
 .dos{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 @media (max-width:900px){.dos{grid-template-columns:1fr}}
 .oculto{display:none}
+.dlgT{border:1px solid var(--line2);border-radius:12px;background:var(--s1,var(--rz-card));color:var(--tx);padding:20px;width:min(640px,94vw)}
+.dlgT::backdrop{background:rgba(0,0,0,.45)}
+.gridT{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+.gridT label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--tx2)}
+.gridT .ancho{grid-column:1/-1}
+.gridT input,.gridT select{font-size:14px}
+.btn.mini{padding:3px 10px;font-size:12px}
 .muted{color:var(--tx3)}
 .barra{height:6px;border-radius:3px;background:var(--s2);overflow:hidden;min-width:60px}
 .barra i{display:block;height:100%;background:var(--rz-ok)}
@@ -67,6 +74,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
     <button role="tab" data-v="inventario" aria-selected="false">Inventario / OH</button>
     <button role="tab" data-v="promedios" aria-selected="false">Promedios</button>
     <button role="tab" data-v="semanal" aria-selected="false">Semanal</button>
+    <button role="tab" data-v="tiendas" aria-selected="false">Tiendas</button>
     <button role="tab" data-v="exportar" aria-selected="false">Exportar Excel</button>
     <button role="tab" data-v="base" aria-selected="false">Base de datos</button>
   </div>
@@ -74,6 +82,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
   <section id="v-inventario" class="oculto"></section>
   <section id="v-promedios" class="oculto"></section>
   <section id="v-semanal" class="oculto"></section>
+  <section id="v-tiendas" class="oculto"></section>
   <section id="v-exportar" class="oculto"></section>
   <section id="v-base" class="oculto"></section>
 </div>
