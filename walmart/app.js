@@ -1226,6 +1226,13 @@
     if (!DEVOL) DEVOL = window.DevolWM({ esc, rangoWM, deIso, sumarIso, tienda, IT: () => IT, CONTRA: () => CONTRA, SEM, DIAS, datosSemana, memo, guardarLibro });
     DEVOL.pintar();
   }
+  /* Desviaciones (análisis de FCST, detalle de combinación, OC manuales, Ajuste FCST y OC Walmart):
+     mientras se pasan sus módulos, la app completa va aquí dentro, con sus mismas carpetas y datos. */
+  function pintarDesv() {
+    const el = $('#v-desv'); if (el.querySelector('iframe')) return;
+    el.innerHTML = `<div class="card" style="padding:0;overflow:hidden"><iframe src="/apps/desviaciones/" title="Desviaciones" style="width:100%;height:calc(100vh - 170px);min-height:600px;border:0;display:block" allow="clipboard-read; clipboard-write; web-share; fullscreen"></iframe></div>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">Es la app Desviaciones completa, con sus carpetas y datos. Sus módulos van pasando a pestañas propias de Walmart Análisis (Devoluciones ya está).</p>`;
+  }
   const PINT = {};
   function pintarTodo(soloSiCambio) {
     const fo = conOH(); if (!UI.dia || !DIAS.has(UI.dia)) UI.dia = fo[fo.length - 1] || null;
@@ -1233,7 +1240,7 @@
     const clave = VER + '|' + UI.dia + (UI.vista === 'semanal' ? '|' + (UI.sem || '') : '');
     if (soloSiCambio && PINT[UI.vista] === clave && UI.vista !== 'base') return;
     PINT[UI.vista] = clave;
-    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase, tiendas: pintarTiendas, devol: pintarDevol })[UI.vista]();
+    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase, tiendas: pintarTiendas, devol: pintarDevol, desv: pintarDesv })[UI.vista]();
   }
   document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
     UI.vista = b.dataset.v;
