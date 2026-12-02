@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.11';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.12';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Walmart Análisis · Centro de Control</title>
@@ -69,6 +69,11 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
 tr.click{cursor:pointer}tr.click:hover td{background:var(--s2)}
 [data-dvtienda],[data-dvclave],[data-dvlista]{cursor:pointer}
 #v-devol a{color:inherit}
+.tres{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.dvbar{height:6px;border-radius:3px;background:var(--s2);margin-top:4px;overflow:hidden}.dvbar div{height:6px;border-radius:3px}
+dl.kv{display:grid;grid-template-columns:auto auto;gap:6px 12px;margin:10px 0 0;font-size:13px}dl.kv dt{color:var(--tx2)}dl.kv dd{margin:0;text-align:right;font-weight:600}
+label.f{display:inline-flex;gap:6px;align-items:center;color:var(--tx2);font-size:13px}
+.tag.gray{background:var(--s2);color:var(--tx2)}
 @media (max-width:900px){.dos{grid-template-columns:1fr}}
 
 .dlgT{border:1px solid var(--line2);border-radius:12px;background:var(--s1,var(--rz-card));color:var(--tx);padding:20px;width:min(640px,94vw)}
@@ -118,6 +123,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--s2)}
 <script src="plantillas.js"></script>
 <script src="chart.umd.js"></script>
 <script src="devol.js"></script>
+<script src="desv.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
