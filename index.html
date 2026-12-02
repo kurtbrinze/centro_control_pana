@@ -327,7 +327,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.30';
+const VERSION = 'V.2026.31';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -429,6 +429,7 @@ function pintarInicio(){
     <div class="home-pie">
       <div class="tip">${ico('info','i sm')}<span>Si una app no carga dentro del centro, usa «Abrir aparte» en la barra superior.</span></div>
       <button class="btn-org" id="btnRest" onclick="restablecerTablero()" hidden>${ico('recargar','i sm')}<span>Restablecer</span></button>
+      <button class="btn-org" onclick="restablecerCarpetas()" title="Olvida las carpetas guardadas de todas las apps, para volver a elegirlas (por ejemplo después de cambiar el disco)">${ico('recargar','i sm')}<span>Carpetas</span></button>
       <button class="btn-org" id="btnOrg" onclick="organizar()">${ico('organizar','i sm')}<span>Organizar</span></button>
       <button class="btn-add" onclick="agregarApp()">${ico('mas','i sm')}Agregar aplicación</button>
     </div>`;
@@ -680,6 +681,37 @@ function organizar(forzar){
   document.addEventListener('pointercancel', fin);
   addEventListener('resize', aplicarTablero);
 })();
+/* Restablecer carpetas: cada app guarda en su base del navegador (IndexedDB) un
+   permiso ligado a la carpeta física que se eligió. Si cambia el disco esos
+   permisos quedan inválidos aunque la ruta sea la misma. Todas las apps viven en
+   este mismo sitio, así que desde aquí se borran sólo esos permisos de carpeta y
+   archivo; datos, parámetros e historiales no se tocan. */
+async function restablecerCarpetas(){
+  if (!('indexedDB' in window) || !indexedDB.databases) { alert('Este navegador no permite restablecer las carpetas desde aquí.'); return; }
+  if (!confirm('Se van a olvidar las carpetas y archivos elegidos en todas las apps del Centro (Documentos, Producción, Pedidos, Rutas, Desviaciones, Envíos CD, Lotes).\n\nTus datos, parámetros e historiales NO se borran. Después, en cada app, elige de nuevo su carpeta.\n\n¿Continuar?')) return;
+  const esH = (v) => typeof FileSystemHandle !== 'undefined' && v instanceof FileSystemHandle;
+  const tieneH = (v) => esH(v) || (v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).some(esH));
+  let n = 0; const apps = new Set();
+  for (const { name } of await indexedDB.databases()) {
+    if (!name) continue;
+    try {
+      const db = await new Promise((ok, mal) => { const r = indexedDB.open(name); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); r.onblocked = () => mal(new Error('bloqueada')); });
+      const stores = [...db.objectStoreNames];
+      if (stores.length) await new Promise((ok) => {
+        const tx = db.transaction(stores, 'readwrite');
+        for (const st of stores) {
+          const rq = tx.objectStore(st).openCursor();
+          rq.onsuccess = () => { const c = rq.result; if (!c) return; if (tieneH(c.value)) { c.delete(); n++; apps.add(name); } c.continue(); };
+        }
+        tx.oncomplete = ok; tx.onerror = ok; tx.onabort = ok;
+      });
+      db.close();
+    } catch (_) {}
+  }
+  alert(n ? `Listo: se olvidaron ${n} carpetas o archivos guardados (${[...apps].join(', ')}).\n\nAhora entra a cada app y elige de nuevo su carpeta. Empieza por Documentos → Crudos.`
+          : 'No había carpetas guardadas que olvidar.');
+  location.reload();
+}
 function restablecerTablero(){ tablero = { orden: [], tam: {}, menu: [] }; guardarTablero(); aplicarTablero(); pintarMenu(); }
 /* Reordenar los botones de apps de la barra izquierda mientras se organiza. */
 (function arrastreMenu(){
