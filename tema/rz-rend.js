@@ -106,6 +106,12 @@
     } catch (e) { nube.estado = 'error'; nube.error = String(e.message || e); avisar(); return false; }
   }
   const listo = sincronizar();
+  /* Al volver a la app (cambiar de pestaña, desbloquear la tablet) trae lo último de la nube. */
+  let ultIntento = Date.now();
+  const alVolver = () => { if (document.visibilityState === 'visible' && Date.now() - ultIntento > 20000) { ultIntento = Date.now(); sincronizar(); } };
+  document.addEventListener('visibilitychange', alVolver);
+  window.addEventListener('focus', alVolver);
+  setInterval(() => { if (document.visibilityState === 'visible') { ultIntento = Date.now(); sincronizar(); } }, 5 * 60000);
   function restablecer() { guardar(INICIAL.map((x) => ({ ...x }))); }
   /** true si en este equipo ya se guardó la tabla (editada o cargada), no solo la inicial. */
   const guardada = () => !cache.inicial;

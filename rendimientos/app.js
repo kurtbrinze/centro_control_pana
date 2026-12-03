@@ -39,6 +39,7 @@
         <button class="btn" data-a="nueva">Agregar clave</button>
         <button class="btn sec" data-a="importar">Cargar Excel</button>
         <button class="btn sec" data-a="exportar">Descargar Excel</button>
+        <button class="btn sec" data-a="actualizar" title="Traer la última versión de la nube">Actualizar</button>
         <button class="btn sec" data-a="inicial">Volver a la tabla inicial</button>
         <span class="muted" style="margin-left:auto">${d.filas.length} claves · ${d.actualizado ? 'editada ' + esc(new Date(d.actualizado).toLocaleString('es-GT')) : 'tabla inicial'}</span>
         <input type="file" id="archivo" accept=".xlsx,.xls,.xlsm,.csv" class="oculto">
@@ -141,6 +142,11 @@
     else if (a === 'quitar') { const f = filas[+b.dataset.i]; if (!f.clave || confirm('¿Quitar la clave ' + f.clave + ' de la tabla madre?')) { filas.splice(+b.dataset.i, 1); guardar(f.clave ? 'Clave ' + f.clave + ' quitada.' : ''); pintarTabla(); } }
     else if (a === 'importar') $('#archivo').click();
     else if (a === 'exportar') exportar();
+    else if (a === 'actualizar') {
+      if (!R.sincronizar) return;
+      b.disabled = true;
+      R.sincronizar().then((cambio) => { b.disabled = false; pintarNube(); const n = R.nube(); toast(n.estado === 'ok' ? (cambio ? 'Tabla actualizada desde la nube.' : 'Ya tienes la versión más reciente.') : n.estado === 'sin-clave' ? 'Este equipo no tiene la clave de la nube.' : 'No se pudo conectar con la nube.'); });
+    }
     else if (a === 'inicial') { if (confirm('¿Volver a la tabla inicial? Se pierden los cambios hechos aquí.')) { R.restablecer(); filas = JSON.parse(JSON.stringify(R.filas())); publicar(); pintarTabla(); toast('Tabla inicial restablecida.'); } }
   });
   document.addEventListener('change', (e) => {
