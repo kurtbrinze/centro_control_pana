@@ -43,12 +43,25 @@
         <span class="muted" style="margin-left:auto">${d.filas.length} claves · ${d.actualizado ? 'editada ' + esc(new Date(d.actualizado).toLocaleString('es-GT')) : 'tabla inicial'}</span>
         <input type="file" id="archivo" accept=".xlsx,.xls,.xlsm,.csv" class="oculto">
       </div>
+      <p class="msg" id="nube" style="margin:0 0 8px"></p>
       <p class="sub">Los cambios se guardan solos. <b>Bolsas x parrilla</b> es la capacidad que usan los resúmenes de Entregas a CEDI, UniSuper CD y Resumen Rutas. Una fila con <b>Cliente</b> (como "10HM5 Belca" o "1CHD CEDI") aplica solo a ese cliente o app; los demás usan la clave madre. <b>Alias</b> son otros nombres con que la buscan las apps (S13 → S11, 6MU1 → 6MU1 Tahona, PB2 → 12PB2).</p>
       <div class="tbox" style="max-height:68vh"><table class="tb" data-rz-no><thead><tr>${CAMPOS.map(([, t, ty]) => `<th class="${ty !== 't' ? 'r' : ''}">${esc(t)}</th>`).join('')}<th></th></tr></thead><tbody>
       ${ver.map(([f, i]) => `<tr class="${f.cliente ? 'esp' : ''}">${CAMPOS.map(([k, , ty]) => ty === 'calc' ? `<td class="r uxp">${fmt(uxp(f))}</td>`
         : `<td><input class="c ${ty === 'n' ? 'n' : ''}" style="${k === 'clave' ? 'min-width:130px' : k === 'nota' ? 'min-width:220px' : ty === 't' ? 'min-width:80px' : ''}" data-i="${i}" data-k="${k}" value="${esc(f[k] ?? '')}" ${ty === 'n' ? 'inputmode="decimal"' : ''} aria-label="${esc(k)} ${esc(f.clave)}"></td>`).join('')}
         <td><button class="btn sec mini" data-a="quitar" data-i="${i}" aria-label="Quitar ${esc(f.clave)}">Quitar</button></td></tr>`).join('')}
       </tbody></table></div></div>`;
+    pintarNube();
+  }
+
+  /* ---------- Nube ---------- */
+  function pintarNube() {
+    const el = $('#nube'); if (!el || !R.nube) return;
+    const n = R.nube();
+    el.innerHTML = n.estado === 'sin-clave'
+      ? '<span class="pill a">Sin nube</span> Este equipo no tiene la clave de la nube. Ponla en Pedidos › Ajustes (la misma de siempre) y vuelve a abrir esta página.'
+      : n.estado === 'error' ? `<span class="pill r">Sin conexión a la nube</span> ${esc(n.error)}. Los cambios quedan en este equipo y se suben al reconectar.`
+      : n.estado === 'ok' ? `<span class="pill g">Sincronizada</span> La laptop y la tablet usan esta misma tabla${n.ultima ? ' · ' + esc(new Date(n.ultima).toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit' })) : ''}.`
+      : '<span class="pill">Conectando…</span>';
   }
 
   /* ---------- Comparación con Control Producción ---------- */
@@ -146,6 +159,12 @@
 
   /* Al abrir aquí (la laptop), la tabla queda guardada en este equipo: desde entonces
      Control Producción toma de ella sus rendimientos. */
-  if (!R.guardada()) { R.guardar(R.filas().map((f) => ({ ...f }))); filas = JSON.parse(JSON.stringify(R.filas())); }
+  const recargarDeNube = () => { filas = JSON.parse(JSON.stringify(R.filas())); const a = document.activeElement; if (!(a && a.matches && a.matches('#t-tabla input'))) pintarTabla(); publicar(); };
+  window.addEventListener('rz-rend-cambio', () => { recargarDeNube(); toast('Tabla actualizada desde la nube.'); });
+  window.addEventListener('rz-rend', pintarNube);
   pintarTabla(); publicar();
+  (R.listo || Promise.resolve()).then(() => {
+    if (!R.guardada()) { R.guardar(R.filas().map((f) => ({ ...f }))); recargarDeNube(); }
+    pintarNube();
+  });
 })();

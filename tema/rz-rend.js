@@ -59,10 +59,55 @@
   }
   function guardar(filas) {
     const d = { v: 1, esquema: ESQUEMA, actualizado: new Date().toISOString(), filas };
-    localStorage.setItem(KEY, JSON.stringify(d)); cargar(); return d;
+    localStorage.setItem(KEY, JSON.stringify(d)); cargar(); subir(); return d;
   }
-  function restablecer() { localStorage.removeItem(KEY); cargar(); }
+
+  /* ---- Nube: la misma de Pedidos (Vercel), con la clave que ya tiene Pedidos en el equipo.
+     Así la laptop y la tablet leen la misma tabla. Gana la versión editada más reciente. ---- */
+  const API = 'https://pedidospana.vercel.app/api/sync?doc=rend';
+  const claveNube = () => { try { return localStorage.getItem('pedpana.clave') || ''; } catch (_) { return ''; } };
+  const nube = { estado: claveNube() ? 'pendiente' : 'sin-clave', ultima: null, error: '' };
+  const avisar = () => { try { window.dispatchEvent(new CustomEvent('rz-rend', { detail: { ...nube } })); } catch (_) {} };
+  let tSubir = null;
+  function subir() {
+    if (!claveNube()) return;
+    clearTimeout(tSubir);
+    tSubir = setTimeout(async () => {
+      try {
+        const d = JSON.parse(localStorage.getItem(KEY) || 'null'); if (!d || !d.actualizado) return;
+        const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pedidos-Key': claveNube() }, body: JSON.stringify({ rend: d }) });
+        const j = await r.json().catch(() => ({}));
+        if (r.status === 409 && j.data) { aplicarRemota(j.data); return; }
+        if (!r.ok) throw new Error(j.error || 'La nube respondió ' + r.status);
+        nube.estado = 'ok'; nube.ultima = new Date().toISOString(); nube.error = ''; avisar();
+      } catch (e) { nube.estado = 'error'; nube.error = String(e.message || e); avisar(); }
+    }, 1200);
+  }
+  function aplicarRemota(rem) {
+    if (!rem || !Array.isArray(rem.filas)) return false;
+    if ((rem.actualizado || '') <= (cache.actualizado || '')) return false;
+    try { localStorage.setItem(KEY, JSON.stringify(migrar({ ...rem }))); } catch (_) { return false; }
+    cargar(); nube.estado = 'ok'; nube.ultima = new Date().toISOString(); avisar();
+    try { window.dispatchEvent(new CustomEvent('rz-rend-cambio')); } catch (_) {}
+    return true;
+  }
+  /** Trae la tabla de la nube; si la de este equipo es más nueva, la sube. */
+  async function sincronizar() {
+    if (!claveNube()) { nube.estado = 'sin-clave'; avisar(); return false; }
+    try {
+      const r = await fetch(API, { headers: { 'X-Pedidos-Key': claveNube() }, cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'La nube respondió ' + r.status);
+      const rem = j.data;
+      if (aplicarRemota(rem)) return true;
+      if (cache.actualizado && (!rem || (rem.actualizado || '') < cache.actualizado)) subir();
+      nube.estado = 'ok'; nube.ultima = new Date().toISOString(); nube.error = ''; avisar();
+      return false;
+    } catch (e) { nube.estado = 'error'; nube.error = String(e.message || e); avisar(); return false; }
+  }
+  const listo = sincronizar();
+  function restablecer() { guardar(INICIAL.map((x) => ({ ...x }))); }
   /** true si en este equipo ya se guardó la tabla (editada o cargada), no solo la inicial. */
   const guardada = () => !cache.inicial;
-  window.RZRend = { KEY, INICIAL, datos: () => cache, filas: () => cache.filas, fila, bxp, rend, guardar, restablecer, guardada, recargar: cargar };
+  window.RZRend = { KEY, INICIAL, datos: () => cache, filas: () => cache.filas, fila, bxp, rend, guardar, restablecer, guardada, recargar: cargar, sincronizar, listo, nube: () => ({ ...nube }) };
 })();

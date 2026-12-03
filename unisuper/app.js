@@ -22,6 +22,7 @@
     return m;
   }
   window.addEventListener('storage', (e) => { if (window.RZRend && e.key === RZRend.KEY) { RZRend.recargar(); rearmar(); } });
+  window.addEventListener('rz-rend-cambio', () => rearmar());
   function guardarCfg() { pon(CFG, cfg); rearmar(); }
 
   /* ---------- crudo cargado ---------- */
