@@ -576,6 +576,7 @@
     return { venta, dev, claves: Object.values(porClave).sort((a, b) => b.dev - a.dev), tiendas: Object.values(porTienda).sort((a, b) => b.dev - a.dev) };
   }
   function pintarDev() {
+    if (!$('#dev')) return; /* Devoluciones se ve en Walmart Análisis */
     const todas = lsGet(DEVS, {});
     const sems = Object.keys(todas).sort().reverse();
     const el = $('#dev');
