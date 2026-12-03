@@ -41,6 +41,15 @@ window.DesvWM = function (api) {
       r.onsuccess = () => { const db = r.result; try { const q = db.transaction('kv').objectStore('kv').get('snap'); q.onsuccess = () => { ok(q.result || null); db.close(); }; q.onerror = () => { ok(null); db.close(); }; } catch (_) { ok(null); } };
     });
   }
+  /* Datos de tienda siempre del maestro (Walmart Análisis › Tiendas): nombre, formato, canal y status.
+     Las inactivas quedan fuera de las combinaciones vigentes; su historia se conserva. */
+  function conMaestro(data) {
+    let W = null; try { W = JSON.parse(localStorage.getItem('rz.tiendasWM') || 'null'); } catch (_) {}
+    if (!W && window.RZTiendas) W = window.RZTiendas.lista();
+    if (!W || !data || !data.masters) return;
+    const M = data.masters.stores = data.masters.stores || {};
+    for (const [s, t] of Object.entries(W)) M[s] = Object.assign({}, M[s] || {}, { s: +s, canal: t.canal || '', type: +t.tipo || null, formato: t.formato || '', nombre: t.nombre || '', gln: t.gln || '', estado: t.estado || 'Activa' });
+  }
   async function preparar() {
     await cargarCore();
     const snap = await leerSnap();
@@ -48,13 +57,13 @@ window.DesvWM = function (api) {
     if (!snap || !snap.data) { S.A = null; return false; }
     if (snap.at !== S.snapAt) {
       S.snapAt = snap.at; S.data = snap.data; S.status = snap.status || {};
-      S.A = Core().analyze(S.data);
+      conMaestro(S.data); S.A = Core().analyze(S.data);
       const frL = Object.keys(S.data.fr || {}).map(Number).sort((a, b) => b - a);
       S.frWeek = frL[0] || null; S.frSum = S.frWeek ? Core().frSummary(S.data.fr[S.frWeek], S.data.params) : null;
       S.params = S.data.params; S.solicitudes = snap.solicitudes || [];
       S.track = Core().trackOC(S.solicitudes, S.data.fr, S.params);
       S.ocCediDate = Core().ymd(Core().addDays(Core().parseISO(S.A.t0), S.params.general.cancelCedi));
-      S.cmpFreq = Core().compareFrecuencias(S.data.masters.freq || {}, S.data.fr || {}, S.params);
+      S.cmpFreq = Core().compareFrecuencias(S.data.masters.freq || {}, S.data.fr || {}, S.params, S.data.masters.stores || {});
       resumenCentro();
     }
     const B = borrador(); S.ocEdits = B.ocEdits; S.ocExtra = B.ocExtra; S.fcEdits = B.fcEdits;
@@ -254,10 +263,10 @@ window.DesvWM = function (api) {
   async function analizar() {
     if (!S.data) return;
     S.data.params = S.params;
-    S.A = Core().analyze(S.data);
+    conMaestro(S.data); S.A = Core().analyze(S.data);
     const frL = Object.keys(S.data.fr || {}).map(Number).sort((a, b) => b - a);
     S.frWeek = frL[0] || null; S.frSum = S.frWeek ? Core().frSummary(S.data.fr[S.frWeek], S.params) : null;
-    S.cmpFreq = Core().compareFrecuencias(S.data.masters.freq || {}, S.data.fr || {}, S.params);
+    S.cmpFreq = Core().compareFrecuencias(S.data.masters.freq || {}, S.data.fr || {}, S.params, S.data.masters.stores || {});
     resumenCentro();
     S.track = Core().trackOC(S.solicitudes, S.data.fr, S.params);
     S.ocCediDate = Core().ymd(Core().addDays(Core().parseISO(S.A.t0), S.params.general.cancelCedi));
