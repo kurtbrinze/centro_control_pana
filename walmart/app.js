@@ -75,7 +75,7 @@
     r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains('dias')) db.createObjectStore('dias', { keyPath: 'iso' }); if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta'); if (!db.objectStoreNames.contains('semanas')) db.createObjectStore('semanas', { keyPath: 'wm' }); };
     r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error);
   });
-  const tx = (st, modo, fn) => new Promise((ok, mal) => { const t = DB.transaction(st, modo); const r = fn(t.objectStore(st)); t.oncomplete = () => ok(r && r.result !== undefined ? r.result : r); t.onerror = () => mal(t.error); t.onabort = () => mal(t.error); });
+  const tx = (st, modo, fn) => new Promise((ok, mal) => { const t = DB.transaction(st, modo); const r = fn(t.objectStore(st)); t.oncomplete = () => ok(r instanceof IDBRequest ? r.result : r); t.onerror = () => mal(t.error); t.onabort = () => mal(t.error); });
   const metaGet = (k) => tx('meta', 'readonly', (s) => s.get(k));
   const metaSet = (k, v) => tx('meta', 'readwrite', (s) => s.put(v, k));
   const DIAS = new Map(); // iso → registro
@@ -247,7 +247,7 @@
   }
 
   async function actualizarDesdeCrudos(pedir) {
-    const msg = { set className(v) { UI.msgErr = /err/.test(v); const e = $('#baseMsg'); if (e) e.className = v; }, set textContent(v) { UI.msg = v; const e = $('#baseMsg'); if (e) e.textContent = v; } };
+    const msg = { set className(v) { UI.msgErr = /err/.test(v); const e = $('#baseMsg'); if (e) e.className = v; }, set textContent(v) { UI.msg = v; const e = $('#baseMsg'); if (e) e.textContent = v; const eb = $('#estadoBase'); if (eb && /^(Procesando|Buscando)/.test(v)) eb.textContent = v; } };
     msg.className = 'msg'; msg.textContent = 'Buscando crudos OH diarios en la carpeta Crudos…';
     const crudos = await carpetaCrudos(pedir);
     if (!crudos) { if (msg) { msg.className = 'msg err'; msg.textContent = 'No tengo acceso a la carpeta Crudos. Elígela en Documentos y vuelve a intentar («Actualizar» pide permiso).'; } return; }
@@ -272,6 +272,8 @@
     lista.sort((a, b) => pri[a.tipo] - pri[b.tipo] || a.id.localeCompare(b.id));
     if (!lista.length) { msg.textContent = 'La base ya está al día con los crudos de la carpeta.'; pintarTodo(); return; }
     const res = [];
+    const ultimo = conOH().slice(-1)[0];
+    try {
     for (const x of lista) {
       msg.textContent = `Procesando ${x.n} (${res.length + 1} de ${lista.length})…`;
       try {
@@ -288,12 +290,18 @@
           res.push(`Semana ${x.id}: ${n0(n)} líneas de devoluciones`);
         }
         proc[x.key] = x.sello;
+        if (res.length % 10 === 0) await metaSet('procesados', proc);
       } catch (e) { res.push(`${x.n}: no se pudo leer (${e.message || e})`); }
     }
     await metaSet('procesados', proc);
     publicarPromedios();
     if (msg) msg.textContent = 'Listo.\n' + res.join('\n');
-    pintarTodo();
+    } catch (e) { msg.className = 'msg err'; msg.textContent = 'Se detuvo la actualización: ' + (e.message || e) + (res.length ? '\n' + res.join('\n') : ''); }
+    finally {
+      /* Si estabas viendo el último cierre, pasa al nuevo. */
+      const fo = conOH(); if (!UI.dia || UI.dia === ultimo) UI.dia = fo[fo.length - 1] || UI.dia;
+      UI.actualizando = false; pintarTodo();
+    }
   }
 
   /* ---------- historia (IP Diario Anual → .json) ---------- */
