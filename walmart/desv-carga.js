@@ -283,6 +283,7 @@ async function saveParams(reload) {
   if (!S.dir) { toast('Conecta la carpeta del proyecto para guardar.'); return; }
   const datos = await sub(S.dir, '_datos', true); await writeJSON(datos, 'parametros.json', S.params);
   try { localStorage.setItem('ad_paramsDev', JSON.stringify({ devMeta: S.params.general.devMeta, devDiasObj: S.params.general.devDiasObj })); } catch (e) { }
+  try { localStorage.setItem('rz.wm.devMeta', JSON.stringify(+S.params.general.devMeta)); } catch (e) { }
   if (reload) await actualizar(false); else { analizar(); render(); }
   toast('Parámetros guardados');
 }

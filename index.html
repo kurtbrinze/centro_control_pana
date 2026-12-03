@@ -328,7 +328,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.37';
+const VERSION = 'V.2026.38';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -500,7 +500,11 @@ const RESUMENES = {
   rutas(d){
     const t = (x, l) => x ? `<div><small>${l} · ${esc(diaTxt(x.fecha))}</small><strong>${num(x.unidades, 0)}<em>u.</em></strong><div class="lin">${x.rutas} ${x.rutas === 1 ? 'ruta' : 'rutas'} en la imagen</div></div>` : '';
     if (!d.am && !d.pm) return `<div class="c-vacio">Todavía no se han cargado crudos.</div>`;
-    return `<div class="dia-lbl">Corte ${esc(diaTxt(d.corteDia))} ${esc(d.corteHora || '')}${d.sinVerif ? `<span class="pill r">${num(d.sinVerif, 0)} líneas sin verificar</span>` : ''}${d.cambios ? `<span class="pill a">${num(d.cambios, 0)} u. en cambios</span>` : ''}</div><div class="big">${t(d.am, 'Rutas AM')}${t(d.pm, 'Rutas PM')}</div>`;
+    /* Devoluciones directas (Resumen Rutas → Devoluciones directas) */
+    const dd = (leerInsight('devdir') || {}).datos;
+    const pc = v => v == null ? '—' : (v * 100).toFixed(1) + '%';
+    const ddH = dd ? `<div class="lin" style="margin-top:8px">Devoluciones directas sem ${esc(String(dd.semana).slice(4))}: <b style="color:${dd.pct > dd.meta ? 'var(--bad, #f87171)' : 'var(--ok, #4ade80)'}">${pc(dd.pct)}</b> · 4 sem ${pc(dd.pct4)} · meta ${pc(dd.meta)}${dd.alertas ? ` · <span class="pill a">${num(dd.alertas, 0)} alertas</span>` : ''}</div>` : '';
+    return `<div class="dia-lbl">Corte ${esc(diaTxt(d.corteDia))} ${esc(d.corteHora || '')}${d.sinVerif ? `<span class="pill r">${num(d.sinVerif, 0)} líneas sin verificar</span>` : ''}${d.cambios ? `<span class="pill a">${num(d.cambios, 0)} u. en cambios</span>` : ''}</div><div class="big">${t(d.am, 'Rutas AM')}${t(d.pm, 'Rutas PM')}</div>${ddH}`;
   },
   produccion(d){
     const plantas = (d.plantas || []).filter(p => p.decidido > 0 || p.sugerido > 0);

@@ -21,7 +21,8 @@ window.DevolWM = function (api) {
   const msg = (t) => { const m = document.getElementById('dvMsg'); if (m) { m.textContent = t; clearTimeout(msg.t); msg.t = setTimeout(() => { m.textContent = ''; }, 5000); } };
 
   const params = () => lsJ('ad_paramsDev', {}) || {};
-  const dvMeta = () => ((params().devMeta != null ? +params().devMeta : 3.5) || 3.5) / 100;
+  /* Meta: la que se pone en esta pantalla (rz.wm.devMeta); si no, la de Parámetros de Desviaciones; 3.5 % por defecto. */
+  const dvMeta = () => { const o = lsJ('rz.wm.devMeta', null); const v = o != null ? +o : (params().devMeta != null ? +params().devMeta : 3.5); return (v > 0 ? v : 3.5) / 100; };
   const diasObj = () => +params().devDiasObj || 7;
   const wkTxt = (L) => { const r = api.rangoWM(String(L)); const d = api.deIso(r.desde); return 'S' + String(L % 100).padStart(2, '0') + ' (' + d.getDate() + '/' + (d.getMonth() + 1) + ')'; };
   const canalTienda = (s) => api.tienda(s).canal || '';
@@ -179,7 +180,7 @@ window.DevolWM = function (api) {
     const acc = dvAcc(), accL = Object.entries(acc).filter(([, a]) => a.envio || a.fcst);
     const conDev = ts.filter((x) => x.o.dev > 0);
     return `<div class="card">${cab(`Devolución = (VC + devolución de cliente) ÷ venta POS · meta &lt; ${pct(dvMeta(), 1)} · ${C.u4.length} semanas: ${wkTxt(C.u4[0])} a ${wkTxt(C.L)}`, 'Devoluciones contra venta',
-      '<button class="btn sec" data-act="dvPrint">Imprimir / PDF</button><button class="btn" data-act="dvExcel">Exportar Excel</button>')}
+      `<label class="sub" style="margin:0;display:flex;align-items:center;gap:6px">Meta <input type="number" step="0.1" min="0.1" data-dv="meta" value="${(dvMeta() * 100).toFixed(1)}" style="width:72px" aria-label="Meta de devolución (%)"> %</label><button class="btn sec" data-act="dvPrint">Imprimir / PDF</button><button class="btn" data-act="dvExcel">Exportar Excel</button>`)}
       ${dvFiltros(R)}<p class="msg" id="dvMsg"></p>
       ${ins.length ? `<div class="sub" style="margin-top:12px"><b>Lo que hay que ver esta semana</b><ul class="ins">${ins.map((x) => `<li class="${x.k}">${x.t}</li>`).join('')}</ul></div>` : ''}
       ${dvKpis(R, C, C.list)}</div>
@@ -418,7 +419,7 @@ window.DevolWM = function (api) {
       const dc = e.target.closest('[data-dvclave]'); if (dc) { ir({ fclave: dc.dataset.dvclave, tienda: null, lista: null }); return; }
       const dl = e.target.closest('[data-dvlista]'); if (dl && DVL[dl.dataset.dvlista]) { ir({ lista: DVL[dl.dataset.dvlista], tienda: null, fclave: null }); return; }
     });
-    c.addEventListener('change', (e) => { const k = e.target.dataset.dv; if (k && k !== 'tiendaQ') { DV[k] = k === 'sem' ? +e.target.value : e.target.value; pintar(); } });
+    c.addEventListener('change', (e) => { const k = e.target.dataset.dv; if (k === 'meta') { const v = parseFloat(String(e.target.value).replace(',', '.')); if (v > 0) { try { localStorage.setItem('rz.wm.devMeta', JSON.stringify(v)); const pa = lsJ('ad_paramsDev', {}) || {}; pa.devMeta = v; localStorage.setItem('ad_paramsDev', JSON.stringify(pa)); } catch (_) {} } pintar(); return; } if (k && k !== 'tiendaQ') { DV[k] = k === 'sem' ? +e.target.value : e.target.value; pintar(); } });
     c.addEventListener('input', (e) => {
       if (e.target.dataset.dv !== 'tiendaQ') return;
       clearTimeout(enlazar.t); const v = e.target.value;

@@ -1249,7 +1249,7 @@
       const fo = conOH(), dia = fo[fo.length - 1]; if (!dia) return;
       const K = kpis(filasDia(dia));
       let dev = null;
-      try { const D = getDevol(), R = D.datos(); if (R) { const L = R.weeks[R.weeks.length - 1], o = D.dvSum(R, R.recs, [L]); const pa = lsGet('ad_paramsDev', {}) || {}; dev = { semana: L, venta: o.pos, dev: o.dev, q: o.q || null, pct: o.pct, meta: ((pa.devMeta != null ? +pa.devMeta : 3.5) || 3.5) / 100 }; } } catch (_) {}
+      try { const D = getDevol(), R = D.datos(); if (R) { const L = R.weeks[R.weeks.length - 1], o = D.dvSum(R, R.recs, [L]); const pa = lsGet('ad_paramsDev', {}) || {}; dev = { semana: L, venta: o.pos, dev: o.dev, q: o.q || null, pct: o.pct, meta: (() => { const o = lsGet('rz.wm.devMeta', null); const v = o != null ? +o : (pa.devMeta != null ? +pa.devMeta : 3.5); return (v > 0 ? v : 3.5) / 100; })() }; } } catch (_) {}
       const datos = { dia, semana: semWM(deIso(dia)), oh: K.oh, vt: K.vt, vsem: K.vsem, ins: K.ins, n: K.n, cero: K.cero, neg: K.neg, dev, desv: lsGet('wm.desvResumen', null) };
       const msg = { v: 1, app: 'walmart', actualizado: new Date().toISOString(), datos };
       localStorage.setItem('cc.insight.walmart', JSON.stringify(msg));
