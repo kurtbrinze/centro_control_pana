@@ -8,7 +8,7 @@
   function toast(m, ms) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 3500); }
 
   const CAMPOS = [
-    ['clave', 'Clave', 't'], ['madre', 'Madre', 't'], ['cliente', 'Cliente', 't'], ['codigo', 'Código', 'n'], ['qq', 'QQ', 'n'],
+    ['clave', 'Clave', 't'], ['alias', 'Alias', 't'], ['madre', 'Madre', 't'], ['cliente', 'Cliente', 't'], ['codigo', 'Código', 'n'], ['qq', 'QQ', 'n'],
     ['rendUni', 'Rend. unidades', 'n'], ['rendTeo', 'Rend. bolsa teórico', 'n'], ['rendProd', 'Rend. producción', 'n'],
     ['bxp', 'Bolsas x parrilla', 'n'], ['uxb', 'Uni por bolsa', 'n'], ['uxp', 'Uni x parrilla', 'calc'], ['nota', 'Nota', 't'],
   ];
@@ -40,26 +40,25 @@
         <button class="btn sec" data-a="importar">Cargar Excel</button>
         <button class="btn sec" data-a="exportar">Descargar Excel</button>
         <button class="btn sec" data-a="inicial">Volver a la tabla inicial</button>
-        <span class="muted" style="margin-left:auto">${d.filas.length} claves · ${d.actualizado ? 'editada ' + esc(new Date(d.actualizado).toLocaleString('es-GT')) : 'tabla inicial (tu Excel del 03/12/2026)'}</span>
+        <span class="muted" style="margin-left:auto">${d.filas.length} claves · ${d.actualizado ? 'editada ' + esc(new Date(d.actualizado).toLocaleString('es-GT')) : 'tabla inicial'}</span>
         <input type="file" id="archivo" accept=".xlsx,.xls,.xlsm,.csv" class="oculto">
       </div>
-      <p class="sub">Los cambios se guardan solos. <b>Bolsas x parrilla</b> es la capacidad que usan los resúmenes de Entregas a CEDI, UniSuper CD y Resumen Rutas. Una fila con <b>Cliente</b> (como "10HM5 Belca") aplica solo a ese cliente; las demás apps usan la clave madre.</p>
+      <p class="sub">Los cambios se guardan solos. <b>Bolsas x parrilla</b> es la capacidad que usan los resúmenes de Entregas a CEDI, UniSuper CD y Resumen Rutas. Una fila con <b>Cliente</b> (como "10HM5 Belca" o "1CHD CEDI") aplica solo a ese cliente o app; los demás usan la clave madre. <b>Alias</b> son otros nombres con que la buscan las apps (S13 → S11, 6MU1 → 6MU1 Tahona, PB2 → 12PB2).</p>
       <div class="tbox" style="max-height:68vh"><table class="tb" data-rz-no><thead><tr>${CAMPOS.map(([, t, ty]) => `<th class="${ty !== 't' ? 'r' : ''}">${esc(t)}</th>`).join('')}<th></th></tr></thead><tbody>
-      ${ver.map(([f, i]) => `<tr class="${f.cliente ? 'esp' : ''}">${CAMPOS.map(([k, , ty]) => ty === 'calc' ? `<td class="r">${fmt(uxp(f))}</td>`
-        : `<td><input class="c ${ty === 'n' ? 'n' : ''}" style="${k === 'clave' ? 'min-width:120px' : k === 'nota' ? 'min-width:220px' : ty === 't' ? 'min-width:80px' : ''}" data-i="${i}" data-k="${k}" value="${esc(f[k] ?? '')}" ${ty === 'n' ? 'inputmode="decimal"' : ''} aria-label="${esc(k)} ${esc(f.clave)}"></td>`).join('')}
+      ${ver.map(([f, i]) => `<tr class="${f.cliente ? 'esp' : ''}">${CAMPOS.map(([k, , ty]) => ty === 'calc' ? `<td class="r uxp">${fmt(uxp(f))}</td>`
+        : `<td><input class="c ${ty === 'n' ? 'n' : ''}" style="${k === 'clave' ? 'min-width:130px' : k === 'nota' ? 'min-width:220px' : ty === 't' ? 'min-width:80px' : ''}" data-i="${i}" data-k="${k}" value="${esc(f[k] ?? '')}" ${ty === 'n' ? 'inputmode="decimal"' : ''} aria-label="${esc(k)} ${esc(f.clave)}"></td>`).join('')}
         <td><button class="btn sec mini" data-a="quitar" data-i="${i}" aria-label="Quitar ${esc(f.clave)}">Quitar</button></td></tr>`).join('')}
       </tbody></table></div></div>`;
   }
 
   /* ---------- Comparación con Control Producción ---------- */
-  const ALIAS = { S11: 'S13', PB2: '12PB2', 'WYK+P': '12WYK+P', IN16: 'LS19B' };
   function comparar() {
     let p = null; try { p = JSON.parse(localStorage.getItem('panprod_params') || 'null'); } catch (_) {}
     if (!p || !p.prod) return [];
     const porCod = {}; R.filas().forEach((f) => { if (f.codigo != null && !f.cliente && !f.madre) (porCod[f.codigo] = porCod[f.codigo] || []).push(f); });
     return Object.values(p.prod).filter((x) => x && x.activo !== false && !(p.quitados || []).includes(x.clave)).map((x) => {
       let f = R.fila(x.clave), via = '';
-      if (!f && ALIAS[x.clave]) { f = R.fila(ALIAS[x.clave]); via = ALIAS[x.clave]; }
+      if (f && f.clave !== x.clave) via = f.clave;
       if (!f && x.codigo != null && (porCod[x.codigo] || []).length === 1) { f = porCod[x.codigo][0]; via = f.clave; }
       const madre = f ? R.rend(f.clave) : null;
       const estado = !f ? 'falta' : madre == null ? 'sinrend' : Math.abs(madre - +x.rend) > 0.01 ? 'dif' : 'ok';
@@ -139,11 +138,14 @@
       if (t.dataset.k === 'clave' && v && filas.some((x, j) => j !== +t.dataset.i && String(x.clave).toUpperCase() === v.toUpperCase())) { toast('La clave ' + v + ' ya existe.'); t.value = f.clave || ''; return; }
       f[t.dataset.k] = v;
       guardar('Guardado.');
-      const tr = t.closest('tr'); if (tr && tr.cells[10]) tr.cells[10].textContent = fmt(uxp(f));
+      const c = t.closest('tr') && t.closest('tr').querySelector('.uxp'); if (c) c.textContent = fmt(uxp(f));
     }
   });
   document.addEventListener('input', (e) => { if (e.target.id === 'buscar') { filtro = e.target.value.toLowerCase(); const pos = e.target.selectionStart; pintarTabla(); const s = $('#buscar'); s.focus(); s.setSelectionRange(pos, pos); } });
   window.addEventListener('storage', (e) => { if (e.key === R.KEY) { R.recargar(); filas = JSON.parse(JSON.stringify(R.filas())); pintarTabla(); } });
 
+  /* Al abrir aquí (la laptop), la tabla queda guardada en este equipo: desde entonces
+     Control Producción toma de ella sus rendimientos. */
+  if (!R.guardada()) { R.guardar(R.filas().map((f) => ({ ...f }))); filas = JSON.parse(JSON.stringify(R.filas())); }
   pintarTabla(); publicar();
 })();

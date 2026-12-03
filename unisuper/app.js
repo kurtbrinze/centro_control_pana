@@ -15,9 +15,11 @@
   let cfg = Object.assign(cfgBase(), lee(CFG, {}));
   delete cfg.cap;
   /* Capacidad por parrilla: de la tabla madre del Centro (Rendimientos y capacidades). */
-  function capacidades() {
+  function capacidades(conAlias) {
     if (!window.RZRend) return { ...C.CAP_INICIAL };
-    const m = {}; RZRend.filas().forEach((f) => { if (!f.cliente && +f.bxp > 0) m[f.clave] = +f.bxp; }); return m;
+    const m = {}; RZRend.filas().forEach((f) => { if (!f.cliente && +f.bxp > 0) m[f.clave] = +f.bxp; });
+    if (conAlias !== false) RZRend.filas().forEach((f) => { if (!f.cliente && +f.bxp > 0) String(f.alias || '').split(/[,;]/).map((x) => x.trim()).filter(Boolean).forEach((a) => { if (!(a in m)) m[a] = +f.bxp; }); });
+    return m;
   }
   window.addEventListener('storage', (e) => { if (window.RZRend && e.key === RZRend.KEY) { RZRend.recargar(); rearmar(); } });
   function guardarCfg() { pon(CFG, cfg); rearmar(); }
@@ -154,7 +156,7 @@
   /* ---------- pantalla: Ajustes ---------- */
   function pintarAjustes() {
     const cl = Object.entries(cfg.clientes || {}).sort((a, b) => (+a[0] || 0) - (+b[0] || 0));
-    const caps = Object.entries(capacidades()).sort((a, b) => a[0].localeCompare(b[0], 'es'));
+    const caps = Object.entries(capacidades(false)).sort((a, b) => a[0].localeCompare(b[0], 'es'));
     $('#t-ajustes').innerHTML = `<div class="dos">
       <div class="card"><h2>Tiendas del envío</h2>
         <p class="sub">Mientras la lista esté vacía se toman todos los clientes de la ruta indicada. Con la lista, se toman exactamente esos números de cliente (de cualquier ruta) y te aviso si la ruta trae un cliente que no está.</p>
