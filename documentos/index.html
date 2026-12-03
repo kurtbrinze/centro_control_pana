@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.10';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.11';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Documentos · Centro de Control</title>
@@ -71,6 +71,7 @@ select{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border
 
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="cargar" aria-selected="true">Cargar</button>
+    <button role="tab" data-tab="falta" aria-selected="false">Qué falta</button>
     <button role="tab" data-tab="items" aria-selected="false">Items Walmart</button>
   </nav>
 
@@ -80,7 +81,14 @@ select{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border
       <input type="file" id="archivos" multiple accept=".xlsx,.xls,.xlsm,.csv,.pdf" class="oculto">
       <div id="lista"></div>
     </div>
-    <div class="card"><h2>Qué falta</h2><p class="sub">Lo último que hay en la carpeta Crudos de cada documento.</p><div id="falta"></div></div>
+  </section>
+
+  <section data-panel="falta" class="oculto">
+    <div class="card"><div class="fila" style="justify-content:space-between;align-items:flex-end"><div><h2>Qué falta</h2><p class="sub" style="margin:0">Lo último que hay en la carpeta Crudos de cada documento.</p></div>
+      <div class="fila" id="faltaFiltro" role="tablist" aria-label="Filtrar documentos" style="gap:6px">
+        <button class="btn sec mini" data-ff="todos">Todos</button><button class="btn sec mini" data-ff="faltan">Faltan</button><button class="btn sec mini" data-ff="subidos">Subidos</button>
+      </div></div>
+      <div id="falta" style="margin-top:12px"></div></div>
   </section>
 
   <section data-panel="items" class="oculto">

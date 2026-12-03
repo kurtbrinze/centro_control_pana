@@ -478,10 +478,20 @@
     if (h.getDay() === 0 && x.hasta >= iso(sumar(h, -1))) return { p: 'g', t: 'Al día' };
     return { p: 'a', t: 'Falta el de hoy' };
   }
+  /* Filtro de Qué falta: todos, los que faltan o los ya subidos (al día). Se recuerda en este equipo. */
+  let filtroFalta = lsGet('docs.filtroFalta', 'todos');
   function pintarFalta() {
     const reg = registro();
-    $('#falta').innerHTML = `<table class="tb"><thead><tr><th>Documento</th><th>Cada cuánto</th><th>Lo último</th><th>Archivo</th><th>Lo usa</th><th class="r">Estado</th></tr></thead><tbody>${ORDEN_FALTA.map((k) => {
-      const t = TIPOS[k], x = reg[k], e = estadoDe(k, x);
+    const filas = ORDEN_FALTA.map((k) => ({ k, x: reg[k], e: estadoDe(k, reg[k]) }));
+    const n = { todos: filas.length, faltan: filas.filter((f) => f.e.p !== 'g').length, subidos: filas.filter((f) => f.e.p === 'g').length };
+    document.querySelectorAll('#faltaFiltro [data-ff]').forEach((b) => {
+      const k = b.dataset.ff; b.textContent = { todos: 'Todos', faltan: 'Faltan', subidos: 'Subidos' }[k] + ' (' + n[k] + ')';
+      b.className = 'btn mini' + (k === filtroFalta ? '' : ' sec'); b.setAttribute('aria-selected', String(k === filtroFalta));
+      b.onclick = () => { filtroFalta = k; lsSet('docs.filtroFalta', k); pintarFalta(); };
+    });
+    const ver = filas.filter((f) => filtroFalta === 'todos' || (filtroFalta === 'faltan' ? f.e.p !== 'g' : f.e.p === 'g'));
+    $('#falta').innerHTML = `<table class="tb"><thead><tr><th>Documento</th><th>Cada cuánto</th><th>Lo último</th><th>Archivo</th><th>Lo usa</th><th class="r">Estado</th></tr></thead><tbody>${ver.length ? '' : `<tr><td colspan="6" class="muted">${filtroFalta === 'faltan' ? 'No falta ningún documento.' : 'Todavía no hay documentos al día.'}</td></tr>`}${ver.map(({ k, x, e }) => {
+      const t = TIPOS[k];
       const ult = !x ? '—' : x.sem ? 'Sem ' + x.sem + ' · al ' + corta(x.hasta) : x.desde && x.desde !== x.hasta ? corta(x.desde) + ' al ' + corta(x.hasta) : corta(x.hasta);
       return `<tr><td>${esc(t.nombre)}</td><td>${t.cada === 'semanal' ? 'Sábado' : t.cada === 'miercoles' ? 'Miércoles' : 'Diario'}</td><td>${esc(ult)}</td><td class="mono">${esc(x ? x.archivo : '')}</td><td class="muted">${esc(t.usa)}</td><td class="r"><span class="pill ${e.p}">${esc(e.t)}</span></td></tr>`;
     }).join('')}</tbody></table>${carpeta ? '' : '<p class="msg">Elige la carpeta Crudos para revisar lo que ya hay guardado.</p>'}`;
