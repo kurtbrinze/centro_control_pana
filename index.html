@@ -328,7 +328,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.38';
+const VERSION = 'V.2026.39';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -426,12 +426,13 @@ function pintarInicio(){
     <div class="hello">${saludo()}, Kurt · ${esc(fecha.charAt(0).toUpperCase()+fecha.slice(1))}</div>
     <h2>Centro de <em>Control</em></h2>
     <button class="hoy" onclick="calAbrir()">${hoyResumen()}</button>
-    <div class="grid" id="tarjetas">${APPS.filter(a => a.tarjeta !== false).map(a => `<article class="card" id="card-${esc(a.id)}">${tarjeta(a)}</article>`).join('')}</div>
+    <div class="grid" id="tarjetas">${APPS.filter(a => a.tarjeta !== false && !(tablero.ocultas || []).includes(a.id)).map(a => `<article class="card" id="card-${esc(a.id)}">${tarjeta(a)}</article>`).join('')}</div>
     <div class="home-pie">
       <div class="tip">${ico('info','i sm')}<span>Si una app no carga dentro del centro, usa «Abrir aparte» en la barra superior.</span></div>
       <button class="btn-org" id="btnRest" onclick="restablecerTablero()" hidden>${ico('recargar','i sm')}<span>Restablecer</span></button>
       <button class="btn-org" onclick="abrirRespaldo()" title="Descargar o restaurar un respaldo completo de los datos de las apps del Centro">${ico('instalar','i sm')}<span>Respaldo</span></button>
       <button class="btn-org" onclick="restablecerCarpetas()" title="Olvida las carpetas guardadas de todas las apps, para volver a elegirlas (por ejemplo después de cambiar el disco)">${ico('recargar','i sm')}<span>Carpetas</span></button>
+      <button class="btn-org" onclick="elegirTarjetas()" title="Elegir qué tarjetas se ven en Inicio">${ico('organizar','i sm')}<span>Tarjetas</span></button>
       <button class="btn-org" id="btnOrg" onclick="organizar()">${ico('organizar','i sm')}<span>Organizar</span></button>
       <button class="btn-add" onclick="agregarApp()">${ico('mas','i sm')}Agregar aplicación</button>
     </div>`;
@@ -633,7 +634,7 @@ const RESUMENES = {
 const FILA = 20, HUECO = 12, MIN_R = 7, MAX_R = 40;
 const TAM_DEF = { c: 1, r: 11 };
 let tablero = (() => { try { return JSON.parse(leer('tablero') || 'null') || {}; } catch { return {}; } })();
-tablero.orden = tablero.orden || []; tablero.tam = tablero.tam || {}; tablero.menu = tablero.menu || [];
+tablero.orden = tablero.orden || []; tablero.tam = tablero.tam || {}; tablero.menu = tablero.menu || []; tablero.ocultas = tablero.ocultas || [];
 const guardarTablero = () => guardar('tablero', JSON.stringify(tablero));
 function ordenApps(){
   const ids = APPS.map(a => a.id);
@@ -857,7 +858,26 @@ async function restablecerCarpetas(){
           : 'No había carpetas guardadas que olvidar.');
   location.reload();
 }
-function restablecerTablero(){ tablero = { orden: [], tam: {}, menu: [] }; guardarTablero(); aplicarTablero(); pintarMenu(); }
+function restablecerTablero(){ tablero = { orden: [], tam: {}, menu: [], ocultas: tablero.ocultas || [] }; guardarTablero(); aplicarTablero(); pintarMenu(); }
+/* Qué tarjetas se ven en Inicio (se guarda por equipo, junto con el tablero). */
+function elegirTarjetas(){
+  let d = document.getElementById('dlgTarj');
+  if (!d) {
+    d = document.createElement('dialog'); d.id = 'dlgTarj';
+    d.style.cssText = 'margin:auto;max-width:440px;width:92vw;background:var(--rz-card);color:var(--rz-tx);border:1px solid var(--rz-card-borde);border-radius:14px;padding:20px 22px';
+    document.body.appendChild(d);
+  }
+  const conTarjeta = ordenApps().map(id => APPS.find(a => a.id === id)).filter(a => a && a.tarjeta !== false);
+  d.innerHTML = `<h3 style="margin:0 0 6px;font-size:17px">Tarjetas de Inicio</h3>
+    <p style="margin:0 0 12px;color:var(--rz-tx2);font-size:13.5px">Marca las que quieres ver. Las apps siguen en el menú aunque escondas su tarjeta.</p>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">${conTarjeta.map(a => `<label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14.5px"><input type="checkbox" data-tj="${esc(a.id)}" ${(tablero.ocultas || []).includes(a.id) ? '' : 'checked'} style="width:18px;height:18px">${ico(a.icono,'i sm')}<span>${esc(a.nombre)}</span></label>`).join('')}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-org" id="tjTodas">Mostrar todas</button><button class="btn-org" id="tjCerrar" style="margin-left:auto">Listo</button></div>`;
+  const aplicar = () => { tablero.ocultas = [...d.querySelectorAll('[data-tj]')].filter(c => !c.checked).map(c => c.dataset.tj); guardarTablero(); pintarInicio(); };
+  d.querySelectorAll('[data-tj]').forEach(c => c.onchange = aplicar);
+  d.querySelector('#tjTodas').onclick = () => { d.querySelectorAll('[data-tj]').forEach(c => { c.checked = true; }); aplicar(); };
+  d.querySelector('#tjCerrar').onclick = () => d.close();
+  d.showModal();
+}
 /* Reordenar los botones de apps de la barra izquierda mientras se organiza. */
 (function arrastreMenu(){
   let mov = null;
