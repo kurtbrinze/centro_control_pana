@@ -102,7 +102,7 @@
       const parr = u ? Math.floor(enviar / u) : 0, uni = u ? enviar - parr * u : enviar;
       return { it, enviar, u, parr, uni, viajes: Math.floor(parr / viaje), parrRest: parr % viaje, totalParr: u && enviar ? Math.ceil(enviar / u) : 0 };
     });
-    if (sinCap.length) avisos.push({ t: 'r', m: 'Sin capacidad por parrilla: ' + sinCap.join(', ') + '. Agrégala en Ajustes para que cuente sus parrillas.' });
+    if (sinCap.length) avisos.push({ t: 'r', m: 'Sin capacidad por parrilla: ' + sinCap.join(', ') + '. Agrégala en Rendimientos y capacidades (Centro de Control).' });
     return {
       fecha, tiendas: T, claves, resumen, viaje, avisos,
       unidades: resumen.reduce((a, r) => a + r.enviar, 0), parrillas: resumen.reduce((a, r) => a + r.totalParr, 0),

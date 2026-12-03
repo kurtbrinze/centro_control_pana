@@ -11,14 +11,21 @@
 
   /* ---------- ajustes ---------- */
   const CFG = 'us.cfg', ULT = 'us.ultimo', HIS = 'us.envios';
-  const cfgBase = () => ({ rutas: ['900'], clientes: {}, cap: { ...C.CAP_INICIAL }, viaje: C.PARR_X_VIAJE });
+  const cfgBase = () => ({ rutas: ['900'], clientes: {}, viaje: C.PARR_X_VIAJE });
   let cfg = Object.assign(cfgBase(), lee(CFG, {}));
+  delete cfg.cap;
+  /* Capacidad por parrilla: de la tabla madre del Centro (Rendimientos y capacidades). */
+  function capacidades() {
+    if (!window.RZRend) return { ...C.CAP_INICIAL };
+    const m = {}; RZRend.filas().forEach((f) => { if (!f.cliente && +f.bxp > 0) m[f.clave] = +f.bxp; }); return m;
+  }
+  window.addEventListener('storage', (e) => { if (window.RZRend && e.key === RZRend.KEY) { RZRend.recargar(); rearmar(); } });
   function guardarCfg() { pon(CFG, cfg); rearmar(); }
 
   /* ---------- crudo cargado ---------- */
   let ult = lee(ULT, null);   // { archivo, cargado, lineas }
   let E = null;
-  function rearmar() { E = ult && ult.lineas ? C.armar(ult.lineas, cfg) : null; pintarEnvio(); }
+  function rearmar() { E = ult && ult.lineas ? C.armar(ult.lineas, { ...cfg, cap: capacidades() }) : null; pintarEnvio(); }
 
   async function cargar(file) {
     try {
@@ -147,7 +154,7 @@
   /* ---------- pantalla: Ajustes ---------- */
   function pintarAjustes() {
     const cl = Object.entries(cfg.clientes || {}).sort((a, b) => (+a[0] || 0) - (+b[0] || 0));
-    const caps = Object.entries(cfg.cap || {}).sort((a, b) => a[0].localeCompare(b[0], 'es'));
+    const caps = Object.entries(capacidades()).sort((a, b) => a[0].localeCompare(b[0], 'es'));
     $('#t-ajustes').innerHTML = `<div class="dos">
       <div class="card"><h2>Tiendas del envío</h2>
         <p class="sub">Mientras la lista esté vacía se toman todos los clientes de la ruta indicada. Con la lista, se toman exactamente esos números de cliente (de cualquier ruta) y te aviso si la ruta trae un cliente que no está.</p>
@@ -157,12 +164,11 @@
         <div class="fila" style="margin-top:8px"><button class="btn" data-a="guardar-cli">Guardar</button><button class="btn sec" data-a="cli-crudo" ${ult ? '' : 'disabled'}>Agregar los de la ruta del último crudo</button><span class="muted">${cl.length} en la lista</span></div>
       </div>
       <div class="card"><h2>Capacidad por parrilla</h2>
-        <p class="sub">Unidades por parrilla de cada clave (las mismas de toda la panadería) y parrillas por viaje.</p>
-        <div class="fila" style="margin-bottom:10px"><label>Parrillas por viaje <input type="number" class="num" id="aj-viaje" min="1" value="${esc(cfg.viaje)}"></label></div>
-        <div class="tbox" style="max-height:44vh"><table class="tb" data-rz-no><thead><tr><th>Clave</th><th class="r">Unidades por parrilla</th><th></th></tr></thead><tbody>
-        ${caps.map(([k, v]) => `<tr><td class="b">${esc(k)}</td><td class="r"><input type="number" class="num" min="1" data-cap="${esc(k)}" value="${esc(v)}"></td><td><button class="btn sec mini" data-a="quitar-cap" data-k="${esc(k)}" aria-label="Quitar ${esc(k)}">Quitar</button></td></tr>`).join('')}
+        <p class="sub">Las bolsas por parrilla vienen de la tabla madre <b>Rendimientos y capacidades</b> del Centro de Control: se cambian allá y aplican a todas las apps.</p>
+        <div class="fila" style="margin-bottom:10px"><label>Parrillas por viaje <input type="number" class="num" id="aj-viaje" min="1" value="${esc(cfg.viaje)}"></label><button class="btn sec" data-a="abrir-rend">Abrir Rendimientos y capacidades</button></div>
+        <div class="tbox" style="max-height:44vh"><table class="tb"><thead><tr><th>Clave</th><th class="r">Bolsas por parrilla</th></tr></thead><tbody>
+        ${caps.map(([k, v]) => `<tr><td class="b">${esc(k)}</td><td class="r">${esc(v)}</td></tr>`).join('')}
         </tbody></table></div>
-        <div class="fila" style="margin-top:8px"><input class="tx" id="aj-nclave" placeholder="Clave" style="width:100px"><input type="number" class="num" id="aj-ncap" min="1" placeholder="U/parr"><button class="btn sec" data-a="agregar-cap">Agregar</button><button class="btn sec" data-a="cap-inicial">Volver a los valores iniciales</button></div>
       </div></div>`;
   }
   function leerLista(txt) {
@@ -196,17 +202,11 @@
       ult.lineas.filter((l) => rutas.has(l.ruta)).forEach((l) => { if (!(l.cliente in actual)) { actual[l.cliente] = l.nombre; n++; } });
       $('#aj-cli').value = Object.entries(actual).sort((x, y) => (+x[0] || 0) - (+y[0] || 0)).map(([k, v]) => k + ', ' + v).join('\n');
       toast(n ? n + ' cliente(s) agregados a la lista. Revisa y presiona Guardar.' : 'No hay clientes nuevos de esa ruta en el crudo.');
-    } else if (a === 'quitar-cap') { delete cfg.cap[b.dataset.k]; guardarCfg(); pintarAjustes(); }
-    else if (a === 'agregar-cap') {
-      const k = $('#aj-nclave').value.trim().toUpperCase(), v = +$('#aj-ncap').value;
-      if (!k || !(v > 0)) return toast('Escribe la clave y sus unidades por parrilla.');
-      cfg.cap[k] = v; guardarCfg(); pintarAjustes();
-    } else if (a === 'cap-inicial') { if (confirm('¿Volver las capacidades a los valores iniciales?')) { cfg.cap = { ...C.CAP_INICIAL }; guardarCfg(); pintarAjustes(); } }
+    } else if (a === 'abrir-rend') { try { if (window.parent !== window && typeof window.parent.go === 'function') return window.parent.go('rendimientos'); } catch (_) {} location.href = '/rendimientos/'; }
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.dataset.cap) { const v = +t.value; if (v > 0) { cfg.cap[t.dataset.cap] = v; guardarCfg(); } }
-    else if (t.id === 'aj-viaje') { const v = +t.value; if (v > 0) { cfg.viaje = v; guardarCfg(); } }
+    if (t.id === 'aj-viaje') { const v = +t.value; if (v > 0) { cfg.viaje = v; guardarCfg(); } }
   });
 
   (async () => {

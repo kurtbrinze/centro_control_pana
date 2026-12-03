@@ -328,7 +328,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.40';
+const VERSION = 'V.2026.41';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -339,6 +339,7 @@ const RESPALDO = [
   {id:'walmart',nombre:'Walmart Análisis',corto:'Walmart',descripcion:'Inventario (OH), venta, promedios, desviaciones (FCST, OC manuales, OC Walmart), devoluciones y tiendas de Walmart en una sola base.',url:'/walmart/',icono:'inventario',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
   {id:'rutas',nombre:'Resumen Rutas Supermercados',corto:'Rutas Súper',descripcion:'Resumen AM/PM de rutas para WhatsApp, cadenas, cambios y verificación.',url:'/apps/rutas/',icono:'rutas',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
   {id:'unisuper',nombre:'UniSuper CD',corto:'UniSuper',descripcion:'Envío centralizado La Torre / UniSuper: crudo de la entrega, tiendas por clave y PDF de control de salida.',url:'/unisuper/',icono:'caja',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
+  {id:'rendimientos',nombre:'Rendimientos y capacidades',corto:'Rendimientos',descripcion:'Tabla madre de rendimientos por QQ y bolsas por parrilla que usan todas las apps.',url:'/rendimientos/',icono:'tabla',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
   {id:'lotes',nombre:'Lotes y Vencimientos',corto:'Lotes',descripcion:'Lotes y fechas de vencimiento del mes, con sus impresiones.',url:'/lotes/',icono:'lotes',tarjeta:false,dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'}
 ];
 
@@ -369,6 +370,7 @@ const ICONOS = {
   instalar:'<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>',
   sol:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   luna:'<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  tabla:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 4v16"/>',
   lotes:'<path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8a1.5 1.5 0 0 1 0 2.1l-6.9 6.9a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8" cy="8" r="1.5"/>',
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'
 };
@@ -481,6 +483,11 @@ function tarjeta(a){
 const vacio = a => `<div class="c-vacio">${esc(a.descripcion || '')}<br><b>Abre ${esc(a.nombre)} una vez desde el centro</b> y aquí aparecerá su resumen del día.</div>`;
 
 const RESUMENES = {
+  rendimientos(d){
+    const st = (t, v) => `<div><small>${t}</small><b>${v}</b></div>`;
+    const sin = d.sinCapacidad || [];
+    return `<div class="lst"><div class="sts">${st('Claves', num(d.claves, 0))}${st('Sin capacidad', num(sin.length, 0))}${st('Distintas a Producción', d.difProd == null ? '—' : num(d.difProd, 0))}</div>${sin.length ? `<div class="mini"><span>Sin bolsas x parrilla: ${esc(sin.join(', '))}</span></div>` : ''}</div>`;
+  },
   unisuper(d){
     if (!d.fecha) return '<div class="c-vacio">Todavía no hay envíos generados. Carga el crudo de la entrega y genera el PDF.</div>';
     const st = (t, v) => `<div><small>${t}</small><b>${v}</b></div>`;

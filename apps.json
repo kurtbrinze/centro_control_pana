@@ -117,6 +117,20 @@
       "original": "https://centrocontrolpana.vercel.app/unisuper/"
     },
     {
+      "id": "rendimientos",
+      "nombre": "Rendimientos y capacidades",
+      "corto": "Rendimientos",
+      "descripcion": "Tabla madre de rendimientos por QQ y bolsas por parrilla que usan todas las apps.",
+      "url": "/rendimientos/",
+      "icono": "tabla",
+      "dispositivos": [
+        "Laptop"
+      ],
+      "hosting": "Vercel",
+      "modo": "embebida",
+      "original": "https://centrocontrolpana.vercel.app/rendimientos/"
+    },
+    {
       "id": "lotes",
       "nombre": "Lotes y Vencimientos",
       "corto": "Lotes",
