@@ -6,7 +6,7 @@
    aquí: cada una maneja sus datos y su propia sincronización.
    La página y apps.json van primero a la red, para que un cambio publicado se
    vea al abrir; si no hay conexión, se usa la copia guardada. */
-const CACHE = 'centro-V.2026.38';
+const CACHE = 'centro-V.2026.39';
 const BASE = ['/', '/index.html', '/apps.json', '/manifest.webmanifest',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/icon.svg'];
 
@@ -27,7 +27,7 @@ self.addEventListener('fetch', (e) => {
      service worker y sus propias copias. El centro no se mete. */
   if (url.pathname.startsWith('/apps/')) return;
   /* Documentos es una app propia del centro con su página: va directo a la red. */
-  if (url.pathname.startsWith('/documentos/') || url.pathname.startsWith('/lotes/') || url.pathname.startsWith('/walmart/')) return;
+  if (url.pathname.startsWith('/documentos/') || url.pathname.startsWith('/lotes/') || url.pathname.startsWith('/walmart/') || url.pathname.startsWith('/unisuper/')) return;
   /* Sólo la página del centro se guarda como página del centro: cualquier
      otra navegación pasa directo, para que nunca quede otra app guardada
      en su lugar. */

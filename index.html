@@ -328,7 +328,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.39';
+const VERSION = 'V.2026.40';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -338,6 +338,7 @@ const RESPALDO = [
   {id:'agenda',nombre:'Agenda',corto:'Agenda',descripcion:'Citas, tareas y pendientes de la panadería.',url:'https://agenda-chi-wheat.vercel.app/',icono:'agenda',precargar:true,dispositivos:['Laptop','Celular'],hosting:'Vercel',modo:'embebida'},
   {id:'walmart',nombre:'Walmart Análisis',corto:'Walmart',descripcion:'Inventario (OH), venta, promedios, desviaciones (FCST, OC manuales, OC Walmart), devoluciones y tiendas de Walmart en una sola base.',url:'/walmart/',icono:'inventario',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
   {id:'rutas',nombre:'Resumen Rutas Supermercados',corto:'Rutas Súper',descripcion:'Resumen AM/PM de rutas para WhatsApp, cadenas, cambios y verificación.',url:'/apps/rutas/',icono:'rutas',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
+  {id:'unisuper',nombre:'UniSuper CD',corto:'UniSuper',descripcion:'Envío centralizado La Torre / UniSuper: crudo de la entrega, tiendas por clave y PDF de control de salida.',url:'/unisuper/',icono:'caja',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
   {id:'lotes',nombre:'Lotes y Vencimientos',corto:'Lotes',descripcion:'Lotes y fechas de vencimiento del mes, con sus impresiones.',url:'/lotes/',icono:'lotes',tarjeta:false,dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'}
 ];
 
@@ -480,6 +481,13 @@ function tarjeta(a){
 const vacio = a => `<div class="c-vacio">${esc(a.descripcion || '')}<br><b>Abre ${esc(a.nombre)} una vez desde el centro</b> y aquí aparecerá su resumen del día.</div>`;
 
 const RESUMENES = {
+  unisuper(d){
+    if (!d.fecha) return '<div class="c-vacio">Todavía no hay envíos generados. Carga el crudo de la entrega y genera el PDF.</div>';
+    const st = (t, v) => `<div><small>${t}</small><b>${v}</b></div>`;
+    const l = d.claves || [], m = l.length > 4 ? Math.ceil(l.length / 2) : l.length;
+    const tabla = (z) => z.length ? `<table class="tb"><thead><tr><th>Clave</th><th class="r">Unid.</th><th class="r">Parr.</th></tr></thead><tbody>${z.map(c => `<tr><td class="k">${esc(c.clave)}</td><td class="r b">${num(c.unidades, 0)}</td><td class="r">${num(c.parrillas, 0)}</td></tr>`).join('')}</tbody></table>` : '';
+    return `<div class="lst"><div class="dia-lbl">Entrega ${esc(diaTxt(d.fecha))}</div><div class="sts">${st('Tiendas', num(d.tiendas, 0))}${st('Unidades', num(d.unidades, 0))}${st('Parrillas', num(d.parrillas, 0))}</div><div class="tb2">${tabla(l.slice(0, m))}${tabla(l.slice(m))}</div></div>`;
+  },
   pedidos(d){
     const [hoy, man] = d.dias || [];
     /* Por día: indicadores en una fila y las claves en tabla (clave · unidades · bolsas). */

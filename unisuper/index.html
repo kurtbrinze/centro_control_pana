@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.1';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>UniSuper CD · Centro de Control</title>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<script>(function(){var h=document.documentElement,t='oscuro';try{if(top!==self)h.classList.add('rz-en-centro')}catch(_){h.classList.add('rz-en-centro')}try{t=localStorage.getItem('rz.tema')||t}catch(_){}try{if(top!==self)t=top.localStorage.getItem('rz.tema')||t}catch(_){}function ap(x){h.setAttribute('data-tema',x)}window.rzTema=ap;ap(t);addEventListener('message',function(e){if(e.data&&e.data.tipo==='cc:tema'&&(e.data.tema==='claro'||e.data.tema==='oscuro')){try{localStorage.setItem('rz.tema',e.data.tema)}catch(_){}ap(e.data.tema)}})})();</script>
+<link rel="stylesheet" href="/tema/rinze-tema.css">
+<script src="https://centrocontrolpana.vercel.app/tema/rz-tablas.js" defer></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:var(--rz-bg,#0D0F12);--s1:var(--rz-card,#16191E);--s2:var(--rz-elev,#1F232B);--line:var(--rz-card-borde,#262A32);--line2:var(--rz-elev-borde,#323741);--tx:var(--rz-tx,#F3F4F6);--tx2:var(--rz-tx2,#9CA3AF);--tx3:var(--rz-tx3,#6B7280)}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 var(--rz-font,Inter,system-ui,sans-serif)}
+.wrap{max-width:1180px;margin:0 auto;padding:18px 20px 60px}
+h1{font-size:20px;margin:0 0 2px;font-weight:600}
+.sub{color:var(--tx2);font-size:13px;margin:0 0 14px}
+.tabs{display:flex;gap:6px;margin:6px 0 16px;flex-wrap:wrap}
+.tabs button{background:transparent;color:var(--tx2);border:1px solid var(--line);border-radius:var(--rz-r-btn,8px);padding:7px 14px;font:inherit;font-size:13px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--rz-act,#262A32);color:var(--rz-act-tx,#fff);border-color:var(--rz-act-ind,#E5E7EB)}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:var(--rz-r-card,12px);padding:16px 18px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 4px;font-weight:600}
+.card .sub{margin-bottom:10px}
+.btn{display:inline-flex;align-items:center;gap:6px;background:var(--rz-pri,#F3F4F6);color:var(--rz-pri-tx,#0D0F12);border:1px solid transparent;border-radius:var(--rz-r-btn,8px);padding:7px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.btn:hover:not(:disabled){background:var(--rz-pri-hover,#fff)}
+.btn.sec{background:var(--s2);color:var(--tx);border-color:var(--line2);font-weight:500}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.mini{padding:4px 10px;font-size:12px}
+.fila{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.carpeta{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.carpeta b{font-weight:600}
+.zona{border:1.5px dashed var(--line2);border-radius:var(--rz-r-card,12px);padding:28px;text-align:center;color:var(--tx2);cursor:pointer;transition:.15s}
+.zona.sobre,.zona:hover{border-color:var(--rz-foco,#9CA3AF);color:var(--tx);background:color-mix(in srgb,var(--tx) 4%,transparent)}
+.zona b{color:var(--tx)}
+table.tb{width:100%;border-collapse:collapse;font-size:13px}
+.tb th{font-size:11px;color:var(--tx3);font-weight:600;text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
+.tb td{padding:7px 8px;border-bottom:1px solid var(--rz-linea,#262A32);vertical-align:middle}
+.tb td.r,.tb th.r{text-align:right}
+.tb td:last-child{white-space:nowrap}
+#lista select{min-width:150px}
+.tb td.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;color:var(--tx2)}
+.tb input,.tb select{width:100%;min-width:60px;background:var(--s2);color:var(--tx);border:1px solid var(--line2);border-radius:6px;padding:4px 6px;font:inherit;font-size:12.5px}
+select{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border-radius:6px;padding:4px 6px;font:inherit;font-size:12.5px}
+.pill{display:inline-flex;align-items:center;font-size:11px;font-weight:600;padding:2px 8px;border-radius:var(--rz-r-badge,6px);border:1px solid var(--rz-neu-borde);color:var(--rz-neu,#9CA3AF);background:var(--rz-neu-bg);white-space:nowrap}
+.pill.g{color:var(--rz-ok);border-color:var(--rz-ok-borde);background:var(--rz-ok-bg)}
+.pill.a{color:var(--rz-warn);border-color:var(--rz-warn-borde);background:var(--rz-warn-bg)}
+.pill.r{color:var(--rz-crit);border-color:var(--rz-crit-borde);background:var(--rz-crit-bg)}
+.msg{font-size:13px;color:var(--tx2);margin:10px 0 0}
+.msg.err{color:var(--rz-crit)}
+.kpis{display:flex;gap:12px;flex-wrap:wrap;margin:6px 0 12px}
+.kpi{background:var(--s2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:150px}
+.kpi small{display:block;color:var(--tx3);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.kpi b{font-size:20px;font-weight:600}
+.dos{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:820px){.dos{grid-template-columns:1fr}}
+.oculto{display:none}
+.muted{color:var(--tx3)}
+
+.btn.sec:hover:not(:disabled){background:var(--line2);color:var(--tx)}
+.wrap{max-width:none}
+.tbox{overflow:auto;max-height:62vh;border:1px solid var(--line);border-radius:10px}
+.tbox .tb th{position:sticky;top:0;background:var(--s1);z-index:1}
+.tb td.c,.tb th.c{text-align:center}
+.tb td.b{font-weight:700}
+.tb tr.tot td{font-weight:700;background:var(--s2)}
+.tb td.gr{color:var(--tx3)}
+.aviso{border:1px solid var(--rz-warn-borde);background:var(--rz-warn-bg);color:var(--rz-warn);border-radius:10px;padding:8px 12px;font-size:13px;margin:0 0 10px}
+.aviso.r{border-color:var(--rz-crit-borde);background:var(--rz-crit-bg);color:var(--rz-crit)}
+input.num,input.tx{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border-radius:6px;padding:5px 8px;font:inherit;font-size:13px}
+input.num{width:80px;text-align:right}
+input.tx{min-width:90px}
+textarea.tx{width:100%;min-height:120px;background:var(--s2);color:var(--tx);border:1px solid var(--line2);border-radius:6px;padding:8px;font:12.5px/1.4 'JetBrains Mono',ui-monospace,monospace}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--s2);color:var(--tx);border:1px solid var(--line2);border-radius:10px;padding:10px 16px;font-size:13px;z-index:50;max-width:90vw;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>UniSuper CD</h1>
+  <p class="sub">Envío centralizado de La Torre / UniSuper: carga el crudo de la entrega, revisa tiendas y claves, y arma el PDF de control de salida.</p>
+  <div class="tabs" role="tablist">
+    <button data-tab="envio" aria-selected="true">Envío</button>
+    <button data-tab="historial" aria-selected="false">Historial</button>
+    <button data-tab="ajustes" aria-selected="false">Ajustes</button>
+  </div>
+  <section id="t-envio"></section>
+  <section id="t-historial" class="oculto"></section>
+  <section id="t-ajustes" class="oculto"></section>
+</div>
+<script src="/documentos/xlsx.full.min.js"></script>
+<script src="/lotes/jspdf.umd.min.js"></script>
+<script src="calc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

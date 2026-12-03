@@ -103,6 +103,20 @@
       "original": "https://centrocontrolpana.vercel.app/documentos/"
     },
     {
+      "id": "unisuper",
+      "nombre": "UniSuper CD",
+      "corto": "UniSuper",
+      "descripcion": "Envío centralizado La Torre / UniSuper: crudo de la entrega, tiendas por clave y PDF de control de salida.",
+      "url": "/unisuper/",
+      "icono": "caja",
+      "dispositivos": [
+        "Laptop"
+      ],
+      "hosting": "Vercel",
+      "modo": "embebida",
+      "original": "https://centrocontrolpana.vercel.app/unisuper/"
+    },
+    {
       "id": "lotes",
       "nombre": "Lotes y Vencimientos",
       "corto": "Lotes",
