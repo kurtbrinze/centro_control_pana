@@ -90,7 +90,8 @@
       E.R = C.comparar(E.S, E.B);
       if (!E.empId) E.empId = detectarEmpresa();
       const em = empresa(E.empId);
-      if (em && E.S.tipo === 'semanal' && E.extra.zona == null) { if (em.zonas.length === 1) E.extra.zona = em.zonas[0]; else if (E.B.zona && em.zonas.includes(E.B.zona)) E.extra.zona = E.B.zona; }
+      /* Zona: la de la Adenda del banco («Planilla zona 18 semana 49»); si no trae, la única de la empresa; si tiene dos, pregunta. */
+      if (em && E.S.tipo === 'semanal' && E.extra.zona == null) E.extra.zona = E.B.zona || (em.zonas.length === 1 ? em.zonas[0] : null);
     }
     if (E.pdf && !E.pdfCheck) E.pdfCheck = await revisarPdf(E.pdf).catch((e) => ({ error: e.message || String(e) }));
   }
@@ -105,10 +106,11 @@
   function aprender(em) {
     const c = cfg(), e = c.empresas.find((x) => x.id === em.id); if (!e) return;
     const d = E.B && E.B.cuentaDebito; if (d && !(e.debitos || []).includes(d)) (e.debitos = e.debitos || []).push(d);
+    const z = E.S && E.S.tipo === 'semanal' && per() && per().zona; if (z && !(e.zonas || []).includes(String(z))) (e.zonas = e.zonas || []).push(String(z));
     const n = E.S && E.S.empresa; if (n && !(e.alias || []).some((a) => C.norm(a) === C.norm(n))) (e.alias = e.alias || []).push(n);
     guardarCfg(c);
   }
-  function per() { const em = empresa(E.empId); if (!E.S || !E.B) return null; const p = C.periodo(E.S.tipo, E.S, E.B, E.extra); if (p.tipo === 'semanal' && em && !em.zonas.length) p.zona = null; return p; }
+  function per() { const em = empresa(E.empId); if (!E.S || !E.B) return null; const p = C.periodo(E.S.tipo, E.S, E.B, E.extra); if (p.tipo === 'semanal' && em && !em.zonas.length && !(E.B && E.B.zona)) p.zona = null; return p; }
   function nombreArchivo() { const em = empresa(E.empId), p = per(); return E.nombreManual || (em && p ? C.nombre(em.corto, p) : ''); }
 
   /* El PDF del banco: total y número de operaciones contra el CSV. */
@@ -305,7 +307,7 @@
         <label>Tipo<select data-c="tipo">${Object.entries(C.TIPOS).map(([k, v]) => `<option value="${k}"${k === tipo ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
         ${tipo === 'semanal' || tipo === 'quincenal' ? `<label>Mes<input data-c="mes" type="number" min="1" max="12" style="width:70px" value="${esc(p.mes ?? '')}"></label>` : ''}
         ${tipo === 'semanal' ? `<label>Semana<input data-c="semana" type="number" min="1" max="53" style="width:80px" value="${esc(p.semana ?? '')}"></label>` : ''}
-        ${tipo === 'semanal' && em && em.zonas.length ? `<label>Zona<select data-c="zona">${em.zonas.length > 1 ? '<option value="">¿Cuál?</option>' : ''}${em.zonas.map((z) => `<option${z === p.zona ? ' selected' : ''}>${z}</option>`).join('')}</select></label>` : ''}
+        ${tipo === 'semanal' && em && (em.zonas.length || p.zona) ? (() => { const zs = [...new Set([...(em.zonas || []), ...(p.zona ? [String(p.zona)] : [])])]; return `<label>Zona${E.B.zona ? ' <span class="muted">(del banco)</span>' : ''}<select data-c="zona">${zs.length > 1 && !p.zona ? '<option value="">¿Cuál?</option>' : ''}${zs.map((z) => `<option${z === String(p.zona) ? ' selected' : ''}>${z}</option>`).join('')}</select></label>`; })() : ''}
         ${tipo === 'quincenal' ? `<label>Quincena<select data-c="quincena">${[1, 2].map((z) => `<option${z === p.quincena ? ' selected' : ''}>${z}</option>`).join('')}</select></label>` : ''}
         ${tipo === 'aguinaldo' ? `<label>Parte<select data-c="parte">${['1era', '2da'].map((z) => `<option${z === p.parte ? ' selected' : ''}>${z}</option>`).join('')}</select></label>` : ''}
         ${tipo === 'aguinaldo' || tipo === 'bono14' ? `<label>Año<input data-c="anio" type="number" style="width:90px" value="${esc(p.anio ?? '')}"></label>` : ''}
@@ -406,7 +408,7 @@
     if (t.id === 'firmaArchivo') { const f = t.files[0]; t.value = ''; if (!f) return; try { await kvSet('firma', await prepararFirma(f)); toast('Firma guardada en este equipo.'); } catch (er) { toast('No pude usar la imagen: ' + (er.message || er)); } return pintar(); }
     if (t.dataset.c) {
       const k = t.dataset.c, v = t.value;
-      if (k === 'emp') { E.empId = v; E.extra.zona = null; const em = empresa(v); if (em && E.S && E.S.tipo === 'semanal' && em.zonas.length === 1) E.extra.zona = em.zonas[0]; }
+      if (k === 'emp') { E.empId = v; E.extra.zona = null; const em = empresa(v); if (em && E.S && E.S.tipo === 'semanal') E.extra.zona = (E.B && E.B.zona) || (em.zonas.length === 1 ? em.zonas[0] : null); }
       else if (k === 'tipo') { E.S.tipo = v; }
       else if (k === 'nombre') { E.nombreManual = v.trim() === C.nombre((empresa(E.empId) || {}).corto || '', per()) ? '' : v.trim(); }
       else if (k === 'zona' || k === 'parte') E.extra[k] = v || null;
