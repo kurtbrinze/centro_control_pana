@@ -674,7 +674,11 @@
     const el = $('#v-semanal'), sems = semanasConVenta();
     if (!sems.length) { el.innerHTML = '<div class="card"><p class="sub">Sin venta en la base todavía.</p></div>'; return; }
     const completas = sems.filter((w) => rangoWM(w).hasta <= (conOH().pop() || ''));
-    if (!UI.sem || !sems.includes(UI.sem)) UI.sem = completas[completas.length - 1] || sems[sems.length - 1];
+    if (!UI.sem || !sems.includes(UI.sem)) {
+      // Por defecto: la semana WM anterior a la actual (hoy − 7 días); si no hay venta de esa semana, la más reciente antes de ella.
+      const ant = semWM(new Date(Date.now() - 7 * DIA)), previas = sems.filter((w) => w <= ant);
+      UI.sem = sems.includes(ant) ? ant : (previas[previas.length - 1] || completas[completas.length - 1] || sems[sems.length - 1]);
+    }
     const D = datosSemana(UI.sem), A = acumulado(UI.sem), F = frSemana(UI.sem);
     const iA = sems.indexOf(UI.sem), prev = iA > 0 ? datosSemana(sems[iA - 1]) : null;
     const P5 = sems.slice(Math.max(0, iA - 5), iA).map((w) => datosSemana(w).vt), p5 = P5.length ? P5.reduce((a, b) => a + b, 0) / P5.length : null;
