@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.11';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.12';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Documentos · Centro de Control</title>
@@ -73,6 +73,7 @@ select{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border
     <button role="tab" data-tab="cargar" aria-selected="true">Cargar</button>
     <button role="tab" data-tab="falta" aria-selected="false">Qué falta</button>
     <button role="tab" data-tab="items" aria-selected="false">Items Walmart</button>
+    <button role="tab" data-tab="ventas" aria-selected="false">Historial de ventas</button>
   </nav>
 
   <section data-panel="cargar">
@@ -105,11 +106,25 @@ select{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border
       <div style="overflow:auto"><table class="tb" id="itTabla"></table></div>
     </div>
   </section>
+  <section data-panel="ventas" class="oculto">
+    <div class="card">
+      <h2>Historial de ventas</h2>
+      <p class="sub">Venta por día y clave de bodega y despacho, con unidades y monto (normal, cambios y otros requerimientos por separado). Se guarda en la nube y la usan las apps del centro (empaque de CZ5 en Producción, y más adelante los promedios). Se alimenta solo con los crudos semanales que guardas en Cargar: los días que trae cada crudo reemplazan a los que había.</p>
+      <div class="fila" style="margin-bottom:10px">
+        <button class="btn sec mini" id="hvCargar">Cargar historial (archivos ventas-AAAA.json)</button>
+        <input type="file" id="hvArchivos" accept=".json" multiple class="oculto">
+        <button class="btn sec mini" id="hvActualizar">Actualizar</button>
+        <span class="msg" id="hvMsg" style="margin:0"></span>
+      </div>
+      <div id="hvTabla"></div>
+    </div>
+  </section>
 </div>
 <script src="items-inicial.js"></script>
 <script src="pdf.min.js"></script>
 <script>if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = "pdf.worker.min.js";</script>
 <script src="oc-pdf.js"></script>
+<script src="/tema/rz-ventas.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

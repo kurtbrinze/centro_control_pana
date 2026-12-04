@@ -377,6 +377,10 @@
           if (!cur || r.hasta >= (cur.hasta || '')) lsSet('rz.preciosWM', { desde: r.desde, hasta: r.hasta, precios: r.precios, archivo: r.ruta });
         }
         if (DESV_SUB[r.tipo]) r.desv = await copiarADesviaciones(r);
+        if ((r.tipo === 'bodega' || r.tipo === 'despacho') && window.RZVentas) {
+          try { const h = await window.RZVentas.fusionarCrudo(await lineasVentas(r.file, r.tipo)); r.nota = `Historial de ventas: ${h.dias} días actualizados${h.subido ? '' : ' (sólo en este equipo: ' + h.error + ')'}.`; }
+          catch (e) { r.nota = 'No se pudo pasar al historial de ventas: ' + (e.message || e); }
+        }
       } catch (e) { r.error = e.message || String(e); }
     }
     pintarLista();
@@ -616,10 +620,57 @@
     try { localStorage.setItem('cc.insight.documentos', JSON.stringify({ v: 1, app: 'documentos', actualizado: new Date().toISOString(), datos })); } catch (_) {}
   }
 
+  /* ---------- historial de ventas ---------- */
+  /* Líneas del crudo semanal para el historial: el día es el de «Verificado Fecha» (la hora a la que
+     sale el producto, igual que «Fecha» en las bases DB); si no viene, «Fecha». */
+  async function lineasVentas(file, tipo) {
+    const filas = await filasDe(file);
+    const hi = filas.findIndex((f, i) => i < 25 && f && f.map(norm).includes('cantidad') && f.map(norm).includes('codigoqsystems'));
+    if (hi < 0) return [];
+    const enc = filas[hi].map(norm), ix = (...ns) => { for (const n of ns) { const j = enc.indexOf(n); if (j >= 0) return j; } return -1; };
+    const iF = ix('fecha'), iV = ix('verificadofecha', 'fechaverificado'), iC = ix('codigoqsystems'), iQ = ix('cantidad');
+    const iM = tipo === 'despacho' ? ix('montodetalle', 'monto') : ix('montofactura', 'monto'), iT = ix('tiporequerimiento');
+    const out = [];
+    for (let i = hi + 1; i < filas.length; i++) {
+      const f = filas[i]; if (!f) continue;
+      const dia = (iV >= 0 && serialAIso(f[iV])) || serialAIso(f[iF]); const codigo = String(f[iC] ?? '').trim();
+      if (!dia || !codigo) continue;
+      out.push({ dia, area: tipo, tipo: iT >= 0 ? String(f[iT] ?? '') : '', codigo, cantidad: +f[iQ] || 0, monto: iM >= 0 ? (+f[iM] || 0) : 0 });
+    }
+    return out;
+  }
+  async function pintarVentas(forzar) {
+    const el = $('#hvTabla'); if (!el || !window.RZVentas) return;
+    const y = new Date().getFullYear(), anios = []; for (let a = 2021; a <= y; a++) anios.push(a);
+    el.innerHTML = '<p class="muted">Consultando…</p>';
+    if (forzar) for (const a of anios) await window.RZVentas.anio(a, true);
+    const r = await window.RZVentas.resumen(anios), st = window.RZVentas.estado();
+    const nube = st.nube === 'ok' ? '<span class="pill g">En la nube</span>' : st.nube === 'sin-clave' ? '<span class="pill a">Sin nube</span> Pon la clave en Pedidos › Ajustes.' : st.nube === 'error' ? `<span class="pill r">Sin conexión</span> ${esc(st.error)}` : '';
+    el.innerHTML = `<p class="msg" style="margin:0 0 8px">${nube}</p>` + (r.length ? `<div style="overflow:auto"><table class="tb"><thead><tr><th>Año</th><th class="r">Días con venta</th><th>Desde</th><th>Hasta</th><th>Actualizado</th></tr></thead><tbody>
+      ${r.map((x) => `<tr><td><b>${x.anio}</b></td><td class="r">${num(x.dias)}</td><td>${esc(x.desde.split("-").reverse().join("/"))}</td><td>${esc(x.hasta.split("-").reverse().join("/"))}</td><td class="muted">${x.actualizado ? esc(new Date(x.actualizado).toLocaleString('es-GT')) : ''}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="muted">Todavía no hay historial. Carga los archivos ventas-AAAA.json una sola vez.</p>');
+  }
+  async function cargarHistorial(files) {
+    const m = $('#hvMsg'); m.className = 'msg'; m.textContent = 'Cargando…';
+    const ok = [], mal = [];
+    for (const f of files) {
+      try {
+        const doc = JSON.parse(await f.text());
+        if (!doc || !doc.anio || !doc.dias) throw new Error('no es un historial de ventas');
+        const r = await window.RZVentas.guardarAnio(doc);
+        (r.ok ? ok : mal).push(doc.anio + (r.ok ? '' : ' (' + r.error + ')'));
+      } catch (e) { mal.push(f.name + ': ' + (e.message || e)); }
+    }
+    m.className = mal.length ? 'msg err' : 'msg';
+    m.textContent = (ok.length ? 'Cargados: ' + ok.join(', ') + '. ' : '') + (mal.length ? 'Con problema: ' + mal.join(' · ') : '');
+    pintarVentas();
+  }
+
   /* ---------- pestañas ---------- */
   function pestana(t) {
     document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
     document.querySelectorAll('[data-panel]').forEach((p) => p.classList.toggle('oculto', p.dataset.panel !== t));
+    if (t === 'ventas') pintarVentas();
   }
   function pintarTodo() { pintarFalta(); pintarDev(); publicar(); }
 
@@ -635,6 +686,9 @@
     $('#itImportar').onclick = () => $('#itArchivo').click();
     $('#itArchivo').onchange = (e) => { if (e.target.files[0]) importarItems(e.target.files[0]); e.target.value = ''; };
     $('#itGuardar').onclick = guardarItems;
+    $('#hvCargar').onclick = () => $('#hvArchivos').click();
+    $('#hvArchivos').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) cargarHistorial(fs); };
+    $('#hvActualizar').onclick = () => pintarVentas(true);
     if (!lsGet(IT, null)) lsSet(IT, items);   // carga inicial
     pintarItems();
     carpeta = soporta() ? await leerHandle() : null;
