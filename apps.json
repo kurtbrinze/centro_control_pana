@@ -144,6 +144,20 @@
       "hosting": "Vercel",
       "modo": "embebida",
       "original": "https://centrocontrolpana.vercel.app/lotes/"
+    },
+    {
+      "id": "planillas",
+      "nombre": "Planillas",
+      "corto": "Planillas",
+      "descripcion": "Verificación de pago de planillas: Excel del sistema contra CSV del banco, Excel de verificación, PDF firmado y correo listo.",
+      "url": "/planillas/",
+      "icono": "nomina",
+      "dispositivos": [
+        "Laptop"
+      ],
+      "hosting": "Vercel",
+      "modo": "embebida",
+      "original": "https://centrocontrolpana.vercel.app/planillas/"
     }
   ]
 }
