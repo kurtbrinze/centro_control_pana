@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.12';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.13';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Documentos · Centro de Control</title>
@@ -67,6 +67,7 @@ select{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border
 
   <div class="card">
     <div class="carpeta" id="carpeta"></div>
+    <div class="carpeta" id="carpetaPromo"></div>
   </div>
 
   <nav class="tabs" role="tablist">
@@ -78,14 +79,14 @@ select{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border
 
   <section data-panel="cargar">
     <div class="card">
-      <div class="zona" id="zona"><b>Arrastra aquí los archivos</b> o toca para elegirlos (por ejemplo, de Descargas).<br><span class="muted">Crudos de bodega y despacho (diarios o de 4 semanas), OH Semana Ant, Dev SMWM, RTL, FCST e Instock de Walmart, y los PDF de OC de Walmart (tiendas y CEDI).</span></div>
+      <div class="zona" id="zona"><b>Arrastra aquí los archivos</b> o toca para elegirlos (por ejemplo, de Descargas).<br><span class="muted">Crudos de bodega y despacho (diarios o de 4 semanas), OH Semana Ant, Dev SMWM, RTL, FCST e Instock de Walmart, los PDF de OC de Walmart (tiendas y CEDI), y cada mes el crudo de Promotoría con sus facturas (PDF).</span></div>
       <input type="file" id="archivos" multiple accept=".xlsx,.xls,.xlsm,.csv,.pdf" class="oculto">
       <div id="lista"></div>
     </div>
   </section>
 
   <section data-panel="falta" class="oculto">
-    <div class="card"><div class="fila" style="justify-content:space-between;align-items:flex-end"><div><h2>Qué falta</h2><p class="sub" style="margin:0">Lo último que hay en la carpeta Crudos de cada documento.</p></div>
+    <div class="card"><div class="fila" style="justify-content:space-between;align-items:flex-end"><div><h2>Qué falta</h2><p class="sub" style="margin:0">Lo que toca subir hoy, lo del mes (Promotoría) y lo que quedó pendiente de días anteriores. Cada documento cuenta sólo si es el de ese día.</p></div>
       <div class="fila" id="faltaFiltro" role="tablist" aria-label="Filtrar documentos" style="gap:6px">
         <button class="btn sec mini" data-ff="todos">Todos</button><button class="btn sec mini" data-ff="faltan">Faltan</button><button class="btn sec mini" data-ff="subidos">Subidos</button>
       </div></div>

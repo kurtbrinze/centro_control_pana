@@ -80,11 +80,36 @@
     const b1 = $('#cElegir'), b2 = $('#cPermiso');
     if (b1) b1.onclick = () => elegirCarpeta().catch(() => {});
     if (b2) b2.onclick = async () => { if ((await permiso(true)) === 'ok') { await pintarCarpeta(); await escanear(); pintarTodo(); } };
+    const ep = $('#carpetaPromo'); if (!ep) return;
+    const pp = await permisoPromo(false);
+    if (pp === 'sin') ep.innerHTML = '<span>Promotoría: elige la carpeta <b>Reportes</b> (G:\\OneDrive\\Documents\\Panaderia\\Walmart\\Promotoria Eficiente\\Reportes).</span><button class="btn sec" id="pElegir">Elegir carpeta</button>';
+    else if (pp === 'pedir') ep.innerHTML = `<span>Promotoría: carpeta <b>${esc(promoDir.name)}</b> · hace falta permiso.</span><button class="btn sec" id="pPermiso">Dar permiso</button><button class="btn sec mini" id="pElegir">Cambiar</button>`;
+    else ep.innerHTML = `<span class="pill g">Lista</span><span>Promotoría: carpeta <b>${esc(promoDir.name)}</b> (por año)</span><button class="btn sec mini" id="pElegir">Cambiar</button>`;
+    const p1 = $('#pElegir'), p2 = $('#pPermiso');
+    if (p1) p1.onclick = () => elegirPromo().catch(() => {});
+    if (p2) p2.onclick = async () => { if ((await permisoPromo(true)) === 'ok') await pintarCarpeta(); };
   }
   async function subcarpeta(ruta, crear) {
+    const partes = ruta.split('/').filter(Boolean);
     let d = carpeta;
-    for (const p of ruta.split('/').filter(Boolean)) d = await d.getDirectoryHandle(p, { create: !!crear });
+    /* «@promo/…» va a la carpeta de Promotoría (Promotoria Eficiente\Reportes), aparte de Crudos. */
+    if (partes[0] === '@promo') { partes.shift(); d = promoDir; if (!d) throw new Error('Falta elegir la carpeta de Promotoría.'); }
+    for (const p of partes) d = await d.getDirectoryHandle(p, { create: !!crear });
     return d;
+  }
+  /* ---------- carpeta de Promotoría (Reportes) ---------- */
+  let promoDir = null;
+  async function leerHandlePromo() { try { const d = await db(); return await new Promise((ok) => { const r = d.transaction(STORE).objectStore(STORE).get('promo'); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); }); } catch (_) { return null; } }
+  async function guardarHandlePromo(h) { const d = await db(); return new Promise((ok, mal) => { const t = d.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(h, 'promo'); t.oncomplete = ok; t.onerror = () => mal(t.error); }); }
+  async function permisoPromo(pedir) {
+    if (!promoDir) return 'sin';
+    const m = { mode: 'readwrite' }; let p = 'prompt';
+    try { p = await promoDir.queryPermission(m); if (p !== 'granted' && pedir) p = await promoDir.requestPermission(m); } catch (_) {}
+    return p === 'granted' ? 'ok' : 'pedir';
+  }
+  async function elegirPromo() {
+    const h = await window.showDirectoryPicker({ id: 'centro_promo', mode: 'readwrite' });
+    promoDir = h; await guardarHandlePromo(h); await pintarCarpeta();
   }
   async function existe(ruta) {
     const partes = ruta.split('/'); const nombre = partes.pop();
@@ -116,6 +141,9 @@
     ocd: { nombre: 'OC Walmart a tiendas (PDF)', corto: 'OC Walmart D', carpeta: 'OC Walmart D', cada: 'diario', usa: 'Resumen de Rutas (Fill Rate) y Desviaciones (análisis de OC)' },
     occd: { nombre: 'OC Walmart a CEDI (PDF)', corto: 'OC Walmart CD', carpeta: 'OC Walmart CD', cada: null, usa: 'Entregas a CEDI (Ingreso de pedidos) y Desviaciones' },
     items: { nombre: 'Tabla Item NBR (Walmart → clave)', corto: 'Tabla Item NBR', carpeta: 'Tablas', cada: null, usa: 'Documentos, Desviaciones' },
+    promo: { nombre: 'Crudo Promotoría Walmart (Retail Link, mensual)', corto: 'Promotoría crudo', carpeta: 'Promotoria Eficiente/Reportes', cada: 'mensual', usa: 'Walmart Análisis › Promotoría' },
+    fpromo: { nombre: 'Facturas Promotoría Walmart (PDF, 2 al mes)', corto: 'Factura Promotoría', carpeta: 'Promotoria Eficiente/Reportes', cada: 'mensual', usa: 'Walmart Análisis › Promotoría' },
+    fomni: { nombre: 'Factura Omnicanalidad Walmart (PDF)', corto: 'Factura Omnicanalidad', carpeta: 'Promotoria Eficiente/Reportes', cada: 'mensual', usa: 'Walmart Análisis › Promotoría' },
     otro: { nombre: 'Otro documento', corto: 'Otro', carpeta: 'Otros', cada: null, usa: '' },
   };
   const ORDEN_FALTA = ['bodega', 'despacho', 'ohd', 'oh', 'dev', 'rtl', 'fcst', 'diario', 'ocd'];
@@ -160,6 +188,9 @@
       const hi = filaEnc(['storenbr']);
       const lineas = hi >= 0 ? filas.slice(hi + 1).filter((r) => r && r[1] != null && r[3] != null).length : 0;
       return { file, tipo: 'ohd', desde: d, hasta: d, lineas, periodo: 'OH al cierre del ' + corta(d), ruta: `${TIPOS.ohd.carpeta}/${d.slice(0, 7)}/OH_${d}.xlsx` };
+    }
+    if (/Ventas Promotoria/i.test(arriba) || (!/Inv Semana Anterior/i.test(arriba) && filaEnc(['storenbr', 'vendorsequencenbr', 'posqty', 'avgprice', 'exchangerateused']) >= 0)) {
+      return promoCrudo(file, filas, arriba, filaEnc(['storenbr', 'posqty']));
     }
     if (/Inv Semana Anterior/i.test(arriba) || filaEnc(['storenbr', 'itemnbr', 'posqty']) >= 0) {
       return walmart('oh', file, filas, pedido, filaEnc(['storenbr', 'itemnbr']));
@@ -216,8 +247,102 @@
   const SUFIJO_CD = { '240502811': '1', '240502812': '2' };
   /* Mismo nombre que Kurt les pone en "JMFB y PANISA OC Futuras": OC, día de entrega y 1 ó 2 por proveedor. */
   const nombreCD = (o, suf) => { const f = deIso(o.cancel); return o.po + ' ' + ['Dom', 'Lun', 'Mar', 'Mie', 'Jue', 'Vie', 'Sab'][f.getDay()] + ' ' + String(f.getDate()).padStart(2, '0') + (suf ? '_' + suf : '') + '.pdf'; };
+  /* ---------- Promotoría Walmart ----------
+     Crudo «PANISA Ventas Promotoria» (Retail Link, mes Walmart): se resume por tienda y secuencia del
+     proveedor (0 Directas, 1 CEDI PANISA 1, 2 CEDI PANISA 2) en rz.promo, que lee Walmart Análisis.
+     Facturas de Operadora de Tiendas (PDF): Promotoría / POS (2 al mes: la mayor es Despensa y la menor
+     Maxi) y Omni Canal. Todo se guarda en Promotoria Eficiente\Reportes\AAAA. */
+  const PROMO = 'rz.promo';
+  const MESES_EN = { january: 1, february: 2, march: 3, april: 4, may: 5, june: 6, july: 7, august: 8, september: 9, october: 10, november: 11, december: 12 };
+  const MES_CORTO = { ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6, jul: 7, ago: 8, aug: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12, dec: 12 };
+  const promoDatos = () => lsGet(PROMO, { meses: {} }) || { meses: {} };
+  function promoCrudo(file, filas, arriba, hi) {
+    const m = arriba.match(/Time Range\s+\d+\s+([A-Za-z]+)\s+(\d{4})/i);
+    const pedido = arriba.match(/Requested[^:]*:\s*\([^)]*\)\s*(\d{4})\s+(\d{2})\s+(\d{2})/i);
+    let mes = m && MESES_EN[m[1].toLowerCase()] ? m[2] + '-' + String(MESES_EN[m[1].toLowerCase()]).padStart(2, '0') : null;
+    if (!mes) { const f = pedido ? new Date(+pedido[1], +pedido[2] - 2, 1, 12) : sumar(hoy(), -28); mes = iso(f).slice(0, 7); }
+    const enc = (filas[hi] || []).map(norm), ix = (k) => enc.indexOf(k);
+    const iS = ix('storenbr'), iN = ix('storename'), iQ = ix('posqty'), iP = ix('avgprice'), iU = ix('avgpriceusdollars'), iSeq = ix('vendorsequencenbr'), iTc = ix('exchangerateused'), iTf = ix('exchangeratedate');
+    const tiendas = {}; let n = 0, malas = 0, tc = null, tcFecha = null;
+    for (let i = hi + 1; i < filas.length; i++) {
+      const f = filas[i]; if (!f || f.every((c) => c == null)) continue;
+      const s = parseInt(f[iS], 10), q = +f[iQ], p = +f[iP];
+      if (!s || !isFinite(q) || !isFinite(p)) { malas++; continue; }
+      n++;
+      const seq = String(f[iSeq] ?? '0').trim() || '0', k = s + '|' + seq;
+      const t = tiendas[k] || (tiendas[k] = [0, 0, 0, iN >= 0 ? String(f[iN] ?? '').trim() : '']);
+      t[0] += q; t[1] += q * p; t[2] += q * (iU >= 0 ? (+f[iU] || 0) : 0);
+      if (tc == null && iTc >= 0 && +f[iTc]) { tc = +f[iTc]; tcFecha = iTf >= 0 ? f[iTf] : null; }
+    }
+    Object.values(tiendas).forEach((t) => { t[1] = Math.round(t[1] * 10000) / 10000; t[2] = Math.round(t[2] * 10000) / 10000; });
+    const [y, mm] = mes.split('-');
+    return { file, tipo: 'promo', mes, desde: mes + '-01', hasta: mes + '-01', lineas: n,
+      promo: { mes, tiendas, filas: n, malas, tc, tcFecha, pedido: pedido ? pedido[1] + '-' + pedido[2] + '-' + pedido[3] : null },
+      periodo: 'Mes ' + mm + '/' + y + (malas ? ' · ' + malas + ' filas sin tienda o precio' : ''),
+      ruta: `@promo/${y}/Promotoria_${mes}.xlsx` };
+  }
+  function facturaWM(txt) {
+    if (!/OPERADORA DE TIENDAS/i.test(txt) || !/(Promotor|Omni\s*Canal)/i.test(txt)) return null;
+    const tipo = /Omni\s*Canal/i.test(txt) ? 'fomni' : 'fpromo';
+    const nm = (v) => +String(v).replace(/,/g, '');
+    const tot = txt.match(/VALOR TOTAL Q\s*([\d,]+\.\d{2})/i) || txt.match(/TOTAL Q\s*([\d,]+\.\d{2})/i) || txt.match(/(?:Promotoria \/ POS|Omni Canal)[^\n]*?([\d,]+\.\d{2})\s*$/im);
+    const mc = txt.match(/\b(Ene|Jan|Feb|Mar|Abr|Apr|May|Jun|Jul|Ago|Aug|Sep|Set|Oct|Nov|Dic|Dec)-(\d{2})\b/i);
+    const fe = txt.match(/Fecha de Emisi[oó]n:\s*(\d{2})\/(\d{2})\/(\d{4})/i);
+    let mes = mc ? '20' + mc[2] + '-' + String(MES_CORTO[mc[1].toLowerCase()]).padStart(2, '0') : fe ? fe[3] + '-' + fe[2] : iso(sumar(hoy(), -28)).slice(0, 7);
+    return { tipo, mes, monto: tot ? nm(tot[1]) : 0, serie: (txt.match(/Serie:\s*(\S+)/i) || [])[1] || '', numero: (txt.match(/Numero:\s*(\d+)/i) || [])[1] || '',
+      fecha: fe ? fe[3] + '-' + fe[2] + '-' + fe[1] : '' };
+  }
+  /* Nombre de las facturas de Promotoría del mes: la de mayor valor es Despensa y la menor Maxi. */
+  function nombreFactura(f, etq) {
+    const [y] = f.mes.split('-');
+    return `@promo/${y}/${f.tipo === 'fomni' ? 'Omnicanalidad' : 'Promotoria ' + (etq || '')} ${f.mes} Q${f.monto.toFixed(2)}.pdf`.replace(/\s+/g, ' ');
+  }
+  function etiquetarFacturas() {
+    const D = promoDatos();
+    const meses = new Set(pendientes.filter((r) => r.tipo === 'fpromo' && r.factura).map((r) => r.factura.mes));
+    meses.forEach((mes) => {
+      const guardadas = (((D.meses[mes] || {}).facturas || {}).promo || []).map((f) => ({ ...f, guardada: true }));
+      const nuevas = pendientes.filter((r) => r.tipo === 'fpromo' && r.factura && r.factura.mes === mes && !r.guardado);
+      const todas = guardadas.filter((g) => !nuevas.some((r) => r.factura.serie === g.serie && r.factura.numero === g.numero)).concat(nuevas.map((r) => r.factura));
+      todas.sort((a, b) => b.monto - a.monto);
+      nuevas.forEach((r) => { const i = todas.indexOf(r.factura); r.factura.formato = i === 0 ? 'Despensa' : i === 1 ? 'Maxi' : 'Extra ' + (i + 1); r.ruta = nombreFactura(r.factura, r.factura.formato); r.periodo = 'Promotoría ' + r.factura.formato + ' · ' + r.factura.mes + ' · Q' + num(r.factura.monto, 2); });
+    });
+  }
+  /* Guarda en rz.promo lo del crudo o la factura; si una factura nueva cambia cuál es Despensa y cuál Maxi,
+     renombra la que ya estaba en la carpeta. */
+  async function guardarPromo(r) {
+    const D = promoDatos(); const mes = r.tipo === 'promo' ? r.promo.mes : r.factura.mes;
+    const M = D.meses[mes] || (D.meses[mes] = { facturas: { promo: [], omni: [] } });
+    M.facturas = M.facturas || { promo: [], omni: [] };
+    if (r.tipo === 'promo') M.crudo = { ...r.promo, archivo: r.ruta.replace(/^@promo\//, ''), guardado: new Date().toISOString() };
+    else {
+      const k = r.tipo === 'fomni' ? 'omni' : 'promo', L = M.facturas[k] = (M.facturas[k] || []).filter((f) => !(f.serie === r.factura.serie && f.numero === r.factura.numero));
+      L.push({ ...r.factura, archivo: r.ruta.replace(/^@promo\//, '') });
+      if (k === 'promo') {
+        L.sort((a, b) => b.monto - a.monto);
+        for (let i = 0; i < L.length; i++) {
+          const etq = i === 0 ? 'Despensa' : i === 1 ? 'Maxi' : 'Extra ' + (i + 1), ruta = nombreFactura(L[i], etq);
+          if (L[i].formato !== etq && L[i].archivo && '@promo/' + L[i].archivo !== ruta) {
+            try { const f = await leerArchivo('@promo/' + L[i].archivo); await escribir(ruta, f); const partes = L[i].archivo.split('/'); const nombre = partes.pop(); await (await subcarpeta('@promo/' + partes.join('/'), false)).removeEntry(nombre); L[i].archivo = ruta.replace(/^@promo\//, ''); } catch (_) {}
+          }
+          L[i].formato = etq;
+        }
+      }
+    }
+    M.actualizado = new Date().toISOString();
+    lsSet(PROMO, D);
+  }
   async function reconocerPdf(file) {
     if (!window.RZOC) throw new Error('No se pudo cargar el lector de PDF.');
+    /* Facturas de Walmart (pequeñas): se revisan antes que las OC. */
+    if (file.size < 400000 && window.RZOC.lineasPdfjs) {
+      try {
+        const fx = facturaWM((await window.RZOC.lineasPdfjs(new Uint8Array(await file.arrayBuffer()))).join('\n'));
+        if (fx) return { file, tipo: fx.tipo, factura: fx, desde: fx.mes + '-01', hasta: fx.mes + '-01', mes: fx.mes, lineas: 0,
+          periodo: (fx.tipo === 'fomni' ? 'Omnicanalidad' : 'Promotoría') + ' · ' + fx.mes + ' · Q' + num(fx.monto, 2), nota: 'Serie ' + fx.serie + ' · No. ' + fx.numero + (fx.fecha ? ' · emitida ' + corta(fx.fecha) : ''),
+          ruta: nombreFactura(fx, '') };
+      } catch (_) { /* no era factura */ }
+    }
     const r = await window.RZOC.leerOC(new Uint8Array(await file.arrayBuffer()));
     /* OC a CEDI que vienen dentro del PDF de directas (formato en inglés): se guardan en el índice de CEDI. */
     const cdsExtra = r.clase === 'MIX' ? r.cds : [];
@@ -313,6 +438,7 @@
   function rutaPorTipo(r, tipo) {
     const n = limpio(r.file.name);
     if (tipo === 'otro') return `Otros/${n}`;
+    if (tipo === 'promo' || tipo === 'fpromo' || tipo === 'fomni') return r.ruta && r.tipo === tipo && r.ruta.startsWith('@promo/') ? r.ruta : `@promo/${(r.mes || iso(hoy())).slice(0, 4)}/${n}`;
     if (tipo === 'items') return 'Tablas/Item_NBR.xlsx';
     if (TIPOS[tipo].pref) return `${TIPOS[tipo].carpeta}/${TIPOS[tipo].pref}_${r.hasta || iso(hoy())}.xlsx`;
     if (tipo === 'ocd' || tipo === 'occd') return r.ruta && r.tipo === tipo ? r.ruta : `${TIPOS[tipo].carpeta}/${(r.hasta || iso(hoy())).slice(0, 7)}/${n}`;
@@ -333,7 +459,9 @@
     for (const f of nuevos) {
       const i = pendientes.findIndex((p) => p.file === f);
       try { pendientes[i] = await reconocer(f); } catch (e) { pendientes[i] = { file: f, tipo: 'otro', nota: 'No se pudo leer: ' + (e.message || e), ruta: `Otros/${limpio(f.name)}` }; }
-      if (carpeta && (await permiso(false)) === 'ok') pendientes[i].reemplaza = await existe(pendientes[i].ruta);
+      etiquetarFacturas();
+      const enPromo = String(pendientes[i].ruta || '').startsWith('@promo/');
+      if (enPromo ? (await permisoPromo(false)) === 'ok' : (carpeta && (await permiso(false)) === 'ok')) pendientes[i].reemplaza = await existe(pendientes[i].ruta);
       pintarLista();
     }
   }
@@ -345,12 +473,12 @@
       const sel = `<select data-tipo="${i}">${Object.entries(TIPOS).map(([k, t]) => `<option value="${k}"${k === r.tipo ? ' selected' : ''}>${esc(t.corto)}</option>`).join('')}</select>`;
       const est = r.guardado ? '<span class="pill g">Guardado</span>' + (r.desv === 'ok' ? ' <span class="pill g" title="Copia en IA Analisis Desviaciones">+ Desviaciones</span>' : r.desv === 'permiso' || r.desv === 'error' ? ' <span class="pill a" title="No se pudo dejar la copia en la carpeta de Desviaciones">Sin copia en Desviaciones</span>' : '') : r.error ? `<span class="pill r" title="${esc(r.error)}">Error</span>` : r.reemplaza ? '<span class="pill a">Reemplaza</span>' : '<span class="pill">Nuevo</span>';
       return `<tr><td>${esc(r.file.name)}<div class="muted" style="font-size:12px">${num(r.file.size / 1024 / 1024, 1)} MB${r.lineas ? ' · ' + num(r.lineas) + ' líneas' : ''}${r.nota ? ' · ' + esc(r.nota) : ''}</div></td>
-        <td>${sel}</td><td>${esc(r.periodo || '—')}</td><td class="mono">Crudos/${esc(r.ruta)}</td><td class="r">${est} <button class="btn sec mini" data-quitar="${i}" title="Quitar">✕</button></td></tr>`;
+        <td>${sel}</td><td>${esc(r.periodo || '—')}</td><td class="mono">${String(r.ruta || '').startsWith('@promo/') ? 'Reportes/' + esc(r.ruta.slice(7)) : 'Crudos/' + esc(r.ruta)}</td><td class="r">${est} <button class="btn sec mini" data-quitar="${i}" title="Quitar">✕</button></td></tr>`;
     }).join('');
     const listos = pendientes.filter((r) => !r.leyendo && !r.guardado).length;
     el.innerHTML = `<div style="overflow:auto;margin-top:14px"><table class="tb"><thead><tr><th>Archivo</th><th>Es</th><th>Período</th><th>Se guarda en</th><th></th></tr></thead><tbody>${filas}</tbody></table></div>
       <div class="fila" style="margin-top:12px"><button class="btn" id="bGuardar"${listos ? '' : ' disabled'}>Guardar ${listos ? listos + ' ' + (listos === 1 ? 'archivo' : 'archivos') : ''}</button><button class="btn sec" id="bLimpiar">Limpiar lista</button></div><div class="msg" id="cMsg"></div>`;
-    el.querySelectorAll('[data-tipo]').forEach((s) => s.onchange = async () => { const r = pendientes[+s.dataset.tipo]; r.tipo = s.value; r.ruta = rutaPorTipo(r, r.tipo); r.guardado = false; if (carpeta && (await permiso(false)) === 'ok') r.reemplaza = await existe(r.ruta); pintarLista(); });
+    el.querySelectorAll('[data-tipo]').forEach((s) => s.onchange = async () => { const r = pendientes[+s.dataset.tipo]; r.tipo = s.value; r.ruta = rutaPorTipo(r, r.tipo); r.guardado = false; try { r.reemplaza = await existe(r.ruta); } catch (_) {} pintarLista(); });
     el.querySelectorAll('[data-quitar]').forEach((b) => b.onclick = () => { pendientes.splice(+b.dataset.quitar, 1); pintarLista(); });
     $('#bGuardar').onclick = guardarTodo;
     $('#bLimpiar').onclick = () => { pendientes = []; pintarLista(); };
@@ -360,15 +488,23 @@
     if (!soporta()) { msg.className = 'msg err'; msg.textContent = 'Guarda desde la laptop con Chrome o Edge.'; return; }
     if (!carpeta) { await elegirCarpeta().catch(() => {}); if (!carpeta) return; }
     if ((await permiso(true)) !== 'ok') { msg.className = 'msg err'; msg.textContent = 'Sin permiso para escribir en la carpeta.'; return; }
+    if (pendientes.some((r) => !r.guardado && String(r.ruta || '').startsWith('@promo/'))) {
+      if (!promoDir) await elegirPromo().catch(() => {});
+      if ((await permisoPromo(true)) !== 'ok') { msg.className = 'msg err'; msg.textContent = 'Elige y da permiso a la carpeta Reportes de Promotoría para guardar el crudo y las facturas.'; return; }
+    }
+    etiquetarFacturas();
     let ok = 0;
     for (const r of pendientes) {
       if (r.leyendo || r.guardado) continue;
       try {
         if (r.tipo === 'items') { await importarItems(r.file, true); await guardarItems(); r.guardado = true; r.error = null; ok++; continue; }
         if ((r.tipo === 'ocd' || r.tipo === 'occd') && !r.ocs) throw new Error('No es un PDF de OC que reconozca.');
+        if (r.tipo === 'promo' && !r.promo) throw new Error('No es el crudo de Promotoría.');
+        if ((r.tipo === 'fpromo' || r.tipo === 'fomni') && !r.factura) throw new Error('No es una factura de Promotoría u Omnicanalidad.');
         await escribir(r.ruta, r.file);
         if (r.tipo === 'ocd') { await guardarOCD(r); if (r.cds && r.cds.length) await guardarOCCD(r); }
         if (r.tipo === 'occd') await guardarOCCD(r);
+        if (r.tipo === 'promo' || r.tipo === 'fpromo' || r.tipo === 'fomni') await guardarPromo(r);
         if (r.glns && Object.keys(r.glns).length) lsSet(GLN_LS, { ...lsGet(GLN_LS, {}), ...r.glns });
         r.guardado = true; r.error = null; ok++;
         registrar(r);
@@ -385,6 +521,7 @@
     }
     pintarLista();
     await escanear();
+    await sembrar().catch(() => {});
     await devoluciones(pendientes.filter((r) => r.guardado && (r.tipo === 'oh' || r.tipo === 'dev')));
     pintarTodo();
     const m = $('#cMsg');
@@ -427,7 +564,95 @@
     const clave = r.hasta || iso(hoy());
     if (!cur || clave >= (cur.hasta || '')) reg[r.tipo] = { archivo: r.ruta.split('/').pop(), ruta: r.ruta, desde: r.desde || null, hasta: clave, sem: r.sem || null, guardado: new Date().toISOString() };
     lsSet(REG, reg);
+    anotar({ t: r.tipo, d: r.desde || clave, h: clave, g: iso(new Date(r.file && r.file.lastModified ? r.file.lastModified : Date.now())), s: iso(hoy()), m: r.mes || null, a: r.ruta.split('/').pop() });
   }
+
+  /* ---------- Qué falta: lo que toca subir cada día ----------
+     Bitácora de lo subido (rz.docs.subidas, 90 días) + lo que ya hay en las carpetas. Cada documento se da
+     por recibido sólo si es el de ese día, por la fecha del documento:
+       Lunes a sábado: crudo AM (crudo del sistema con fecha de hoy, generado hoy), crudo PM (generado hoy con
+       fecha posterior: las cargas de mañana), OH diario WM (cierre de ayer), RTL (pedido hoy) y OC a tiendas
+       (emitidas hoy).
+       Miércoles: FCST. Sábado: semanal de bodega y de despacho (al viernes), OH Semana Ant y Dev SMWM.
+       Desde el día 1 de cada mes: crudo de Promotoría, 2 facturas de Promotoría y la de Omnicanalidad del mes anterior.
+     Lo que falta de días anteriores sigue saliendo hasta que se sube (se revisa desde que empezó este control,
+     una semana como máximo hacia atrás). */
+  const SUB = 'rz.docs.subidas', INI = 'rz.docs.inicioCheck';
+  const subidas = () => lsGet(SUB, []) || [];
+  function anotar(e) {
+    const L = subidas().filter((x) => !(x.t === e.t && x.h === e.h && x.g === e.g && x.a === e.a));
+    L.push(e);
+    const corte = iso(sumar(hoy(), -90));
+    lsSet(SUB, L.filter((x) => (x.h || x.s) >= corte || x.m));
+  }
+  function inicioControl() { let i = lsGet(INI, null); if (!i) { i = iso(sumar(hoy(), -1)); lsSet(INI, i); } return i; }
+  const MESES_ES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+  /** Lo que toca el día d (ISO): [{ id, nombre, ok, para }]. */
+  function tocaDia(d) {
+    const L = subidas(), f = deIso(d), w = f.getDay(), ayer = iso(sumar(f, -1));
+    const hay = (fn) => L.some(fn);
+    const out = [];
+    if (w >= 1 && w <= 6) {
+      out.push({ id: 'am', nombre: 'Crudo AM (despacho del día)', ok: hay((x) => x.t === 'diario' && (x.d || x.h) <= d && x.h >= d && x.g >= d) });
+      out.push({ id: 'pm', nombre: 'Crudo PM (cargas de la tarde)', ok: hay((x) => x.t === 'diario' && x.g === d && x.h > d) });
+      out.push({ id: 'ohd', nombre: 'OH diario Walmart (cierre del ' + corta(ayer) + ')', ok: hay((x) => x.t === 'ohd' && x.h === ayer) });
+      out.push({ id: 'rtl', nombre: 'RTL / DSS Walmart', ok: hay((x) => x.t === 'rtl' && x.h === d) });
+      out.push({ id: 'ocd', nombre: 'OC Walmart a tiendas (PDF)', ok: hay((x) => x.t === 'ocd' && (x.h === d || x.g === d)) || Object.values((lsGet('rz.ocWM.D', { ocs: {} }) || {}).ocs || {}).some((o) => o.fecha === d) });
+    }
+    if (w === 3) out.push({ id: 'fcst', nombre: 'FCST Walmart', ok: hay((x) => x.t === 'fcst' && x.h === d) });
+    if (w === 6) {
+      out.push({ id: 'bodega', nombre: 'Crudo semanal de bodega (al ' + corta(ayer) + ')', ok: hay((x) => x.t === 'bodega' && x.h >= ayer) });
+      out.push({ id: 'despacho', nombre: 'Crudo semanal de despacho (al ' + corta(ayer) + ')', ok: hay((x) => x.t === 'despacho' && x.h >= ayer) });
+      out.push({ id: 'oh', nombre: 'OH Semana Ant (venta Walmart)', ok: hay((x) => x.t === 'oh' && x.h >= ayer) });
+      out.push({ id: 'dev', nombre: 'Devoluciones Walmart (Dev SMWM)', ok: hay((x) => x.t === 'dev' && x.h >= ayer) });
+    }
+    return out.map((x) => ({ ...x, para: d }));
+  }
+  /** Lo mensual (Promotoría) del mes anterior al día d: sale desde el día 1 hasta que se sube. */
+  function tocaMes(d) {
+    const f = deIso(d), ant = new Date(f.getFullYear(), f.getMonth() - 1, 1, 12), mes = iso(ant).slice(0, 7);
+    const M = (promoDatos().meses || {})[mes] || {}, F = M.facturas || {};
+    const nom = MESES_ES[ant.getMonth()] + ' ' + ant.getFullYear();
+    return [
+      { id: 'promo', nombre: 'Crudo Promotoría · ' + nom, ok: !!M.crudo },
+      { id: 'fpromo', nombre: 'Facturas Promotoría · ' + nom + ' (' + (F.promo || []).length + ' de 2)', ok: (F.promo || []).length >= 2 },
+      { id: 'fomni', nombre: 'Factura Omnicanalidad · ' + nom, ok: (F.omni || []).length >= 1 },
+    ].map((x) => ({ ...x, para: mes, mensual: true }));
+  }
+  /** Lista de control: lo de hoy, lo mensual y lo que quedó pendiente de días anteriores. */
+  function control() {
+    const h = iso(hoy()), ini = inicioControl(), desde = [iso(sumar(hoy(), -7)), ini].sort().pop();
+    const hoyL = tocaDia(h), mes = tocaMes(h), antes = [];
+    for (let d = sumar(deIso(h), -1); iso(d) >= desde; d = sumar(d, -1)) tocaDia(iso(d)).filter((x) => !x.ok).forEach((x) => antes.push(x));
+    return { hoy: h, hoyL, mes, antes, faltan: hoyL.filter((x) => !x.ok).length + mes.filter((x) => !x.ok).length + antes.length };
+  }
+  /* Lo que ya está en las carpetas cuenta como subido (lo guardado antes de este control o desde otro equipo). */
+  async function sembrar() {
+    if (!carpeta || (await permiso(false)) !== 'ok') return;
+    const meses = [iso(hoy()).slice(0, 7), iso(sumar(hoy(), -28)).slice(0, 7)];
+    const lista = async (ruta) => { try { const d = await subcarpeta(ruta, false); const out = []; for await (const [n, h] of d.entries()) if (h.kind === 'file') out.push([n, h]); return out; } catch (_) { return []; } };
+    const porNombre = async (tipo, ruta, rx) => { for (const [n] of await lista(ruta)) { const m = n.match(rx); if (m) anotarSilencio({ t: tipo, d: m[1], h: m[2] || m[1], g: m[2] || m[1], a: n }); } };
+    await porNombre('rtl', 'Walmart RTL', /^RTL_(\d{4}-\d{2}-\d{2})/i);
+    await porNombre('fcst', 'Walmart FCST', /^FCST_(\d{4}-\d{2}-\d{2})/i);
+    await porNombre('bodega', 'Semanal bodega', /^Bodega_(\d{4}-\d{2}-\d{2})_al_(\d{4}-\d{2}-\d{2})/i);
+    await porNombre('despacho', 'Semanal despacho', /^Despacho_(\d{4}-\d{2}-\d{2})_al_(\d{4}-\d{2}-\d{2})/i);
+    for (const mes of meses) await porNombre('ohd', TIPOS.ohd.carpeta + '/' + mes, /^OH_(\d{4}-\d{2}-\d{2})\.xlsx$/i);
+    const porSem = (tipo, ruta, rx) => lista(ruta).then((l) => l.forEach(([n]) => { const m = n.match(rx); if (!m) return; const y = +m[1].slice(0, 4), w = +m[1].slice(4); const d0 = sumar(inicioWM(y), (w - 1) * 7); anotarSilencio({ t: tipo, d: iso(d0), h: iso(sumar(d0, 6)), g: iso(sumar(d0, 7)), a: n }); }));
+    await porSem('oh', 'Walmart venta', /^OH_WM(\d{6})/i);
+    await porSem('dev', 'Devoluciones Walmart', /^Dev_SMWM_(\d{6})/i);
+    /* Crudos diarios: se leen una vez (fecha del crudo) y se recuerdan por nombre y hora. */
+    const cache = lsGet('rz.docs.diarioCache', {}), corte = sumar(hoy(), -9).getTime();
+    for (const mes of meses) for (const [n, h] of await lista('Despachos diarios/' + mes)) {
+      if (n.startsWith('~$')) continue;
+      const f = await h.getFile(); if (f.lastModified < corte) continue;
+      const k = n + '|' + f.lastModified;
+      if (!cache[k]) { try { const r = await reconocer(f); if (r.tipo === 'diario') cache[k] = { d: r.desde, h: r.hasta }; else cache[k] = { no: 1 }; } catch (_) { cache[k] = { no: 1 }; } }
+      if (!cache[k].no) anotarSilencio({ t: 'diario', d: cache[k].d, h: cache[k].h, g: iso(new Date(f.lastModified)), a: n });
+    }
+    Object.keys(cache).forEach((k) => { if (+k.split('|').pop() < corte) delete cache[k]; });
+    lsSet('rz.docs.diarioCache', cache);
+  }
+  function anotarSilencio(e) { const L = subidas(); if (L.some((x) => x.t === e.t && x.h === e.h && x.a === e.a)) return; L.push({ ...e, s: e.g, sembrado: 1 }); lsSet(SUB, L); }
   /* Revisa la carpeta: lo más nuevo de cada tipo por el nombre que les pone el centro. */
   async function escanear() {
     if (!carpeta || (await permiso(false)) !== 'ok') return;
@@ -482,23 +707,34 @@
     if (h.getDay() === 0 && x.hasta >= iso(sumar(h, -1))) return { p: 'g', t: 'Al día' };
     return { p: 'a', t: 'Falta el de hoy' };
   }
-  /* Filtro de Qué falta: todos, los que faltan o los ya subidos (al día). Se recuerda en este equipo. */
+  /* Filtro de Qué falta: todos, los que faltan o los ya subidos. Se recuerda en este equipo. */
   let filtroFalta = lsGet('docs.filtroFalta', 'todos');
   function pintarFalta() {
-    const reg = registro();
-    const filas = ORDEN_FALTA.map((k) => ({ k, x: reg[k], e: estadoDe(k, reg[k]) }));
-    const n = { todos: filas.length, faltan: filas.filter((f) => f.e.p !== 'g').length, subidos: filas.filter((f) => f.e.p === 'g').length };
+    const C = control();
+    const filas = [
+      ...C.antes.map((x) => ({ ...x, grupo: 'antes' })),
+      ...C.hoyL.map((x) => ({ ...x, grupo: 'hoy' })),
+      ...C.mes.map((x) => ({ ...x, grupo: 'mes' })),
+    ];
+    const n = { todos: filas.length, faltan: filas.filter((f) => !f.ok).length, subidos: filas.filter((f) => f.ok).length };
     document.querySelectorAll('#faltaFiltro [data-ff]').forEach((b) => {
       const k = b.dataset.ff; b.textContent = { todos: 'Todos', faltan: 'Faltan', subidos: 'Subidos' }[k] + ' (' + n[k] + ')';
       b.className = 'btn mini' + (k === filtroFalta ? '' : ' sec'); b.setAttribute('aria-selected', String(k === filtroFalta));
       b.onclick = () => { filtroFalta = k; lsSet('docs.filtroFalta', k); pintarFalta(); };
     });
-    const ver = filas.filter((f) => filtroFalta === 'todos' || (filtroFalta === 'faltan' ? f.e.p !== 'g' : f.e.p === 'g'));
-    $('#falta').innerHTML = `<table class="tb"><thead><tr><th>Documento</th><th>Cada cuánto</th><th>Lo último</th><th>Archivo</th><th>Lo usa</th><th class="r">Estado</th></tr></thead><tbody>${ver.length ? '' : `<tr><td colspan="6" class="muted">${filtroFalta === 'faltan' ? 'No falta ningún documento.' : 'Todavía no hay documentos al día.'}</td></tr>`}${ver.map(({ k, x, e }) => {
-      const t = TIPOS[k];
+    const ver = filas.filter((f) => filtroFalta === 'todos' || (filtroFalta === 'faltan' ? !f.ok : f.ok));
+    const para = (f) => f.mensual ? 'Mes ' + f.para.slice(5) + '/' + f.para.slice(0, 4) : f.grupo === 'hoy' ? 'Hoy · ' + corta(f.para) : corta(f.para);
+    const est = (f) => f.ok ? '<span class="pill g">Subido</span>' : f.grupo === 'antes' ? '<span class="pill r">Pendiente</span>' : '<span class="pill a">Falta</span>';
+    $('#falta').innerHTML = `<p class="msg" style="margin:0 0 8px">${C.faltan ? `<span class="pill r">${C.faltan} por subir</span>` : '<span class="pill g">Todo lo de hoy está subido</span>'} · ${corta(C.hoy)}</p>
+      <table class="tb"><thead><tr><th>Documento</th><th>Para</th><th class="r">Estado</th></tr></thead><tbody>${ver.length ? '' : `<tr><td colspan="3" class="muted">${filtroFalta === 'faltan' ? 'No falta ningún documento.' : 'Nada todavía.'}</td></tr>`}${ver.map((f) => `<tr><td>${esc(f.nombre)}</td><td>${esc(para(f))}</td><td class="r">${est(f)}</td></tr>`).join('')}</tbody></table>
+      ${carpeta ? '' : '<p class="msg">Elige la carpeta Crudos para revisar también lo que ya hay guardado.</p>'}
+      <details style="margin-top:12px"><summary class="muted">Lo último de cada documento en la carpeta</summary>${tablaUltimos()}</details>`;
+  }
+  function tablaUltimos() {
+    const reg = registro();
+    return `<table class="tb" style="margin-top:8px"><thead><tr><th>Documento</th><th>Lo último</th><th>Archivo</th><th>Lo usa</th></tr></thead><tbody>${ORDEN_FALTA.map((k) => { const t = TIPOS[k], x = reg[k];
       const ult = !x ? '—' : x.sem ? 'Sem ' + x.sem + ' · al ' + corta(x.hasta) : x.desde && x.desde !== x.hasta ? corta(x.desde) + ' al ' + corta(x.hasta) : corta(x.hasta);
-      return `<tr><td>${esc(t.nombre)}</td><td>${t.cada === 'semanal' ? 'Sábado' : t.cada === 'miercoles' ? 'Miércoles' : 'Diario'}</td><td>${esc(ult)}</td><td class="mono">${esc(x ? x.archivo : '')}</td><td class="muted">${esc(t.usa)}</td><td class="r"><span class="pill ${e.p}">${esc(e.t)}</span></td></tr>`;
-    }).join('')}</tbody></table>${carpeta ? '' : '<p class="msg">Elige la carpeta Crudos para revisar lo que ya hay guardado.</p>'}`;
+      return `<tr><td>${esc(t.nombre)}</td><td>${esc(ult)}</td><td class="mono">${esc(x ? x.archivo : '')}</td><td class="muted">${esc(t.usa)}</td></tr>`; }).join('')}</tbody></table>`;
   }
 
   /* ---------- Items Walmart ---------- */
@@ -616,7 +852,9 @@
     const todas = lsGet(DEVS, {}); const ult = Object.keys(todas).sort().pop();
     let dev = null;
     if (ult) { const r = resumenDev(todas[ult]); dev = { sem: ult, venta: r.venta, dev: r.dev, top: r.claves.slice(0, 3).map((c) => ({ clave: c.clave, pct: c.venta ? c.dev / c.venta : null, dev: c.dev })) }; }
-    const datos = { tipos: ORDEN_FALTA.map((k) => ({ id: k, nombre: TIPOS[k].corto, cada: TIPOS[k].cada, hasta: reg[k] ? reg[k].hasta : null, sem: reg[k] ? reg[k].sem : null })), dev };
+    const C = control();
+    const datos = { tipos: ORDEN_FALTA.map((k) => ({ id: k, nombre: TIPOS[k].corto, cada: TIPOS[k].cada, hasta: reg[k] ? reg[k].hasta : null, sem: reg[k] ? reg[k].sem : null })), dev,
+      control: { dia: C.hoy, faltan: C.faltan, items: [...C.antes, ...C.hoyL, ...C.mes].map((x) => ({ nombre: x.nombre, para: x.para, ok: x.ok, mensual: !!x.mensual, antes: x.para < C.hoy && !x.mensual })) } };
     try { localStorage.setItem('cc.insight.documentos', JSON.stringify({ v: 1, app: 'documentos', actualizado: new Date().toISOString(), datos })); } catch (_) {}
   }
 
@@ -692,11 +930,15 @@
     if (!lsGet(IT, null)) lsSet(IT, items);   // carga inicial
     pintarItems();
     carpeta = soporta() ? await leerHandle() : null;
+    promoDir = soporta() ? await leerHandlePromo() : null;
+    inicioControl();
     await pintarCarpeta();
-    await escanear();
     pintarTodo();
-    addEventListener('message', (e) => { if (e.data && (e.data.tipo === 'cc:mostrar' || e.data.tipo === 'cc:resumen')) escanear().then(pintarTodo); });
+    await escanear();
+    await sembrar().catch(() => {});
+    pintarTodo();
+    addEventListener('message', (e) => { if (e.data && (e.data.tipo === 'cc:mostrar' || e.data.tipo === 'cc:resumen')) escanear().then(() => sembrar().catch(() => {})).then(pintarTodo); });
   }
   iniciar();
-  window.Documentos = { _reconocer: reconocer, _semWM: semWM, _semanaAnterior: semanaAnterior };
+  window.Documentos = { _guardarPromo: guardarPromo, _control: control, _tocaDia: tocaDia, _facturaWM: facturaWM, _reconocer: reconocer, _semWM: semWM, _semanaAnterior: semanaAnterior };
 })();

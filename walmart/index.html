@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.21';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.22';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Walmart Análisis · Centro de Control</title>
@@ -105,6 +105,12 @@ label.f{display:inline-flex;gap:6px;align-items:center;color:var(--tx2);font-siz
 .muted{color:var(--tx3)}
 .barra{height:6px;border-radius:3px;background:var(--s2);overflow:hidden;min-width:60px}
 .barra i{display:block;height:100%;background:var(--rz-ok)}
+.prRep{background:#fff;color:#111;border-radius:8px;padding:14px;display:inline-block;min-width:760px}
+.prT{border-collapse:collapse;font:13px Calibri,Arial,sans-serif;color:#111;width:100%}
+.prT td{padding:5px 8px;white-space:nowrap}.prT .r{text-align:right}.prT .b{font-weight:700}.prT .muted{color:#888}
+.prT tr.h td{background:#BDD7EE;font-weight:700}.prT tr.h td.omni{background:#843C0C;color:#fff}.prT tr.t td{border-top:1px solid #111}
+.prT td.fp{background:#FFC000;font-weight:700}.prT td.fo{background:#843C0C;color:#fff;font-weight:700}
+.prT tr.tl td{border-top:1px solid #111}.prT .neg{color:#B91C1C}
 </style>
 </head>
 <body>
@@ -118,6 +124,7 @@ label.f{display:inline-flex;gap:6px;align-items:center;color:var(--tx2);font-siz
     <button role="tab" data-v="semanal" aria-selected="false">Semanal</button>
     <button role="tab" data-v="desv" aria-selected="false">Desviaciones</button>
     <button role="tab" data-v="devol" aria-selected="false">Devoluciones</button>
+    <button role="tab" data-v="promo" aria-selected="false">Promotoría</button>
     <button role="tab" data-v="tiendas" aria-selected="false">Tiendas</button>
     <button role="tab" data-v="exportar" aria-selected="false">Exportar Excel</button>
     <button role="tab" data-v="base" aria-selected="false">Base de datos</button>
@@ -128,6 +135,7 @@ label.f{display:inline-flex;gap:6px;align-items:center;color:var(--tx2);font-siz
   <section id="v-semanal" class="oculto"></section>
   <section id="v-desv" class="oculto"></section>
   <section id="v-devol" class="oculto"></section>
+  <section id="v-promo" class="oculto"></section>
   <section id="v-tiendas" class="oculto"></section>
   <section id="v-exportar" class="oculto"></section>
   <section id="v-base" class="oculto"></section>
@@ -141,6 +149,7 @@ label.f{display:inline-flex;gap:6px;align-items:center;color:var(--tx2);font-siz
 <script src="plantillas.js"></script>
 <script src="chart.umd.js"></script>
 <script src="devol.js"></script>
+<script src="promo.js"></script>
 <script src="desv.js"></script>
 <script src="desv-oc.js"></script>
 <script src="desv-carga.js"></script>

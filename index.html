@@ -328,7 +328,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.45';
+const VERSION = 'V.2026.46';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -594,6 +594,13 @@ const RESUMENES = {
       if (t.hasta >= hi || (h.getDay() === 0 && isoF(t.hasta) >= sumar(isoF(hi), -1))) return ['g', 'Hoy'];
       return ['a', 'Falta hoy'];
     };
+    /* Lista de control (Documentos V.2026.13+): lo de hoy, lo del mes y lo pendiente de días anteriores. */
+    if (d.control && d.control.dia === hi) {
+      const its = d.control.items || [], fal = its.filter(x => !x.ok);
+      const fila = x => `<tr><td class="k">${esc(x.nombre)}</td><td>${x.mensual ? 'Mes' : x.antes ? esc(diaTxt(x.para)) : 'Hoy'}</td><td class="r"><span class="pill ${x.ok ? 'g' : x.antes ? 'r' : 'a'}">${x.ok ? 'Subido' : x.antes ? 'Pendiente' : 'Falta'}</span></td></tr>`;
+      const dv0 = d.dev ? `<div class="lst"><div class="dia-lbl">Devoluciones sem ${esc(d.dev.sem)}<span class="pill ${d.dev.venta && d.dev.dev / d.dev.venta >= 0.08 ? 'a' : 'c'}">${pctT(d.dev.venta ? d.dev.dev / d.dev.venta : null)} de lo vendido</span></div></div>` : '';
+      return `<div class="dia-lbl">${fal.length ? `<span class="pill r">${fal.length} por subir</span>` : '<span class="pill g">Todo subido</span>'}</div><div class="lst"><table class="tb"><thead><tr><th>Documento</th><th>Para</th><th class="r">Estado</th></tr></thead><tbody>${(fal.length ? fal : its).map(fila).join('')}</tbody></table></div>${dv0}`;
+    }
     const tipos = d.tipos || [];
     const faltan = tipos.filter(t => est(t)[0] !== 'g').length;
     const tabla = `<table class="tb"><thead><tr><th>Documento</th><th>Lo último</th><th class="r">Estado</th></tr></thead><tbody>${tipos.map(t => { const e = est(t); return `<tr><td class="k">${esc(t.nombre)}</td><td>${t.hasta ? (t.sem ? 'Sem ' + esc(t.sem) : 'al ' + esc(diaTxt(t.hasta))) : '—'}</td><td class="r"><span class="pill ${e[0]}">${e[1]}</span></td></tr>`; }).join('')}</tbody></table>`;
