@@ -117,6 +117,20 @@
       "original": "https://centrocontrolpana.vercel.app/unisuper/"
     },
     {
+      "id": "temporadas",
+      "nombre": "Temporadas",
+      "corto": "Temporadas",
+      "descripcion": "Pedidos especiales de temporada por cadena: importa el Excel, programa la producción, resúmenes por día y ruta y PDF del CEDI de la cadena.",
+      "url": "/temporadas/",
+      "icono": "temporada",
+      "dispositivos": [
+        "Laptop"
+      ],
+      "hosting": "Vercel",
+      "modo": "embebida",
+      "original": "https://centrocontrolpana.vercel.app/temporadas/"
+    },
+    {
       "id": "rendimientos",
       "nombre": "Rendimientos y capacidades",
       "corto": "Rendimientos",

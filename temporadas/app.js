@@ -1,0 +1,437 @@
+/* Temporadas — pantalla. Los datos y cálculos están en /tema/rz-temporadas.js (window.RZTemp),
+   que también leen Control Producción y Resumen Rutas. */
+(function () {
+  'use strict';
+  const T = window.RZTemp;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (n, d) => Number(n || 0).toLocaleString('es-GT', { minimumFractionDigits: d || 0, maximumFractionDigits: d == null ? 2 : d });
+  const lee = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (_) { return d; } };
+  const pon = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
+  function toast(m, ms) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 4500); }
+  const fLarga = (f) => { if (!f) return '—'; const [y, m, d] = f.split('-'); return T.DIAS[T.dow(f)] + ' ' + d + '/' + m + '/' + y; };
+
+  const UI = lee('tp.ui', { tab: 'temp', sel: null, clave: null, filtro: 'todas', vista: 'dia', unidad: 'u' });
+  const guardaUI = () => pon('tp.ui', UI);
+  const temp = () => T.porId(UI.sel) || T.lista()[0] || null;
+  function guardar(t) { try { T.guardarTemp(t); } catch (e) { toast(e.message || String(e), 7000); } }
+
+  /* ---------- barra de temporada ---------- */
+  function pintarSel() {
+    const L = T.lista(), t = temp();
+    if (t) UI.sel = t.id;
+    const n = T.nube();
+    const nube = n.estado === 'ok' ? '<span class="pill g">Sincronizada</span>' : n.estado === 'sin-clave' ? '<span class="pill a" title="Pon la clave de la nube en Pedidos para compartir con la tablet">Solo en este equipo</span>' : n.estado === 'error' ? `<span class="pill r" title="${esc(n.error)}">Sin nube</span>` : '<span class="pill">…</span>';
+    $('#selBar').innerHTML = L.length
+      ? `<label class="muted" for="selT">Temporada</label><select id="selT">${L.map((x) => `<option value="${x.id}"${t && x.id === t.id ? ' selected' : ''}>${esc(x.nombre || 'Sin nombre')}${x.activa === false ? ' (inactiva)' : ''}</option>`).join('')}</select>
+         <button class="btn sec mini" id="btnNueva">+ Nueva temporada</button> ${nube}`
+      : `<span class="muted">Todavía no hay temporadas.</span> <button class="btn mini" id="btnNueva">+ Nueva temporada</button> ${nube}`;
+    if ($('#selT')) $('#selT').onchange = (e) => { UI.sel = e.target.value; guardaUI(); pintar(); };
+    $('#btnNueva').onclick = () => { const t = T.nueva({ nombre: 'Temporada ' + new Date().getFullYear() }); guardar(t); UI.sel = t.id; UI.tab = 'importar'; guardaUI(); pintar(); };
+  }
+
+  /* ---------- pestaña Temporada ---------- */
+  const DIAS_CORTO = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+  function pintarTemp() {
+    const t = temp(), el = $('#t-temp');
+    if (!t) { el.innerHTML = '<div class="card"><h2>Crea la primera temporada</h2><p class="sub">Con «+ Nueva temporada» arriba. Luego importa el Excel de la cadena.</p></div>'; return; }
+    const r = T.rango(t), rts = T.rutas(t), P = t.params || {};
+    const claves = t.claves || [];
+    const kpi = (k, v) => `<div class="kpi"><small>${k}</small><b>${v}</b></div>`;
+    el.innerHTML = `
+      <div class="card">
+        <h2>Datos de la temporada</h2>
+        <div class="grid4" style="margin-top:8px">
+          <label class="campo">Nombre<input id="fNombre" value="${esc(t.nombre)}"></label>
+          <label class="campo">Cadena<input id="fCadena" value="${esc(t.cadena)}" placeholder="La Bodegona"></label>
+          <label class="campo">Ruta que es el CEDI de la cadena<select id="fCedi"><option value="">— ninguna —</option>${rts.map((x) => `<option${x === t.rutaCedi ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+          <label class="campo">Estado<select id="fActiva"><option value="1"${t.activa !== false ? ' selected' : ''}>Activa (avisa en Producción y Rutas)</option><option value="0"${t.activa === false ? ' selected' : ''}>Inactiva</option></select></label>
+        </div>
+        <div class="kpis" style="margin-top:12px">${kpi('Cargas', r ? T.corta(r.desde) + ' → ' + T.corta(r.hasta) : '—')}${kpi('Líneas', fmt((t.lineas || []).length, 0))}${kpi('Rutas', fmt(rts.length, 0))}${claves.map((c) => kpi(c, fmt(T.totalClave(t, c), 0))).join('')}</div>
+      </div>
+      <div class="card">
+        <h2>Claves</h2>
+        <p class="sub">Marca las que llevan <b>programa de producción</b> propio (se escribe día por día en «Programa de producción»). Las demás se calculan solas: lo que se carga cada día se produce el día anterior y pasa así a Control Producción.</p>
+        ${claves.length ? `<table class="tb" style="width:auto"><thead><tr><th>Clave</th><th class="c">Programa propio</th><th class="r">Unid. por QQ</th><th class="r">Vence (días)</th><th class="r">Edad máx. al cargar</th><th class="r">Capacidad QQ/día</th><th class="r">Pedido total</th><th class="r">≈ QQ</th></tr></thead><tbody>
+          ${claves.map((c) => `<tr><td class="b">${esc(c)}</td><td class="c"><input type="checkbox" data-prog="${esc(c)}"${T.esProgramada(t, c) ? ' checked' : ''}></td>
+            <td class="r"><input class="num" data-p="uxq" data-c="${esc(c)}" value="${esc((P.uxq || {})[c] ?? '')}" placeholder="${fmt(T.uxq({ params: {} }, c), 0)}"></td>
+            <td class="r"><input class="num" data-p="vence" data-c="${esc(c)}" value="${esc((P.vence || {})[c] ?? '')}" placeholder="21"></td>
+            <td class="r"><input class="num" data-p="edadMax" data-c="${esc(c)}" value="${esc((P.edadMax || {})[c] ?? '')}" placeholder="${T.edadMax(t, c)}"></td>
+            <td class="r"><input class="num" data-p="capQQ" data-c="${esc(c)}" value="${esc((P.capQQ || {})[c] ?? '')}" placeholder="sin tope"></td>
+            <td class="r b">${fmt(T.totalClave(t, c), 0)}</td><td class="r">${fmt(T.totalClave(t, c) / T.uxq(t, c), 1)}</td></tr>`).join('')}
+        </tbody></table>
+        <p class="msg">Unidades por QQ en blanco = la de Rendimientos y capacidades. Edad máx. al cargar: días desde que se produce hasta que sale, para que la tienda lo reciba con vida.</p>` : '<p class="muted">Importa el Excel para traer las claves.</p>'}
+        <div class="grid4" style="margin-top:12px">
+          <label class="campo">Días entre producir y poder cargar<input id="fDesfase" type="number" min="0" value="${T.desfase(t)}"></label>
+          <label class="campo">Redondeo del sugerido (QQ)<select id="fRed">${[1, 0.5, 0.1].map((v) => `<option value="${v}"${T.redondeo(t) === v ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+          <div class="campo">Días que no se produce<div class="chips">${DIAS_CORTO.map((d, i) => `<label class="chip${(P.sinProd || []).includes(i) ? ' on' : ''}"><input type="checkbox" data-sinp="${i}"${(P.sinProd || []).includes(i) ? ' checked' : ''}>${d}</label>`).join('')}</div></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Rutas</h2>
+        <p class="sub">Las rutas (vendedores) salen del Excel y son las mismas de Resumen Rutas. Marca las que quieres ver <b>aparte</b> en los resúmenes (p. ej. la central de la cadena).</p>
+        <div class="chips">${rts.map((x) => `<label class="chip${(t.rutasAparte || []).includes(x) ? ' on' : ''}"><input type="checkbox" data-aparte="${esc(x)}"${(t.rutasAparte || []).includes(x) ? ' checked' : ''}>${esc(x)}</label>`).join('') || '<span class="muted">Sin rutas todavía.</span>'}</div>
+      </div>
+      <div class="card"><div class="fila"><button class="btn sec" id="btnBorrar">Borrar esta temporada</button><span class="muted">Borra sus pedidos y su programa en todos los equipos.</span></div></div>`;
+    const cambia = (fn) => { const x = JSON.parse(JSON.stringify(temp())); x.params = x.params || {}; fn(x); guardar(x); pintar(); };
+    $('#fNombre').onchange = (e) => cambia((x) => { x.nombre = e.target.value.trim(); });
+    $('#fCadena').onchange = (e) => cambia((x) => { x.cadena = e.target.value.trim(); });
+    $('#fCedi').onchange = (e) => cambia((x) => { x.rutaCedi = e.target.value; });
+    $('#fActiva').onchange = (e) => cambia((x) => { x.activa = e.target.value === '1'; });
+    $('#fDesfase').onchange = (e) => cambia((x) => { x.params.desfase = Math.max(0, +e.target.value || 0); });
+    $('#fRed').onchange = (e) => cambia((x) => { x.params.redondeo = +e.target.value; });
+    $$('[data-sinp]', el).forEach((i) => { i.onchange = () => cambia((x) => { const s = new Set(x.params.sinProd || []); const d = +i.dataset.sinp; if (i.checked) s.add(d); else s.delete(d); x.params.sinProd = [...s].sort(); }); });
+    $$('[data-prog]', el).forEach((i) => { i.onchange = () => cambia((x) => { const s = new Set(x.programadas || []); if (i.checked) s.add(i.dataset.prog); else s.delete(i.dataset.prog); x.programadas = x.claves.filter((c) => s.has(c)); }); });
+    $$('[data-p]', el).forEach((i) => { i.onchange = () => cambia((x) => { const k = i.dataset.p, c = i.dataset.c; x.params[k] = x.params[k] || {}; const v = parseFloat(i.value); if (isFinite(v) && v > 0) x.params[k][c] = v; else delete x.params[k][c]; }); });
+    $$('[data-aparte]', el).forEach((i) => { i.onchange = () => cambia((x) => { const s = new Set(x.rutasAparte || []); if (i.checked) s.add(i.dataset.aparte); else s.delete(i.dataset.aparte); x.rutasAparte = [...s]; }); });
+    $('#btnBorrar').onclick = () => { if (confirm('¿Borrar la temporada «' + (t.nombre || '') + '» con sus pedidos y su programa?')) { T.borrar(t.id); UI.sel = null; guardaUI(); pintar(); } };
+  }
+
+  /* ---------- pestaña Importar ---------- */
+  let libro = null; // { nombre, wb, hoja, filas, hi, mapa }
+  const normH = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  function fechaDe(v) {
+    if (v == null || v === '') return null;
+    const p2 = (n) => String(n).padStart(2, '0');
+    if (typeof v === 'number' && isFinite(v) && v > 30000 && v < 80000) return new Date(Math.round((Math.floor(v) - 25569) * 86400000)).toISOString().slice(0, 10);
+    if (v instanceof Date && !isNaN(v)) return v.getFullYear() + '-' + p2(v.getMonth() + 1) + '-' + p2(v.getDate());
+    const s = String(v).trim();
+    let r = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
+    if (r) return (r[3].length === 2 ? '20' + r[3] : r[3]) + '-' + p2(r[2]) + '-' + p2(r[1]);
+    r = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return r ? r[0] : null;
+  }
+  /* Encabezado: la primera fila con una columna de tienda y al menos dos columnas de clave. */
+  const esClave = (h) => { const s = String(h ?? '').trim(); if (!s || s.length > 10 || !/^[A-Za-z0-9+ ]+$/.test(s) || /^(fecha|dia|total|ruta|semana)/i.test(s)) return false; return /\d/.test(s) || !!(window.RZRend && (RZRend.fila(s) || RZRend.fila(s.replace(/D$/i, '')))); };
+  const pareceFecha = (filas, hi, j) => { const v = filas.slice(hi + 1, hi + 40).map((r) => r && r[j]).filter((x) => typeof x === 'number'); return v.length > 2 && v.every((x) => x > 40000 && x < 80000); };
+  function detectar(filas) {
+    for (let i = 0; i < Math.min(filas.length, 40); i++) {
+      const f = (filas[i] || []).map(normH);
+      const suc = f.findIndex((x) => /sucursal|tienda|cliente|punto de venta|local/.test(x));
+      const nc = (filas[i] || []).filter(esClave).length;
+      if (suc >= 0 && nc >= 1) return i;
+    }
+    return 0;
+  }
+  function mapaInicial(filas, hi) {
+    const H = (filas[hi] || []).map(normH), body = filas.slice(hi + 1, hi + 60);
+    const col = (re, no) => H.findIndex((x, j) => re.test(x) && !(no || []).includes(j));
+    const m = { suc: col(/sucursal|tienda|cliente|punto/), ruta: col(/vendedor|ruta/), entrega: col(/fecha ?entrega|^entrega/), carga: col(/fecha ?carga|^carga/), claves: {} };
+    if (m.entrega < 0) m.entrega = col(/^fecha$/);
+    (filas[hi] || []).forEach((h, j) => {
+      if (j === m.suc || j === m.ruta || j === m.entrega || j === m.carga) return;
+      const nums = body.filter((r) => r && typeof r[j] === 'number').length;
+      if (esClave(h) && nums >= 3 && !pareceFecha(filas, hi, j)) {
+        let c = String(h).trim().toUpperCase();
+        if (window.RZRend && !RZRend.fila(c) && /D$/.test(c) && RZRend.fila(c.slice(0, -1))) c = c.slice(0, -1); // MG4D (en domo) → MG4
+        m.claves[j] = { on: true, clave: c };
+      }
+    });
+    return m;
+  }
+  async function abrirLibro(file) {
+    try {
+      $('#impMsg') && ($('#impMsg').textContent = 'Leyendo ' + file.name + '…');
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false });
+      // La hoja con más filas que tengan tienda + claves.
+      let best = null;
+      wb.SheetNames.forEach((n) => {
+        const ref = wb.Sheets[n]['!ref']; if (!ref) return;
+        const filas = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, blankrows: false });
+        if (filas.length > 5000) return;
+        const hi = detectar(filas), m = mapaInicial(filas, hi);
+        const puntos = (m.suc >= 0 ? 2 : 0) + Object.keys(m.claves).length + (m.carga >= 0 ? 1 : 0) + (m.ruta >= 0 ? 1 : 0);
+        if (!best || puntos > best.puntos) best = { hoja: n, filas, hi, mapa: m, puntos };
+      });
+      if (!best) throw new Error('No encontré una hoja con tiendas y claves.');
+      const titulo = best.filas.slice(0, best.hi).flat().filter((x) => typeof x === 'string' && x.length > 12).join(' · ');
+      libro = { nombre: file.name, wb, hoja: best.hoja, filas: best.filas, hi: best.hi, mapa: best.mapa, titulo, diasAntes: 1 };
+      pintarImportar();
+    } catch (e) { toast(e.message || String(e), 7000); }
+  }
+  function cambiarHoja(n) {
+    const filas = XLSX.utils.sheet_to_json(libro.wb.Sheets[n], { header: 1, raw: true, defval: null, blankrows: false });
+    const hi = detectar(filas);
+    Object.assign(libro, { hoja: n, filas, hi, mapa: mapaInicial(filas, hi) });
+    pintarImportar();
+  }
+  function leerLineas() {
+    const { filas, hi, mapa } = libro, out = [], avisos = [];
+    const claves = Object.entries(mapa.claves).filter(([, v]) => v.on && v.clave);
+    let sinFecha = 0;
+    for (let i = hi + 1; i < filas.length; i++) {
+      const r = filas[i]; if (!r) continue;
+      const suc = String(r[mapa.suc] ?? '').trim();
+      if (!suc || /^total/i.test(suc)) continue;
+      const q = {}; let algo = 0;
+      claves.forEach(([j, v]) => { const n = typeof r[j] === 'number' ? r[j] : parseFloat(String(r[j] ?? '').replace(/,/g, '')); if (isFinite(n) && n) { q[v.clave] = (q[v.clave] || 0) + n; algo++; } });
+      if (!algo) continue;
+      const entrega = mapa.entrega >= 0 ? fechaDe(r[mapa.entrega]) : null;
+      let carga = mapa.carga >= 0 ? fechaDe(r[mapa.carga]) : null;
+      if (!carga && entrega) carga = T.sumar(entrega, -(+libro.diasAntes || 0));
+      if (!carga) { sinFecha++; continue; }
+      out.push({ suc, ruta: mapa.ruta >= 0 ? String(r[mapa.ruta] ?? '').trim() : '', entrega: entrega || carga, carga, q });
+    }
+    if (sinFecha) avisos.push(sinFecha + ' fila(s) con pedido pero sin fecha quedaron fuera.');
+    return { lineas: out, claves: [...new Set(claves.map(([, v]) => v.clave))], avisos };
+  }
+  function pintarImportar() {
+    const el = $('#t-importar');
+    const zona = `<div class="zona" id="impZona"><b>Suelta aquí el Excel de la cadena</b><br>o haz clic para buscarlo<input type="file" id="impFile" accept=".xlsx,.xls,.xlsm" hidden></div><p class="msg" id="impMsg"></p>`;
+    if (!libro) { el.innerHTML = `<div class="card"><h2>Importar el pedido de la cadena</h2><p class="sub">Leo la hoja, encuentro el encabezado y te propongo qué columnas traer. Tú confirmas antes de guardar.</p>${zona}</div>`; enlazarZona(); return; }
+    const { filas, hi, mapa } = libro, H = filas[hi] || [];
+    const opt = (sel) => `<option value="-1">— no viene —</option>` + H.map((h, j) => h == null || h === '' ? '' : `<option value="${j}"${j === sel ? ' selected' : ''}>${esc(h)}</option>`).join('');
+    const prev = leerLineas(), L = prev.lineas, ts = T.lista();
+    const porDia = {}; L.forEach((l) => { porDia[l.carga] = (porDia[l.carga] || 0) + 1; });
+    const tot = {}; L.forEach((l) => Object.entries(l.q).forEach(([c, n]) => { tot[c] = (tot[c] || 0) + n; }));
+    const rts = [...new Set(L.map((l) => l.ruta).filter(Boolean))];
+    el.innerHTML = `
+      <div class="card">
+        <h2>${esc(libro.nombre)}</h2>
+        ${libro.titulo ? `<p class="sub">${esc(libro.titulo)}</p>` : ''}
+        <div class="grid4">
+          <label class="campo">Hoja<select id="impHoja">${libro.wb.SheetNames.map((n) => `<option${n === libro.hoja ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+          <label class="campo">Fila del encabezado<input id="impHi" type="number" min="1" value="${hi + 1}"></label>
+          <label class="campo">Tienda / sucursal<select data-m="suc">${opt(mapa.suc)}</select></label>
+          <label class="campo">Ruta / vendedor<select data-m="ruta">${opt(mapa.ruta)}</select></label>
+          <label class="campo">Fecha de entrega<select data-m="entrega">${opt(mapa.entrega)}</select></label>
+          <label class="campo">Fecha de carga<select data-m="carga">${opt(mapa.carga)}</select></label>
+          ${mapa.carga < 0 ? `<label class="campo">Sin fecha de carga: cargar días antes de la entrega<input id="impAntes" type="number" min="0" value="${libro.diasAntes}"></label>` : ''}
+        </div>
+        <h2 style="margin-top:14px">Columnas de producto</h2>
+        <p class="sub">Marca las que se importan y escribe la clave con que se produce (p. ej. MG4D en domo → MG4).</p>
+        <table class="tb" style="width:auto"><thead><tr><th class="c">Traer</th><th>Columna del Excel</th><th>Clave</th><th class="r">Total</th></tr></thead><tbody>
+          ${H.map((h, j) => { if (h == null || h === '' || [mapa.suc, mapa.ruta, mapa.entrega, mapa.carga].includes(j)) return ''; const v = mapa.claves[j] || { on: false, clave: String(h).trim().toUpperCase() }; const nums = filas.slice(hi + 1).filter((r) => r && typeof r[j] === 'number').length; if (!nums || pareceFecha(filas, hi, j)) return ''; return `<tr><td class="c"><input type="checkbox" data-con="${j}"${v.on ? ' checked' : ''}></td><td>${esc(h)}</td><td><input class="tx" data-cnom="${j}" value="${esc(v.clave)}" style="width:90px"></td><td class="r">${v.on ? fmt(tot[v.clave], 0) : ''}</td></tr>`; }).join('')}
+        </tbody></table>
+        <div class="kpis" style="margin-top:12px"><div class="kpi"><small>Líneas</small><b>${fmt(L.length, 0)}</b></div><div class="kpi"><small>Días de carga</small><b>${Object.keys(porDia).length}</b></div><div class="kpi"><small>Rutas</small><b>${rts.length}</b></div>${Object.entries(tot).map(([c, n]) => `<div class="kpi"><small>${esc(c)}</small><b>${fmt(n, 0)}</b></div>`).join('')}</div>
+        ${prev.avisos.map((a) => `<div class="aviso">${esc(a)}</div>`).join('')}
+        ${mapa.ruta < 0 ? '<div class="aviso">Sin columna de ruta/vendedor no habrá aviso por ruta en Resumen Rutas.</div>' : ''}
+        <div class="fila" style="margin-top:8px">
+          <label class="campo" style="flex-direction:row;align-items:center;gap:8px">Guardar en<select id="impDest"><option value="__nueva">Nueva temporada</option>${ts.map((x) => `<option value="${x.id}"${temp() && x.id === temp().id && !(x.lineas || []).length ? ' selected' : ''}>${esc(x.nombre)} (reemplaza su pedido)</option>`).join('')}</select></label>
+          <button class="btn" id="impGuardar"${L.length ? '' : ' disabled'}>Importar ${fmt(L.length, 0)} líneas</button>
+          <button class="btn sec" id="impOtro">Otro archivo</button>
+        </div>
+      </div>
+      <div class="card"><h2>Vista previa</h2><div class="tbox"><table class="tb"><thead><tr><th>Tienda</th><th>Ruta</th><th>Entrega</th><th>Carga</th>${Object.keys(tot).map((c) => `<th class="r">${esc(c)}</th>`).join('')}</tr></thead><tbody>
+        ${L.slice(0, 80).map((l) => `<tr><td>${esc(l.suc)}</td><td>${esc(l.ruta)}</td><td>${T.corta(l.entrega)}</td><td>${T.corta(l.carga)}</td>${Object.keys(tot).map((c) => `<td class="r">${l.q[c] ? fmt(l.q[c], 0) : ''}</td>`).join('')}</tr>`).join('')}
+        ${L.length > 80 ? `<tr><td colspan="9" class="muted">… y ${L.length - 80} líneas más</td></tr>` : ''}</tbody></table></div></div>`;
+    $('#impHoja').onchange = (e) => cambiarHoja(e.target.value);
+    $('#impHi').onchange = (e) => { const i = Math.max(0, (+e.target.value || 1) - 1); libro.hi = i; libro.mapa = mapaInicial(libro.filas, i); pintarImportar(); };
+    $$('[data-m]', el).forEach((s) => { s.onchange = () => { libro.mapa[s.dataset.m] = +s.value; pintarImportar(); }; });
+    if ($('#impAntes')) $('#impAntes').onchange = (e) => { libro.diasAntes = +e.target.value || 0; pintarImportar(); };
+    $$('[data-con]', el).forEach((i) => { i.onchange = () => { const j = i.dataset.con; const v = libro.mapa.claves[j] || { clave: String(H[j]).trim().toUpperCase() }; v.on = i.checked; libro.mapa.claves[j] = v; pintarImportar(); }; });
+    $$('[data-cnom]', el).forEach((i) => { i.onchange = () => { const j = i.dataset.cnom; const v = libro.mapa.claves[j] || { on: true }; v.clave = i.value.trim().toUpperCase(); libro.mapa.claves[j] = v; pintarImportar(); }; });
+    $('#impOtro').onclick = () => { libro = null; pintarImportar(); };
+    $('#impGuardar').onclick = () => {
+      const d = $('#impDest').value;
+      let t = d === '__nueva' ? null : JSON.parse(JSON.stringify(T.porId(d)));
+      if (!t) {
+        const m = (libro.titulo || '').match(/temporada[^·]*/i);
+        t = T.nueva({ nombre: (m ? m[0] : libro.nombre.replace(/\.[^.]+$/, '')).replace(/\s*-[^-]+-\s*$/, '').replace(/\s+/g, ' ').trim().slice(0, 60) });
+        const cad = (libro.titulo || '').match(/-\s*([A-ZÁÉÍÓÚÑ ]{4,})\s*-/); if (cad) t.cadena = cad[1].trim().replace(/\b\w+/g, (w) => w[0] + w.slice(1).toLowerCase());
+      } else if ((t.lineas || []).length && !confirm('Se reemplaza el pedido de «' + t.nombre + '» (' + t.lineas.length + ' líneas). El programa de producción se queda. ¿Seguir?')) return;
+      t.lineas = L; t.claves = prev.claves;
+      t.programadas = (t.programadas || []).filter((c) => t.claves.includes(c));
+      t.import = { archivo: libro.nombre, hoja: libro.hoja, fecha: new Date().toISOString() };
+      if (!t.rutaCedi) { const rc = rts.find((x) => /parramos|cedi|central|bodega/i.test(x)); if (rc) t.rutaCedi = rc; }
+      if (!(t.rutasAparte || []).length && t.rutaCedi) t.rutasAparte = [t.rutaCedi];
+      guardar(t); UI.sel = t.id; UI.tab = 'temp'; guardaUI(); libro = null;
+      toast('Importadas ' + L.length + ' líneas en «' + t.nombre + '». Revisa las claves y marca cuáles llevan programa propio.', 6500);
+      pintar();
+    };
+  }
+  function enlazarZona() {
+    const z = $('#impZona'), f = $('#impFile'); if (!z) return;
+    z.onclick = () => f.click();
+    f.onchange = () => { if (f.files[0]) abrirLibro(f.files[0]); };
+    z.ondragover = (e) => { e.preventDefault(); z.classList.add('sobre'); };
+    z.ondragleave = () => z.classList.remove('sobre');
+    z.ondrop = (e) => { e.preventDefault(); z.classList.remove('sobre'); const x = e.dataTransfer.files[0]; if (x) abrirLibro(x); };
+  }
+
+  /* ---------- pestaña Programa ---------- */
+  function pintarProg() {
+    const t = temp(), el = $('#t-prog');
+    if (!t || !(t.claves || []).length) { el.innerHTML = '<div class="card"><p class="muted">Importa el pedido de la temporada primero.</p></div>'; return; }
+    const prs = t.programadas || [];
+    const opciones = [...prs, '__otras'];
+    if (!opciones.includes(UI.clave)) UI.clave = opciones[0];
+    const barra = `<div class="tabs" style="margin-top:0">${prs.map((c) => `<button data-cl="${esc(c)}" aria-selected="${UI.clave === c}">${esc(c)}</button>`).join('')}<button data-cl="__otras" aria-selected="${UI.clave === '__otras'}">Claves sin programa (${(t.claves || []).filter((c) => !prs.includes(c)).length})</button></div>`;
+    if (UI.clave === '__otras') { el.innerHTML = barra + otras(t); enlazarBarra(el); return; }
+    const c = UI.clave, S = T.simular(t, c), r = T.rango(t), em = T.edadMax(t, c), h = T.hoy();
+    const prog = (t.prog || {})[c] || {};
+    // Días a mostrar: desde lo más temprano que se podría producir hasta la última carga.
+    const desde = [r ? T.sumar(r.desde, -em) : h, ...Object.keys(prog)].sort()[0], hasta = r ? r.hasta : desde;
+    const porF = {}; S.dias.forEach((d) => { porF[d.f] = d; });
+    const sug = T.sugerir(t, c, null), sugH = T.sugerir(t, c, h);
+    const Ssug = T.simular(t, c, sug.prog);
+    const filas = [];
+    for (let f = desde; f <= hasta; f = T.sumar(f, 1)) filas.push(f);
+    const kpi = (k, v, cl) => `<div class="kpi"><small>${k}</small><b class="${cl || ''}">${v}</b></div>`;
+    const avisos = [];
+    if (S.tot.falta) avisos.push(`<div class="aviso r">Faltan ${fmt(S.tot.falta, 0)} unidades para cubrir las cargas: revisa los días en rojo.</div>`);
+    if (S.tot.vencido) avisos.push(`<div class="aviso r">Se vencerían ${fmt(S.tot.vencido, 0)} unidades antes de cargarse.</div>`);
+    if (S.tot.viejo) avisos.push(`<div class="aviso">${S.tot.viejo} día(s) cargan producto con más de ${em} días (edad máx. al cargar).</div>`);
+    const sugFalta = Object.values(sug.falta).reduce((a, b) => a + b, 0);
+    el.innerHTML = barra + `
+      <div class="card">
+        <div class="fila" style="justify-content:space-between">
+          <div><h2>${esc(c)} · Programa de producción</h2><p class="sub" style="margin:0">QQ por día de producción. Lo hecho un día se puede cargar ${T.desfase(t) === 1 ? 'desde el día siguiente' : T.desfase(t) + ' días después'}; se carga primero lo más viejo. ${fmt(S.u, 0)} unidades por QQ · vence a los ${S.vence} días · edad máx. al cargar ${em} días${T.capQQ(t, c) ? ' · capacidad ' + T.capQQ(t, c) + ' QQ/día' : ''}.</p></div>
+          <div class="fila"><button class="btn sec" id="pSugH" title="Deja igual lo de antes de hoy y propone desde hoy">Sugerido desde hoy</button><button class="btn sec" id="pSug">Sugerido completo</button><button class="btn sec" id="pLimpiar">Limpiar</button></div>
+        </div>
+        <div class="kpis">${kpi('QQ programados', fmt(S.tot.qq, 1))}${kpi('Unidades producidas', fmt(S.tot.prod, 0))}${kpi('Pedido', fmt(S.tot.pedido, 0))}${kpi('Faltante', fmt(S.tot.falta, 0), S.tot.falta ? 'neg' : '')}${kpi('Sobrante al final', fmt(S.tot.sobra, 0), S.tot.sobra > S.u * 3 ? 'warn' : '')}${kpi('Vencido', fmt(S.tot.vencido, 0), S.tot.vencido ? 'neg' : '')}</div>
+        <p class="msg" style="margin:0 0 10px">Sugerido completo: ${fmt(Ssug.tot.qq, 1)} QQ, sobrante ${fmt(Ssug.tot.sobra, 0)} u${sugFalta ? `, <span style="color:var(--rz-crit)">no alcanza la capacidad: faltan ${fmt(sugFalta, 0)} u</span>` : ''}. Produce lo más tarde posible para que llegue fresco, sin pasar la capacidad ni la edad máxima.</p>
+        ${avisos.join('')}
+        <div class="tbox tabla-dias"><table class="tb"><thead><tr><th>Día</th><th class="r">QQ a producir</th><th class="r">Sugerido</th><th class="r">Unidades producidas</th><th class="r">Carga del día</th><th class="r">Despachado</th><th class="r">Falta</th><th class="r">OH al cierre</th><th class="r">Edad lote cargado</th><th class="r">Vencido</th></tr></thead><tbody>
+          ${filas.map((f) => { const d = porF[f] || { qq: 0, prod: 0, pedido: 0, desp: 0, falta: 0, oh: null }; const sp = !T.produce(t, f); return `<tr class="${f === h ? 'hoy' : ''}${sp ? ' sinp' : ''}"><td>${fLarga(f)}${sp ? ' <span class="pill">no se produce</span>' : ''}</td>
+            <td class="r"><input class="num" data-qq="${f}" value="${prog[f] != null && prog[f] !== 0 ? prog[f] : ''}"></td>
+            <td class="r gr">${sug.prog[f] ? fmt(sug.prog[f], 1) : ''}</td>
+            <td class="r">${d.prod ? fmt(d.prod, 0) : ''}</td><td class="r b">${d.pedido ? fmt(d.pedido, 0) : ''}</td><td class="r">${d.desp ? fmt(d.desp, 0) : ''}</td>
+            <td class="r ${d.falta ? 'neg b' : ''}">${d.falta ? fmt(d.falta, 0) : ''}</td><td class="r">${d.oh != null ? fmt(d.oh, 0) : ''}</td>
+            <td class="r ${d.viejo ? 'warn b' : ''}">${d.edad != null ? d.edad + ' d' : ''}</td><td class="r ${d.vencido ? 'neg' : ''}">${d.vencido ? fmt(d.vencido, 0) : ''}</td></tr>`; }).join('')}
+          <tr class="tot"><td>Total</td><td class="r">${fmt(S.tot.qq, 1)}</td><td class="r">${fmt(Ssug.tot.qq, 1)}</td><td class="r">${fmt(S.tot.prod, 0)}</td><td class="r">${fmt(S.tot.pedido, 0)}</td><td class="r">${fmt(S.tot.desp, 0)}</td><td class="r">${fmt(S.tot.falta, 0)}</td><td class="r">${fmt(S.tot.sobra, 0)}</td><td></td><td class="r">${fmt(S.tot.vencido, 0)}</td></tr>
+        </tbody></table></div>
+      </div>`;
+    enlazarBarra(el);
+    const setProg = (fn) => { const x = JSON.parse(JSON.stringify(temp())); x.prog = x.prog || {}; x.prog[c] = x.prog[c] || {}; fn(x.prog[c]); guardar(x); pintarProg(); };
+    $$('[data-qq]', el).forEach((i) => { i.onchange = () => setProg((m) => { const v = parseFloat(String(i.value).replace(',', '.')); if (isFinite(v) && v > 0) m[i.dataset.qq] = v; else delete m[i.dataset.qq]; }); });
+    $('#pSug').onclick = () => { if (Object.keys(prog).length && !confirm('¿Reemplazar todo el programa de ' + c + ' por el sugerido?')) return; setProg((m) => { Object.keys(m).forEach((k) => delete m[k]); Object.assign(m, sug.prog); }); };
+    $('#pSugH').onclick = () => { if (!confirm('¿Reemplazar el programa de ' + c + ' desde hoy (' + T.corta(h) + ') por el sugerido? Lo de días anteriores se queda.')) return;
+      // Lo ya producido cuenta: el sugerido desde hoy se calcula sobre lo que falta después de lo de antes.
+      const x = JSON.parse(JSON.stringify(temp())); const antes = {}; Object.entries((x.prog || {})[c] || {}).forEach(([f, v]) => { if (f < h) antes[f] = v; });
+      const S0 = T.simular(x, c, antes); const dem = {}; S0.dias.forEach((d) => { if (d.f >= h && d.falta) dem[d.f] = d.falta; });
+      const resto = T.demanda(x, c); Object.keys(resto).forEach((f) => { if (f > (S0.dias.at(-1) || { f: '' }).f) dem[f] = resto[f]; });
+      const tmp = { ...x, lineas: Object.entries(dem).map(([f, n]) => ({ carga: f, q: { [c]: n } })) };
+      const g = T.sugerir(tmp, c, h);
+      setProg((m) => { Object.keys(m).forEach((k) => { if (k >= h) delete m[k]; }); Object.assign(m, g.prog); });
+    };
+    $('#pLimpiar').onclick = () => { if (confirm('¿Borrar el programa de ' + c + '?')) setProg((m) => Object.keys(m).forEach((k) => delete m[k])); };
+    void sugH;
+  }
+  function otras(t) {
+    const cs = (t.claves || []).filter((c) => !T.esProgramada(t, c));
+    if (!cs.length) return '<div class="card"><p class="muted">Todas las claves llevan programa propio.</p></div>';
+    const m = {}; cs.forEach((c) => { Object.entries(T.prodDe(t, c)).forEach(([f, qq]) => { (m[f] = m[f] || {})[c] = qq; }); });
+    const fs = Object.keys(m).sort(), h = T.hoy();
+    return `<div class="card"><h2>Producción calculada de las claves sin programa</h2><p class="sub">Lo que se carga cada día se produce ${T.desfase(t) === 1 ? 'el día anterior' : T.desfase(t) + ' días antes'}, en QQ al medio quintal de arriba. Esto es lo que pasa a la tarjeta de temporada de Control Producción.</p>
+      <div class="tbox"><table class="tb" style="width:auto"><thead><tr><th>Día de producción</th>${cs.map((c) => `<th class="r">${esc(c)} QQ</th><th class="r">${esc(c)} u</th>`).join('')}</tr></thead><tbody>
+      ${fs.map((f) => `<tr class="${f === h ? 'hoy' : ''}"><td>${fLarga(f)}</td>${cs.map((c) => `<td class="r b">${m[f][c] ? fmt(m[f][c], 1) : ''}</td><td class="r gr">${m[f][c] ? fmt(T.demanda(t, c)[T.sumar(f, T.desfase(t))] || 0, 0) : ''}</td>`).join('')}</tr>`).join('')}
+      <tr class="tot"><td>Total</td>${cs.map((c) => `<td class="r">${fmt(Object.values(T.prodDe(t, c)).reduce((a, b) => a + b, 0), 1)}</td><td class="r">${fmt(T.totalClave(t, c), 0)}</td>`).join('')}</tr></tbody></table></div></div>`;
+  }
+  function enlazarBarra(el) { $$('[data-cl]', el).forEach((b) => { b.onclick = () => { UI.clave = b.dataset.cl; guardaUI(); pintarProg(); }; }); }
+
+  /* ---------- pestaña Resumen ---------- */
+  function filtroDe(t) {
+    const ap = new Set(t.rutasAparte || []);
+    if (UI.filtro === 'todas') return null;
+    if (UI.filtro === '__sin') return (l) => !ap.has(l.ruta);
+    return (l) => l.ruta === UI.filtro;
+  }
+  function pintarResumen() {
+    const t = temp(), el = $('#t-resumen');
+    if (!t || !(t.lineas || []).length) { el.innerHTML = '<div class="card"><p class="muted">Importa el pedido de la temporada primero.</p></div>'; return; }
+    const ap = t.rutasAparte || [];
+    if (UI.filtro !== 'todas' && UI.filtro !== '__sin' && !T.rutas(t).includes(UI.filtro)) UI.filtro = 'todas';
+    const fil = filtroDe(t), L = (t.lineas || []).filter((l) => !fil || fil(l)), cs = t.claves || [];
+    const enQQ = UI.unidad === 'q', val = (c, n) => enQQ ? fmt(n / T.uxq(t, c), 1) : fmt(n, 0);
+    const suma = (ls) => { const q = {}; ls.forEach((l) => cs.forEach((c) => { const n = +(l.q || {})[c] || 0; if (n) q[c] = (q[c] || 0) + n; })); return q; };
+    const tot = suma(L);
+    const fila = (label, q, extra) => `<tr${extra || ''}><td>${label}</td>${cs.map((c) => `<td class="r${q[c] ? ' b' : ' gr'}">${q[c] ? val(c, q[c]) : ''}</td>`).join('')}</tr>`;
+    const cab = (t1) => `<thead><tr><th>${t1}</th>${cs.map((c) => `<th class="r">${esc(c)}${enQQ ? ' QQ' : ''}</th>`).join('')}</tr></thead>`;
+    let cuerpo = '';
+    if (UI.vista === 'dia') {
+      const g = {}; L.forEach((l) => { (g[l.carga] = g[l.carga] || []).push(l); });
+      const h = T.hoy();
+      cuerpo = `<div class="tbox"><table class="tb">${cab('Día de carga')}<tbody>${Object.keys(g).sort().map((f) => fila(fLarga(f) + ` <span class="muted">· ${g[f].length} tiendas</span>`, suma(g[f]), f === h ? ' class="hoy"' : '')).join('')}${fila('Total', tot, ' class="tot"')}</tbody></table></div>`;
+    } else if (UI.vista === 'ruta') {
+      const g = {}; L.forEach((l) => { (g[l.ruta || '(sin ruta)'] = g[l.ruta || '(sin ruta)'] || []).push(l); });
+      cuerpo = `<div class="tbox"><table class="tb">${cab('Ruta / vendedor')}<tbody>${Object.keys(g).sort((a, b) => a.localeCompare(b, 'es')).map((r) => fila(esc(r) + (ap.includes(r) ? ' <span class="pill a">aparte</span>' : '') + ` <span class="muted">· ${g[r].length} entregas</span>`, suma(g[r]))).join('')}${fila('Total', tot, ' class="tot"')}</tbody></table></div>`;
+    } else {
+      const g = {}; L.forEach((l) => { (g[l.carga] = g[l.carga] || []).push(l); });
+      const h = T.hoy();
+      cuerpo = Object.keys(g).sort().map((f) => {
+        const pr = {}; g[f].forEach((l) => { (pr[l.ruta || '(sin ruta)'] = pr[l.ruta || '(sin ruta)'] || []).push(l); });
+        return `<details class="dia"${f === h ? ' open' : ''}><summary>${fLarga(f)} <span class="muted">${Object.keys(pr).length} rutas · ${g[f].length} tiendas</span> ${cs.map((c) => { const n = suma(g[f])[c]; return n ? `<span class="pill">${esc(c)} ${val(c, n)}</span>` : ''; }).join(' ')}</summary><div class="in">
+          ${Object.keys(pr).sort((a, b) => a.localeCompare(b, 'es')).map((r) => `<table class="tb" style="margin-top:8px">${cab('<b>' + esc(r) + '</b>' + (ap.includes(r) ? ' <span class="pill a">aparte</span>' : ''))}<tbody>${pr[r].map((l) => fila(esc(l.suc) + (l.entrega !== l.carga ? ` <span class="muted">· entrega ${T.corta(l.entrega)}</span>` : ''), l.q)).join('')}${pr[r].length > 1 ? fila('Total ' + esc(r), suma(pr[r]), ' class="tot"') : ''}</tbody></table>`).join('')}</div></details>`;
+      }).join('');
+    }
+    el.innerHTML = `<div class="card">
+      <div class="fila" style="justify-content:space-between;margin-bottom:10px">
+        <div class="seg" id="rVista"><button data-v="dia" class="${UI.vista === 'dia' ? 'on' : ''}">Por día</button><button data-v="ruta" class="${UI.vista === 'ruta' ? 'on' : ''}">Por ruta</button><button data-v="detalle" class="${UI.vista === 'detalle' ? 'on' : ''}">Día · ruta · tienda</button></div>
+        <div class="fila"><select id="rFiltro"><option value="todas">Todas las rutas</option>${ap.length ? `<option value="__sin"${UI.filtro === '__sin' ? ' selected' : ''}>Sin ${esc(ap.join(', '))}</option>` : ''}${T.rutas(t).map((r) => `<option value="${esc(r)}"${UI.filtro === r ? ' selected' : ''}>Solo ${esc(r)}</option>`).join('')}</select>
+        <div class="seg" id="rUni"><button data-u="u" class="${!enQQ ? 'on' : ''}">Unidades</button><button data-u="q" class="${enQQ ? 'on' : ''}">QQ</button></div></div>
+      </div>
+      <div class="kpis">${cs.map((c) => `<div class="kpi"><small>${esc(c)}${enQQ ? ' QQ' : ''}</small><b>${tot[c] ? val(c, tot[c]) : '0'}</b></div>`).join('')}</div>
+      ${cuerpo}</div>`;
+    $$('#rVista button').forEach((b) => { b.onclick = () => { UI.vista = b.dataset.v; guardaUI(); pintarResumen(); }; });
+    $$('#rUni button').forEach((b) => { b.onclick = () => { UI.unidad = b.dataset.u; guardaUI(); pintarResumen(); }; });
+    $('#rFiltro').onchange = (e) => { UI.filtro = e.target.value; guardaUI(); pintarResumen(); };
+  }
+
+  /* ---------- pestaña CEDI de la cadena ---------- */
+  function capacidades() {
+    const m = { ...USCalc.CAP_INICIAL };
+    if (window.RZRend) RZRend.filas().forEach((f) => { if (!f.cliente && +f.bxp > 0) { m[f.clave] = +f.bxp; String(f.alias || '').split(/[,;]/).map((x) => x.trim()).filter(Boolean).forEach((a) => { if (!(a in m)) m[a] = +f.bxp; }); } });
+    return m;
+  }
+  function envioCedi(t, carga) {
+    const L = (t.lineas || []).filter((l) => l.ruta === t.rutaCedi && l.carga === carga).sort((a, b) => a.suc.localeCompare(b.suc, 'es'));
+    const lineas = [];
+    L.forEach((l, i) => Object.entries(l.q || {}).forEach(([c, n]) => { if (+n) lineas.push({ fecha: l.entrega || carga, ruta: 'CEDI', codigo: c, tipo: 'Normal', cliente: String(i + 1), nombre: l.suc, cantidad: +n }); }));
+    if (!lineas.length) return null;
+    const E = USCalc.armar(lineas, { rutas: ['CEDI'], cap: capacidades(), viaje: USCalc.PARR_X_VIAJE });
+    if (E.vacio) return null;
+    E.sinCodigo = true;
+    E.titulo = ((t.cadena || t.nombre || 'Cadena') + ' CEDI').toUpperCase();
+    E.carga = carga;
+    return E;
+  }
+  const nombrePdf = (t, E) => { const [y, m, d] = E.fecha.split('-'); return m + '_' + d + '_' + y + ' ' + (t.cadena || t.nombre || 'Cadena') + ' CEDI.pdf'; };
+  function pintarCedi() {
+    const t = temp(), el = $('#t-cedi');
+    if (!t) { el.innerHTML = ''; return; }
+    if (!t.rutaCedi) { el.innerHTML = '<div class="card"><h2>CEDI de la cadena</h2><p class="sub">En la pestaña Temporada elige qué ruta es el CEDI de la cadena (p. ej. PARRAMOS para La Bodegona). Con eso armo el PDF de control de salida como el de UniSuper: cuadros por tienda y resumen por clave en parrillas.</p></div>'; return; }
+    const fs = [...new Set((t.lineas || []).filter((l) => l.ruta === t.rutaCedi).map((l) => l.carga))].sort(), h = T.hoy();
+    el.innerHTML = `<div class="card"><h2>${esc(t.rutaCedi)} · CEDI de ${esc(t.cadena || t.nombre)}</h2><p class="sub">Un PDF por día de carga: cuadros por tienda y el resumen por clave dos veces para cortar (parrillas de Rendimientos y capacidades).</p>
+      <table class="tb"><thead><tr><th>Carga</th><th>Entrega</th><th class="r">Tiendas</th>${(t.claves || []).map((c) => `<th class="r">${esc(c)}</th>`).join('')}<th class="r">Parrillas</th><th></th></tr></thead><tbody>
+      ${fs.map((f) => { const E = envioCedi(t, f); if (!E) return ''; const q = {}; E.resumen.forEach((r) => { q[r.it] = r.enviar; }); return `<tr class="${f === h ? 'hoy' : ''}"><td>${fLarga(f)}</td><td>${T.corta(E.fecha)}</td><td class="r">${E.tiendas.length}</td>${(t.claves || []).map((c) => `<td class="r">${q[c] ? fmt(q[c], 0) : ''}</td>`).join('')}<td class="r b">${fmt(E.parrillas, 0)}</td><td><button class="btn mini" data-pdf="${f}">PDF</button></td></tr>${E.avisos.filter((a) => a.t === 'r').map((a) => `<tr><td colspan="9"><div class="aviso r" style="margin:0">${esc(a.m)}</div></td></tr>`).join('')}`; }).join('')}
+      </tbody></table></div>`;
+    $$('[data-pdf]', el).forEach((b) => { b.onclick = () => {
+      const E = envioCedi(t, b.dataset.pdf); if (!E) return;
+      const doc = USCalc.pdf(E, window.jspdf.jsPDF), nombre = nombrePdf(t, E);
+      const blob = doc.output('blob'), url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+      window.open(url, '_blank'); setTimeout(() => URL.revokeObjectURL(url), 60000);
+      toast('PDF listo: ' + nombre);
+    }; });
+  }
+
+  /* ---------- resumen para la tarjeta del Centro ---------- */
+  function publicar() {
+    const h = T.hoy(), act = T.lista().filter((t) => { const r = T.rango(t); return t.activa !== false && r && r.hasta >= h; });
+    const datos = { temporadas: act.map((t) => {
+      const r = T.rango(t);
+      const prodHoy = (t.claves || []).map((c) => ({ clave: c, qq: T.prodDe(t, c)[h] || 0 })).filter((x) => x.qq);
+      const cargaHoy = {}; (t.lineas || []).filter((l) => l.carga === h).forEach((l) => Object.entries(l.q || {}).forEach(([c, n]) => { cargaHoy[c] = (cargaHoy[c] || 0) + (+n || 0); }));
+      return { nombre: t.nombre, cadena: t.cadena, desde: r && r.desde, hasta: r && r.hasta, prodHoy, cargaHoy, rutasHoy: new Set((t.lineas || []).filter((l) => l.carga === h).map((l) => l.ruta)).size };
+    }), hoy: h };
+    pon('cc.insight.temporadas', { v: 1, app: 'temporadas', actualizado: new Date().toISOString(), datos });
+  }
+
+  /* ---------- general ---------- */
+  const PINTA = { temp: pintarTemp, importar: pintarImportar, prog: pintarProg, resumen: pintarResumen, cedi: pintarCedi };
+  function pintar() {
+    pintarSel();
+    $$('.tabs[role=tablist] button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === UI.tab)));
+    Object.keys(PINTA).forEach((k) => $('#t-' + k).classList.toggle('oculto', k !== UI.tab));
+    const y = window.scrollY; PINTA[UI.tab](); window.scrollTo(0, y);
+    publicar();
+  }
+  $$('.tabs[role=tablist] button').forEach((b) => { b.onclick = () => { UI.tab = b.dataset.tab; guardaUI(); pintar(); }; });
+  window.addEventListener('rz-temp-cambio', () => { if (document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName) && document.activeElement.closest('#t-prog,#t-temp')) return; pintar(); });
+  window.addEventListener('rz-temp', () => pintarSel());
+  window.addEventListener('rz-rend-cambio', () => pintar());
+  pintar();
+  window.Temporadas = { pintar, envioCedi, _abrirLibro: abrirLibro };
+})();

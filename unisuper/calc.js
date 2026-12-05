@@ -127,7 +127,7 @@
     const color = (k, what) => { const c = C[k]; if (what === 'draw') doc.setDrawColor(...c); else if (what === 'fill') doc.setFillColor(...c); else doc.setTextColor(...c); };
     const font = (st, sz) => { doc.setFont('helvetica', st); doc.setFontSize(sz); };
     const fitSize = (txt, st, sz, maxw, min) => { font(st, sz); while (sz > (min || 3) && doc.getTextWidth(txt) > maxw) { sz -= 0.25; font(st, sz); } return sz; };
-    const titulo = 'UNISUPER CD  ' + diaFecha(E.fecha);
+    const titulo = (E.titulo || 'UNISUPER CD') + '  ' + diaFecha(E.fecha);
 
     // Medidas de los cuadros
     const cols = 4, gx = 10, bw = (W - 2 * M - (cols - 1) * gx) / cols, hh = 13, gy = 14, top = 56;
@@ -155,7 +155,7 @@
         const x = M + col * (bw + gx), y = top + row * (bh + gy);
         let nx = x;
         font('normal', 6.5); color('gray'); doc.text(String(idx), nx, y + 9); nx += doc.getTextWidth(String(idx)) + 3;
-        font('bold', 8.5); color('ink'); doc.text(s.cliente, nx, y + 9); nx += doc.getTextWidth(s.cliente) + 3;
+        if (!E.sinCodigo) { font('bold', 8.5); color('ink'); doc.text(s.cliente, nx, y + 9); nx += doc.getTextWidth(s.cliente) + 3; }
         const sz = fitSize(s.nombre, 'normal', 7.6, x + bw - nx, 3.5); font('normal', sz); doc.text(s.nombre, nx, y + 9);
         const y0 = y + hh;
         doc.setLineWidth(0.5); color('line', 'draw');
