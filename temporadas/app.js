@@ -66,7 +66,7 @@
         </tbody></table>
         <p class="msg">Unidades por QQ en blanco = la de Rendimientos y capacidades. Edad máx. al cargar: días desde que se produce hasta que sale, para que la tienda lo reciba con vida.</p>` : '<p class="muted">Importa el Excel para traer las claves.</p>'}
         <div class="grid4" style="margin-top:12px">
-          <label class="campo">Días entre producir y poder cargar<input id="fDesfase" type="number" min="0" value="${T.desfase(t)}"></label>
+          <label class="campo" title="1 = lo que se produce hoy se puede cargar desde mañana. No es la edad máxima.">Días entre producir y poder cargar (normal: 1)<input id="fDesfase" type="number" min="0" max="7" value="${T.desfase(t)}"></label>
           <label class="campo">Redondeo del sugerido (QQ)<select id="fRed">${[1, 0.5, 0.1].map((v) => `<option value="${v}"${T.redondeo(t) === v ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
           <div class="campo">Días que no se produce<div class="chips">${DIAS_CORTO.map((d, i) => `<label class="chip${(P.sinProd || []).includes(i) ? ' on' : ''}"><input type="checkbox" data-sinp="${i}"${(P.sinProd || []).includes(i) ? ' checked' : ''}>${d}</label>`).join('')}</div></div>
         </div>
@@ -257,7 +257,7 @@
   /* Dos productos lado a lado (mitad de pantalla cada uno). Cada mitad tiene su selector de producto:
      con más de dos claves de programa propio, se elige en cada mitad cuál ver. Al escribir no se vuelve a
      dibujar la tabla: solo se actualizan los números que cambian, así nada brinca y el foco se queda. */
-  const COLS_P = [['qq', 'QQ'], ['sug', 'Sug.'], ['prod', 'Producido'], ['pedido', 'Carga'], ['falta', 'Falta'], ['oh', 'OH cierre'], ['edad', 'Edad'], ['venc', 'Vencido']];
+  const COLS_P = [['qq', 'QQ'], ['sug', 'Sug.'], ['prod', 'Producido'], ['pedido', 'Carga'], ['oh', 'OH cierre'], ['falta', 'Falta'], ['edad', 'Edad'], ['venc', 'Vencido']];
   function panelesProg(t) {
     const prs = t.programadas || [], ops = [...prs, '__otras'];
     let P = Array.isArray(UI.paneles) ? UI.paneles.filter((x) => ops.includes(x)) : [];
@@ -297,7 +297,7 @@
       <div class="tbox tabla-dias" style="max-height:calc(100vh - 330px)"><table class="tb"><thead><tr><th>Día</th>${COLS_P.map(([, n]) => `<th class="r">${n}</th>`).join('')}</tr></thead><tbody>
         ${fs.map((f) => `<tr data-f="${f}" class="${f === h ? 'hoy' : ''}${T.produce(t, f) ? '' : ' sinp'}"><td title="${fLarga(f)}${T.produce(t, f) ? '' : ' · no se produce'}">${corta(f)}</td>
           <td class="r"><input class="num" data-qq="${f}" inputmode="decimal" autocomplete="off" value="${prog[f] ? prog[f] : ''}"></td>${COLS_P.slice(1).map(([k]) => `<td class="r" data-k="${k}"></td>`).join('')}</tr>`).join('')}
-        <tr class="tot" data-tot><td>Total</td><td class="r" data-t="qq"></td><td class="r" data-t="sug"></td><td class="r" data-t="prod"></td><td class="r" data-t="pedido"></td><td class="r" data-t="falta"></td><td class="r" data-t="sobra"></td><td></td><td class="r" data-t="venc"></td></tr>
+        <tr class="tot" data-tot><td>Total</td><td class="r" data-t="qq"></td><td class="r" data-t="sug"></td><td class="r" data-t="prod"></td><td class="r" data-t="pedido"></td><td class="r" data-t="sobra"></td><td class="r" data-t="falta"></td><td></td><td class="r" data-t="venc"></td></tr>
       </tbody></table></div></div>`;
   }
   /* Recalcula y escribe solo los números del panel (no toca las casillas). */
@@ -312,7 +312,7 @@
       pon(q('prod'), d.prod ? fmt(d.prod, 0) : '');
       pon(q('pedido'), d.pedido ? fmt(d.pedido, 0) : '', 'b');
       pon(q('falta'), d.falta ? fmt(d.falta, 0) : '', d.falta ? 'neg b' : '');
-      pon(q('oh'), d.oh != null && (d.oh || d.prod || d.pedido) ? fmt(d.oh, 0) : '');
+      pon(q('oh'), d.oh != null && (d.oh || d.prod || d.pedido) ? fmt(d.oh, 0) : '', d.oh < 0 ? 'neg b' : '');
       pon(q('edad'), d.edad != null ? d.edad + ' d' : '', d.viejo ? 'warn b' : '');
       pon(q('venc'), d.vencido ? fmt(d.vencido, 0) : '', d.vencido ? 'neg' : '');
     });
@@ -324,7 +324,9 @@
     const sf = Object.values(sug.falta).reduce((a, b) => a + b, 0);
     box.querySelector('[data-sugtxt]').innerHTML = `Sugerido: ${fmt(Ss.tot.qq, 1)} QQ, sobrante ${fmt(Ss.tot.sobra, 0)} u${sf ? `, <span style="color:var(--rz-crit)">no alcanza la capacidad: faltan ${fmt(sf, 0)} u</span>` : ''}.`;
     const av = [];
-    if (S.tot.falta) av.push(`<div class="aviso r">Faltan ${fmt(S.tot.falta, 0)} u para cubrir las cargas.</div>`);
+    if (S.tot.falta) av.push(`<div class="aviso r">Al final faltan ${fmt(S.tot.falta, 0)} u para cubrir las cargas.</div>`);
+    else if (S.tot.diasFalta) av.push(`<div class="aviso">${S.tot.diasFalta} día(s) no tienen producto listo para toda la carga: lo que falta sale tarde (columna FALTA).</div>`);
+    if (T.desfase(t) > 2) av.push(`<div class="aviso">Lo producido no se puede cargar hasta ${T.desfase(t)} días después (Temporada › Días entre producir y poder cargar). Normalmente es 1.</div>`);
     if (S.tot.vencido) av.push(`<div class="aviso r">Se vencerían ${fmt(S.tot.vencido, 0)} u antes de cargarse.</div>`);
     if (S.tot.viejo) av.push(`<div class="aviso">${S.tot.viejo} día(s) cargan producto de más de ${em} días.</div>`);
     box.querySelector('[data-avisos]').innerHTML = av.join('');

@@ -113,19 +113,25 @@
     return m;
   }
 
-  /** Simulación por lotes, primero en entrar primero en salir. Cada día: se cargan los pedidos con los
-      lotes más viejos que ya se pueden cargar, entra la producción del día y se tira lo que llegó al vencimiento. */
+  /** Simulación día por día.
+      OH cierre = OH del día anterior + producido − carga del día − vencido (puede quedar negativo: es lo que falta).
+      Por dentro se llevan los lotes (primero en entrar, primero en salir) solo para saber la edad de lo que se carga
+      y qué se vence. Lo hecho un día no se puede cargar antes de "desfase" días; si ese día no hay producto listo
+      para toda la carga, lo que no salió queda en FALTA y se carga en cuanto haya (FALTA acumulado). */
   function simular(t, c, prog) {
     prog = prog || prodDe(t, c);
     const dem = demanda(t, c), u = uxq(t, c), d = desfase(t), vu = vence(t, c), em = edadMax(t, c);
     const fs = [...Object.keys(dem), ...Object.keys(prog)].sort();
-    if (!fs.length) return { dias: [], tot: { prod: 0, desp: 0, pedido: 0, falta: 0, vencido: 0, sobra: 0, viejo: 0 } };
+    if (!fs.length) return { dias: [], tot: { prod: 0, desp: 0, pedido: 0, falta: 0, vencido: 0, sobra: 0, viejo: 0, qq: 0, diasFalta: 0 } };
     const desde = fs[0], hasta = fs[fs.length - 1];
-    let lotes = []; const dias = []; const tot = { prod: 0, desp: 0, pedido: 0, falta: 0, vencido: 0, sobra: 0, viejo: 0, qq: 0 };
+    let lotes = [], pend = 0, oh = 0; const dias = [];
+    const tot = { prod: 0, desp: 0, pedido: 0, falta: 0, vencido: 0, sobra: 0, viejo: 0, qq: 0, diasFalta: 0 };
     for (let f = desde; f <= hasta; f = sumar(f, 1)) {
-      const ohIni = lotes.reduce((a, l) => a + l.n, 0);
-      // carga del día
-      let pide = dem[f] || 0, desp = 0, edad = null;
+      const ohIni = oh;
+      const qq = num(prog[f]), prod = Math.round(qq * u), pedido = dem[f] || 0;
+      if (prod) lotes.push({ f, n: prod });
+      // Carga del día más lo atrasado, con lo que ya tiene los días para cargarse (lo más viejo primero).
+      let pide = pend + pedido, desp = 0, edad = null;
       for (const l of lotes) {
         if (!pide) break;
         if (entre(l.f, f) < d || !l.n) continue;
@@ -133,18 +139,17 @@
         const e = entre(l.f, f); if (edad == null || e > edad) edad = e;
       }
       lotes = lotes.filter((l) => l.n > 0);
-      // producción del día
-      const qq = num(prog[f]), prod = Math.round(qq * u);
-      if (prod) lotes.push({ f, n: prod });
-      // vencido al cierre del día
+      pend = pide;
+      // Lo que cumple el vencimiento al cierre del día se tira.
       let venc = 0; lotes = lotes.filter((l) => { if (entre(l.f, f) >= vu) { venc += l.n; return false; } return true; });
-      const oh = lotes.reduce((a, l) => a + l.n, 0);
-      const listos = lotes.filter((l) => entre(l.f, sumar(f, 1)) >= d).reduce((a, l) => a + l.n, 0);
-      const masViejo = lotes.length ? entre(lotes[0].f, f) : null;
-      dias.push({ f, qq, prod, pedido: dem[f] || 0, desp, falta: pide, ohIni, oh, listos, vencido: venc, edad, masViejo, viejo: edad != null && edad > em });
-      tot.prod += prod; tot.qq += qq; tot.desp += desp; tot.pedido += dem[f] || 0; tot.falta += pide; tot.vencido += venc; if (edad != null && edad > em) tot.viejo++;
+      oh = ohIni + prod - pedido - venc;
+      dias.push({ f, qq, prod, pedido, desp, falta: pend, ohIni, oh, vencido: venc, edad, viejo: edad != null && edad > em });
+      tot.prod += prod; tot.qq += qq; tot.desp += desp; tot.pedido += pedido; tot.vencido += venc;
+      if (pend) tot.diasFalta++;
+      if (edad != null && edad > em) tot.viejo++;
     }
-    tot.sobra = lotes.reduce((a, l) => a + l.n, 0);
+    tot.falta = pend;
+    tot.sobra = Math.max(0, oh);
     return { dias, tot, u, desfase: d, vence: vu, edadMax: em };
   }
 
