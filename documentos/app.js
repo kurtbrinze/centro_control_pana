@@ -533,7 +533,98 @@
     const m = $('#cMsg');
     const semanales = pendientes.some((r) => r.guardado && (r.tipo === 'bodega' || r.tipo === 'despacho'));
     m.className = 'msg';
-    m.innerHTML = `${ok} ${ok === 1 ? 'archivo guardado' : 'archivos guardados'}.` + (semanales ? ' Pedidos lee los crudos semanales al abrirlo en esta laptop; después aplica los promedios en Producción → Promedios.' : '');
+    let notaProm = '';
+    if (semanales) {
+      const rs = pendientes.filter((r) => r.guardado && (r.tipo === 'bodega' || r.tipo === 'despacho') && r.desde);
+      const rangos = [...new Set(rs.map((r) => r.desde + '|' + r.hasta))].sort();
+      const ult = rangos.pop();
+      if (ult) {
+        const [d1, h1] = ult.split('|');
+        try {
+          const p = await promediosSemanales(d1, h1);
+          notaProm = p.ok ? ` Promedios de venta (${corta(p.desde)} al ${corta(p.hasta)}, ${p.codigos} códigos) listos: Control Producción los aplica solo y Pedidos los sube a la nube.`
+            : p.falta ? ` Falta ${esc(p.falta)} para calcular los promedios de venta de Producción.` : ' No se pudieron calcular los promedios: ' + esc(p.error);
+        } catch (e) { notaProm = ' No se pudieron calcular los promedios: ' + esc(e.message || e); }
+      }
+    }
+    m.innerHTML = `${ok} ${ok === 1 ? 'archivo guardado' : 'archivos guardados'}.` + notaProm;
+  }
+
+
+  /* ---------- Promedios de venta para Control Producción ----------
+     Con el crudo semanal de bodega y el de despacho del mismo rango ya guardados, se calcula aquí mismo
+     el despacho por código y día de la semana, con las reglas de Pedidos (Crudos semanales = PROM_VD):
+     el día lo manda «Verificado Fecha», entran cambios y reposiciones, sólo lo verificado dentro de las
+     4 semanas del reporte, y cada código se divide entre los días de ese día de la semana en que salió.
+     Se deja en 'rz.promCrudos': Control Producción lo aplica solo y Pedidos lo sube a su nube. */
+  const PC_COLS = { fecha: ['fecha'], codigo: ['codigoqsystems', 'codigo', 'codigoproducto'], cantidad: ['cantidad'], verif: ['verificadofecha', 'fechaverificado'], descripcion: ['descripcion', 'productodescripcion'] };
+  function pcFecha(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number' && isFinite(v) && v > 1) return new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10);
+    const s = String(v).trim();
+    let r = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+    if (r) return (r[3].length === 2 ? '20' + r[3] : r[3]) + '-' + r[2].padStart(2, '0') + '-' + r[1].padStart(2, '0');
+    r = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return r ? r[1] + '-' + r[2] + '-' + r[3] : null;
+  }
+  function pcLineas(filas) {
+    let hi = -1, ix = null;
+    for (let i = 0; i < Math.min(filas.length, 25); i++) {
+      const n = (filas[i] || []).map(norm);
+      if (n.includes('cantidad') && PC_COLS.codigo.some((c) => n.includes(c))) {
+        hi = i; ix = {};
+        for (const [k, al] of Object.entries(PC_COLS)) { const j = al.map((a) => n.indexOf(a)).find((j) => j >= 0); if (j != null) ix[k] = j; }
+        break;
+      }
+    }
+    if (hi < 0) return [];
+    const g = (f, k) => (ix[k] == null ? null : f[ix[k]]), out = [];
+    for (let i = hi + 1; i < filas.length; i++) {
+      const f = filas[i]; if (!f) continue;
+      const codigo = String(g(f, 'codigo') ?? '').trim(); if (!codigo) continue;
+      const fecha = pcFecha(g(f, 'fecha')), verif = pcFecha(g(f, 'verif'));
+      if (!fecha && !verif) continue;
+      const c = parseFloat(String(g(f, 'cantidad') ?? '').replace(/,/g, ''));
+      out.push({ fecha, verif, codigo, cantidad: isFinite(c) ? c : 0, descripcion: String(g(f, 'descripcion') ?? '').trim() });
+    }
+    return out;
+  }
+  function pcCalcular(lineas) {
+    let desde = '', hasta = '';
+    lineas.forEach((l) => { if (l.fecha) { if (!desde || l.fecha < desde) desde = l.fecha; if (!hasta || l.fecha > hasta) hasta = l.fecha; } });
+    const dow = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d, 12).getDay(); };
+    const porCodigo = {}, desc = {}, mascaras = {}, diasSet = [0, 1, 2, 3, 4, 5, 6].map(() => new Set()), diasCodSet = {};
+    let sinVerif = 0, fuera = 0;
+    lineas.forEach((l) => {
+      if (l.descripcion) desc[l.codigo] = l.descripcion;
+      if (!l.verif) { sinVerif++; return; }
+      const dia = l.verif;
+      if (desde && (dia < desde || dia > hasta)) { fuera++; return; }
+      const w = dow(dia); diasSet[w].add(dia);
+      const v = porCodigo[l.codigo] || (porCodigo[l.codigo] = [0, 0, 0, 0, 0, 0, 0]); v[w] += l.cantidad;
+      const dc = diasCodSet[l.codigo] || (diasCodSet[l.codigo] = [0, 1, 2, 3, 4, 5, 6].map(() => new Set())); dc[w].add(dia);
+      const sem = Math.floor((Date.parse(dia) - Date.parse(desde)) / (7 * 86400000));
+      const mk = mascaras[l.codigo] || (mascaras[l.codigo] = [0, 0, 0, 0, 0, 0, 0]); mk[w] |= (1 << sem);
+    });
+    return { desde, hasta, dias: diasSet.map((x) => x.size), diasCod: Object.fromEntries(Object.entries(diasCodSet).map(([c, a]) => [c, a.map((x) => x.size)])), mascaras, porCodigo, desc, lineas: lineas.length, sinVerif, fuera };
+  }
+  /** Si ya están el de bodega y el de despacho de ese rango, calcula y publica los promedios. */
+  async function promediosSemanales(desde, hasta) {
+    const rutas = ['bodega', 'despacho'].map((t) => `${TIPOS[t].carpeta}/${t === 'bodega' ? 'Bodega' : 'Despacho'}_${desde}_al_${hasta}.xlsx`);
+    const files = [];
+    for (const r of rutas) { try { files.push(await leerArchivo(r)); } catch (_) { return { falta: r.split('/').pop() }; } }
+    const lineas = [];
+    for (const f of files) lineas.push(...pcLineas(await filasDe(f)));
+    if (!lineas.length) return { error: 'Los crudos no traen Código y Cantidad.' };
+    const r = pcCalcular(lineas);
+    const prom = {
+      tipo: 'promedios', cargado: new Date().toISOString(), archivos: files.map((f) => f.name), desde: r.desde, hasta: r.hasta,
+      dias: r.dias, diasCod: r.diasCod, mascaras: r.mascaras, porCodigo: r.porCodigo, desc: r.desc, lineas: r.lineas, sinVerif: r.sinVerif, fuera: r.fuera,
+      regla: 'Suma de las 4 semanas por día de Verificado Fecha (incluye cambios y reposiciones) ÷ días de ese día de la semana en que salió el código (como AJ de PROM_VD). Sólo cuenta lo verificado dentro de las 4 semanas del reporte; sin verificado no entra.',
+      origen: 'Documentos', _u: Date.now(),
+    };
+    lsSet('rz.promCrudos', { promedios: prom });
+    return { ok: true, codigos: Object.keys(r.porCodigo).length, desde: r.desde, hasta: r.hasta };
   }
 
   /* ---------- copia para Desviaciones ----------
