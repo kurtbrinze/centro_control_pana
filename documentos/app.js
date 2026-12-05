@@ -910,7 +910,18 @@
     document.querySelectorAll('[data-panel]').forEach((p) => p.classList.toggle('oculto', p.dataset.panel !== t));
     if (t === 'ventas') pintarVentas();
   }
-  function pintarTodo() { pintarFalta(); pintarDev(); publicar(); }
+  /* Los sábados: el rango del crudo de ventas de 4 semanas (sábado a viernes) que toca cargar, y si ya se subió. */
+  function pintarRango() {
+    const el = $('#rango4s'); if (!el) return;
+    const h = hoy(); if (h.getDay() !== 6) { el.hidden = true; return; }
+    const hasta = iso(sumar(h, -1)), desde = iso(sumar(h, -28)), L = subidas();
+    const ya = (t) => L.some((x) => x.t === t && x.h >= hasta && (x.d || x.h) <= desde);
+    const b = ya('bodega'), d = ya('despacho');
+    el.hidden = false; el.className = b && d ? 'ok' : 'falta';
+    el.innerHTML = `<small>Ventas 4 semanas · hoy sábado</small><b>${corta(desde)} al ${corta(hasta)}</b>
+      <span>${b ? '✔' : '○'} Bodega &nbsp; ${d ? '✔' : '○'} Despacho</span>`;
+  }
+  function pintarTodo() { pintarRango(); pintarFalta(); pintarDev(); publicar(); }
 
   async function iniciar() {
     document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => pestana(b.dataset.tab));

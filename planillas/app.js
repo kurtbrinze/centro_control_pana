@@ -32,7 +32,14 @@
     { id: 'panisa', nombre: 'Panisa', corto: 'Panificadora Americana SA', carpeta: 'Planillas/7 Panisa', zonas: [], cuerpo: cuerpoDe('PANIFICADORA AMERICANA, S.A.') },
   ].map((e) => ({ activa: true, debitos: [], alias: [], para: PARA, cc: '', asunto: 'Reporte de pago planilla {nombre}', ...e }));
   const CFG = 'pl.cfg';
-  const cfg = () => { const c = lsGet(CFG, null); if (c && c.empresas) return c; const n = { v: 1, empresas: EMPRESAS0, firma: { ancho: 120, margen: 26 } }; lsSet(CFG, n); return n; };
+  const PAGOS0 = { jmfb: '1 JMFB', optimus: '2 Panaderos Optimus RH', inceca: '3 INCECA', ribadeo: '4 Ribadeo', cudillero: '5 Cudillero', panam: '6 Panam', panisa: '7 Panisa', ebro: '8 El Ebro' };
+  function migrar(c) {
+    if ((c.v || 1) >= 2) return c;
+    if (!c.empresas.some((e) => e.id === 'ebro')) c.empresas.push({ id: 'ebro', nombre: 'El Ebro', corto: 'El Ebro SA', carpeta: '', zonas: [], activa: true, debitos: [], alias: [], para: PARA, cc: '', asunto: 'Reporte de pago planilla {nombre}', cuerpo: cuerpoDe('EL EBRO') });
+    c.empresas.forEach((e) => { if (e.carpetaPagos == null) e.carpetaPagos = PAGOS0[e.id] || ''; if (!e.cuentasUSD) e.cuentasUSD = e.id === 'inceca' ? ['0010133379'] : []; if (!e.cuentasPago) e.cuentasPago = []; });
+    c.v = 2; return c;
+  }
+  const cfg = () => { const c = lsGet(CFG, null); if (c && c.empresas) { if ((c.v || 1) < 2) lsSet(CFG, migrar(c)); return c; } const n = migrar({ v: 1, empresas: EMPRESAS0, firma: { ancho: 120, margen: 26 } }); lsSet(CFG, n); return n; };
   const guardarCfg = (c) => lsSet(CFG, c);
   const empresa = (id) => cfg().empresas.find((e) => e.id === id) || null;
 
@@ -284,7 +291,8 @@
 
   /* ---------- pantallas ---------- */
   let tab = 'procesar';
-  async function pintar() { if (tab === 'procesar') await pintarProcesar(); else if (tab === 'recientes') await pintarRecientes(); else await pintarAjustes(); publicar(); }
+  const TABS = ['procesar', 'pagos', 'recientes', 'ajustes'];
+  async function pintar() { if (tab === 'procesar') await pintarProcesar(); else if (tab === 'pagos') await window.Pagos.pintar(); else if (tab === 'recientes') await pintarRecientes(); else await pintarAjustes(); publicar(); }
   async function lineaBase() {
     if (!soporta()) return '<div class="aviso r">Este navegador no guarda en carpetas. Usa Chrome o Edge en la laptop.</div>';
     const p = await permiso(false);
@@ -348,7 +356,8 @@
     const c = cfg(), firma = await kvGet('firma');
     $('#t-ajustes').innerHTML = `<div class="card"><h2>Carpeta</h2>${await lineaBase()}<p class="sub" style="margin-top:8px">Cada empresa guarda dentro de su carpeta: <b>4 Verificacion\\&lt;año&gt;</b> el Excel y <b>3 Reporte Pago\\&lt;año&gt;</b> el PDF firmado.</p>${base ? '<button class="btn sec mini" data-a="base">Cambiar carpeta</button>' : ''}</div>
       <div class="card"><h2>Firma</h2><p class="sub">Va abajo a la derecha de cada hoja del PDF del banco. Se guarda sólo en este equipo.</p>
-        <div class="fila">${firma ? `<span class="firma"><img src="${firma}" alt="Firma"></span>` : '<span class="muted">Sin firma cargada.</span>'}<button class="btn sec" data-a="firma">${firma ? 'Cambiar firma' : 'Cargar firma (PNG)'}</button></div>
+        <div class="fila">${firma ? `<span class="firma"><img src="${firma}" alt="Firma"></span>` : '<span class="muted">Sin firma cargada.</span>'}
+          <div class="zona" id="zonaFirma" style="flex:1;min-width:260px;padding:18px"><b>Suelta aquí el PNG de tu firma</b> o toca para elegirlo<br><span class="muted">${firma ? 'Reemplaza la actual' : 'El fondo blanco se quita solo'}</span></div></div>
         <div class="campos" style="margin-top:10px"><label>Ancho (puntos)<input data-f="ancho" type="number" value="${esc(c.firma.ancho)}" style="width:90px"></label><label>Margen (puntos)<input data-f="margen" type="number" value="${esc(c.firma.margen)}" style="width:90px"></label></div></div>
       <div class="card"><div class="fila" style="justify-content:space-between"><h2>Empresas</h2><button class="btn sec mini" data-a="nueva">Agregar empresa</button></div>
         <p class="sub">Las cuentas de débito y los nombres del sistema se aprenden solos al procesar. Zonas: déjalo vacío si no paga semanal por zona; con dos zonas te pregunta cuál procesas. En el asunto y el texto, {nombre} pone el nombre de la planilla.</p>
@@ -364,9 +373,19 @@
             <label>Para<input data-e="para" value="${esc(e.para)}"></label>
             <label>CC<input data-e="cc" value="${esc(e.cc)}"></label>
             <label>Asunto<input data-e="asunto" value="${esc(e.asunto)}"></label>
+            <label>Carpeta en Pagos<input data-e="carpetaPagos" value="${esc(e.carpetaPagos || '')}" placeholder="3 INCECA"></label>
+            <label>Cuentas de pago (Q)<input data-e="cuentasPago" value="${esc((e.cuentasPago || []).join(', '))}"></label>
+            <label>Cuentas en dólares (USD)<input data-e="cuentasUSD" value="${esc((e.cuentasUSD || []).join(', '))}"></label>
           </div>
           <label style="margin-top:10px">Texto del correo<textarea data-e="cuerpo">${esc(e.cuerpo)}</textarea></label>
         </div>`).join('')}</div>`;
+    const zf = $('#zonaFirma');
+    if (zf) {
+      zf.onclick = () => $('#firmaArchivo').click();
+      zf.ondragover = (e) => { e.preventDefault(); zf.classList.add('sobre'); };
+      zf.ondragleave = () => zf.classList.remove('sobre');
+      zf.ondrop = async (e) => { e.preventDefault(); zf.classList.remove('sobre'); const f = [...e.dataTransfer.files].find((x) => /image\//.test(x.type)); if (!f) return toast('Suelta una imagen PNG.'); try { await kvSet('firma', await prepararFirma(f)); toast('Firma guardada en este equipo.'); } catch (er) { toast('No pude usar la imagen: ' + (er.message || er)); } pintar(); };
+    }
   }
 
   /* Resumen para la tarjeta del Centro. */
@@ -380,7 +399,7 @@
   /* ---------- eventos ---------- */
   document.addEventListener('click', async (e) => {
     const t = e.target.closest('[data-tab]');
-    if (t) { tab = t.dataset.tab; document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b === t))); ['procesar', 'recientes', 'ajustes'].forEach((k) => $('#t-' + k).classList.toggle('oculto', k !== tab)); pintar(); return; }
+    if (t) { tab = t.dataset.tab; document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b === t))); TABS.forEach((k) => $('#t-' + k).classList.toggle('oculto', k !== tab)); pintar(); return; }
     const a = e.target.closest('[data-a]');
     if (a) {
       const k = a.dataset.a;
@@ -421,7 +440,7 @@
     if (t.dataset.e) {
       const c = cfg(), i = +t.closest('.emp').dataset.i, em = c.empresas[i], k = t.dataset.e;
       if (k === 'activa') em.activa = t.checked;
-      else if (k === 'zonas' || k === 'debitos') em[k] = t.value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
+      else if (k === 'zonas' || k === 'debitos' || k === 'cuentasPago' || k === 'cuentasUSD') em[k] = t.value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
       else if (k === 'alias') em.alias = t.value.split('|').map((x) => x.trim()).filter(Boolean);
       else em[k] = t.value;
       guardarCfg(c);
@@ -436,5 +455,6 @@
     addEventListener('message', (e) => { if (e.data && (e.data.tipo === 'cc:mostrar' || e.data.tipo === 'cc:resumen')) publicar(); });
   }
   iniciar();
+  window.PlanApp = { cfg, guardarCfg, empresa, kvGet, kvSet, firmarPdf, toast };
   window.Planillas = { _E: E, _excel: excel, _firmar: firmarPdf, _prepararFirma: prepararFirma, _agregar: agregar };
 })();

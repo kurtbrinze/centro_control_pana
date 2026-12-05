@@ -147,9 +147,9 @@
     },
     {
       "id": "planillas",
-      "nombre": "Planillas",
-      "corto": "Planillas",
-      "descripcion": "Verificación de pago de planillas: Excel del sistema contra CSV del banco, Excel de verificación, PDF firmado y correo listo.",
+      "nombre": "Planillas y Pagos",
+      "corto": "Planillas y Pagos",
+      "descripcion": "Planillas: verificación contra el CSV del banco, Excel, PDF firmado y correo. Pagos: firma y guarda los PDF de pagos del banco por empresa.",
       "url": "/planillas/",
       "icono": "nomina",
       "dispositivos": [

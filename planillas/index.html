@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.2';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.3';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Planillas · Centro de Control</title>
+<title>Planillas y Pagos · Centro de Control</title>
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
 <script>(function(){var h=document.documentElement,t='oscuro';try{if(top!==self)h.classList.add('rz-en-centro')}catch(_){h.classList.add('rz-en-centro')}try{t=localStorage.getItem('rz.tema')||t}catch(_){}try{if(top!==self)t=top.localStorage.getItem('rz.tema')||t}catch(_){}function ap(x){h.setAttribute('data-tema',x)}window.rzTema=ap;ap(t);addEventListener('message',function(e){if(e.data&&e.data.tipo==='cc:tema'&&(e.data.tema==='claro'||e.data.tema==='oscuro')){try{localStorage.setItem('rz.tema',e.data.tema)}catch(_){}ap(e.data.tema)}})})();</script>
 <link rel="stylesheet" href="/tema/rinze-tema.css">
@@ -93,22 +93,26 @@ textarea.tx{width:100%;min-height:120px;background:var(--s2);color:var(--tx);bor
 .emp textarea{min-height:110px;font-size:12.5px}
 .firma{background:#fff;border-radius:8px;padding:8px;display:inline-block}
 .firma img{max-height:90px;display:block}
+.zona.sobre{border-color:var(--rz-ok);background:var(--rz-ok-bg)}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>Planillas</h1>
-  <p class="sub">Verificación de pago de planillas: compara el Excel del sistema con el CSV del banco colaborador por colaborador, guarda el Excel de verificación, firma el PDF del banco y deja listo el correo.</p>
+  <h1>Planillas y Pagos</h1>
+  <p class="sub">Planillas: compara el Excel del sistema con el CSV del banco, guarda la verificación, firma el PDF y deja listo el correo. Pagos: firma los PDF de pagos del banco, los guarda por empresa y arma uno para imprimir.</p>
   <div class="tabs" role="tablist">
-    <button data-tab="procesar" aria-selected="true">Procesar</button>
+    <button data-tab="procesar" aria-selected="true">Planillas</button>
+    <button data-tab="pagos" aria-selected="false">Pagos</button>
     <button data-tab="recientes" aria-selected="false">Últimos 8 días</button>
     <button data-tab="ajustes" aria-selected="false">Parámetros</button>
   </div>
   <section id="t-procesar"></section>
+  <section id="t-pagos" class="oculto"></section>
   <section id="t-recientes" class="oculto"></section>
   <section id="t-ajustes" class="oculto"></section>
 </div>
 <input type="file" id="archivos" multiple accept=".xlsx,.xls,.xlsm,.csv,.pdf" class="oculto">
+<input type="file" id="archivosPagos" multiple accept=".pdf" class="oculto">
 <input type="file" id="firmaArchivo" accept="image/png,image/jpeg" class="oculto">
 <script src="/documentos/xlsx.full.min.js"></script>
 <script src="/documentos/pdf.min.js"></script>
@@ -116,5 +120,6 @@ textarea.tx{width:100%;min-height:120px;background:var(--s2);color:var(--tx);bor
 <script src="lib/pdf-lib.min.js"></script>
 <script src="core.js"></script>
 <script src="app.js"></script>
+<script src="pagos.js"></script>
 </body>
 </html>

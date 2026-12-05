@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.13';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.14';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Documentos · Centro de Control</title>
@@ -31,6 +31,10 @@ h1{font-size:20px;margin:0 0 2px;font-weight:600}
 .btn.mini{padding:4px 10px;font-size:12px}
 .fila{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .carpeta{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#rango4s{border:1px solid var(--line2);border-radius:10px;padding:10px 14px;min-width:240px;background:var(--s2)}
+#rango4s.ok{border-color:var(--rz-ok-borde)}#rango4s.falta{border-color:var(--rz-alerta-borde,#b45309)}
+#rango4s small{display:block;font-size:11px;color:var(--tx2);text-transform:uppercase;letter-spacing:.04em}
+#rango4s b{display:block;font-size:17px;margin:2px 0}#rango4s span{font-size:12px}
 .carpeta b{font-weight:600}
 .zona{border:1.5px dashed var(--line2);border-radius:var(--rz-r-card,12px);padding:28px;text-align:center;color:var(--tx2);cursor:pointer;transition:.15s}
 .zona.sobre,.zona:hover{border-color:var(--rz-foco,#9CA3AF);color:var(--tx);background:color-mix(in srgb,var(--tx) 4%,transparent)}
@@ -65,9 +69,12 @@ select{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border
   <h1>Documentos</h1>
   <p class="sub">Sube aquí los crudos que generas: el centro reconoce cada archivo y lo guarda en su carpeta dentro de <b>Crudos</b>. Cada app los toma de ahí.</p>
 
-  <div class="card">
-    <div class="carpeta" id="carpeta"></div>
-    <div class="carpeta" id="carpetaPromo"></div>
+  <div class="card" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+    <div style="flex:1;min-width:300px;display:flex;flex-direction:column;gap:8px">
+      <div class="carpeta" id="carpeta"></div>
+      <div class="carpeta" id="carpetaPromo"></div>
+    </div>
+    <div id="rango4s" hidden></div>
   </div>
 
   <nav class="tabs" role="tablist">
