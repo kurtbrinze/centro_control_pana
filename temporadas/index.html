@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.3';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.4';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Temporadas · Centro de Control</title>
@@ -105,6 +105,12 @@ details.dia .in{padding:0 12px 12px}
 .kp-mini .kpi b{font-size:16px}
 .kpi b.neg{color:var(--rz-crit)} .kpi b.warn{color:var(--rz-warn)}
 .seg button.on{background:var(--rz-act,#262A32);color:var(--rz-act-tx,#fff)}
+.pparams{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 8px}
+.pparams .campo{font-size:11px}
+.pparams .campo input{padding:4px 8px;font-size:12.5px;width:100%;text-align:right}
+.pparams .campo input[type=date]{text-align:left}
+.pparams .campo.falta input{border-color:var(--rz-warn-borde,#a16207)}
+.tb input.num.sobreCap{border-color:var(--rz-crit,#F87171);color:var(--rz-crit,#F87171)}
 </style>
 </head>
 <body>

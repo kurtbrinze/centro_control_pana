@@ -90,6 +90,10 @@
   const vence = (t, c) => num((P(t).vence || {})[c]) || 21;
   const edadMax = (t, c) => num((P(t).edadMax || {})[c]) || Math.max(desfase(t), Math.min(8, vence(t, c) - 1));
   const capQQ = (t, c) => num((P(t).capQQ || {})[c]) || 0;   // 0 = sin tope
+  /* Inventario con que arranca el programa (unidades y día en que se produjo) y el mínimo de OH
+     (reserva por si falla un día de producción). */
+  const inicial = (t, c) => { const x = (P(t).inicial || {})[c]; return x && num(x.n) > 0 ? { n: Math.round(num(x.n)), f: x.f || null } : null; };
+  const minOH = (t, c) => Math.max(0, num((P(t).minOH || {})[c]));
   const redondeo = (t) => num(P(t).redondeo) || 1;
   const produce = (t, f) => !(P(t).sinProd || []).includes(dow(f));
   const esProgramada = (t, c) => (t.programadas || []).includes(c);
@@ -121,11 +125,13 @@
   function simular(t, c, prog) {
     prog = prog || prodDe(t, c);
     const dem = demanda(t, c), u = uxq(t, c), d = desfase(t), vu = vence(t, c), em = edadMax(t, c);
+    const ini = inicial(t, c), mo = minOH(t, c);
     const fs = [...Object.keys(dem), ...Object.keys(prog)].sort();
-    if (!fs.length) return { dias: [], tot: { prod: 0, desp: 0, pedido: 0, falta: 0, vencido: 0, sobra: 0, viejo: 0, qq: 0, diasFalta: 0 } };
+    if (!fs.length) return { dias: [], tot: { prod: 0, desp: 0, pedido: 0, falta: 0, vencido: 0, sobra: 0, viejo: 0, qq: 0, diasFalta: 0, bajoMin: 0 }, u, minOH: mo };
     const desde = fs[0], hasta = fs[fs.length - 1];
-    let lotes = [], pend = 0, oh = 0; const dias = [];
-    const tot = { prod: 0, desp: 0, pedido: 0, falta: 0, vencido: 0, sobra: 0, viejo: 0, qq: 0, diasFalta: 0 };
+    /* El inventario inicial entra como un lote más, con su fecha de producción (o el día antes de empezar). */
+    let lotes = ini ? [{ f: ini.f && ini.f < desde ? ini.f : sumar(desde, -1), n: ini.n }] : [], pend = 0, oh = ini ? ini.n : 0; const dias = [];
+    const tot = { prod: 0, desp: 0, pedido: 0, falta: 0, vencido: 0, sobra: 0, viejo: 0, qq: 0, diasFalta: 0, bajoMin: 0, inicial: ini ? ini.n : 0 };
     for (let f = desde; f <= hasta; f = sumar(f, 1)) {
       const ohIni = oh;
       const qq = num(prog[f]), prod = Math.round(qq * u), pedido = dem[f] || 0;
@@ -143,21 +149,30 @@
       // Lo que cumple el vencimiento al cierre del día se tira.
       let venc = 0; lotes = lotes.filter((l) => { if (entre(l.f, f) >= vu) { venc += l.n; return false; } return true; });
       oh = ohIni + prod - pedido - venc;
-      dias.push({ f, qq, prod, pedido, desp, falta: pend, ohIni, oh, vencido: venc, edad, viejo: edad != null && edad > em });
+      const cargaFutura = Object.keys(dem).some((x) => x > f);
+      const bajoMin = mo > 0 && cargaFutura && oh < mo;
+      dias.push({ f, qq, prod, pedido, desp, falta: pend, ohIni, oh, vencido: venc, edad, viejo: edad != null && edad > em, bajoMin });
+      if (bajoMin) tot.bajoMin++;
       tot.prod += prod; tot.qq += qq; tot.desp += desp; tot.pedido += pedido; tot.vencido += venc;
       if (pend) tot.diasFalta++;
       if (edad != null && edad > em) tot.viejo++;
     }
     tot.falta = pend;
     tot.sobra = Math.max(0, oh);
-    return { dias, tot, u, desfase: d, vence: vu, edadMax: em };
+    return { dias, tot, u, desfase: d, vence: vu, edadMax: em, minOH: mo };
   }
 
   /** Programa sugerido: lo más tarde posible (producto más fresco), sin pasar la capacidad diaria ni la edad
       máxima al cargar, en múltiplos del redondeo. Se reparte de la última carga hacia atrás.
       Devuelve { prog:{f:qq}, falta:{f:uni} }. desdeF: no programar antes de esa fecha (p. ej. hoy). */
   function sugerir(t, c, desdeF) {
-    const dem = demanda(t, c), u = uxq(t, c), d = desfase(t), em = edadMax(t, c), cap = capQQ(t, c), red = redondeo(t);
+    const dem = { ...demanda(t, c) }, u = uxq(t, c), d = desfase(t), em = edadMax(t, c), cap = capQQ(t, c), red = redondeo(t);
+    /* La reserva (mínimo de OH) se arma para la primera carga y se mantiene: es como pedirla ese día.
+       El inventario inicial cubre primero las cargas más tempranas. */
+    const fsD = Object.keys(dem).sort();
+    if (fsD.length && minOH(t, c)) dem[fsD[0]] += minOH(t, c);
+    let ini = (inicial(t, c) || { n: 0 }).n;
+    for (const f of fsD) { if (ini <= 0) break; const k = Math.min(ini, dem[f]); dem[f] -= k; ini -= k; if (!dem[f]) delete dem[f]; }
     const capU = cap > 0 ? cap * u : Infinity;
     const usado = {}, falta = {};
     Object.keys(dem).sort().reverse().forEach((f) => {
@@ -272,7 +287,7 @@
 
   window.RZTemp = {
     KEY, DIAS, datos: () => cache, lista, porId, guardarTemp, borrar, nueva, recargar, rango, activa,
-    uxq, desfase, vence, edadMax, capQQ, redondeo, produce, esProgramada,
+    uxq, desfase, vence, edadMax, capQQ, inicial, minOH, redondeo, produce, esProgramada,
     demanda, totalClave, rutas, prodDe, simular, sugerir,
     incluida, setIncluir, extraDia, extraQQ, cargasDia,
     claveTienda, parecido, sumar, entre, dow, hoy, corta, num,

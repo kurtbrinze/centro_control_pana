@@ -289,7 +289,13 @@
     const corta = (f) => { const [, m, d] = f.split('-'); return T.DIAS[T.dow(f)].slice(0, 3) + ' ' + d + '/' + m; };
     return `<div class="card">
       <div class="fila" style="justify-content:space-between;margin-bottom:6px"><h2>${esc(c)} · Programa</h2>${selectorPane(c, i, ops)}</div>
-      <p class="sub" style="margin:0 0 8px">${fmt(T.uxq(t, c), 0)} u/QQ · vence ${T.vence(t, c)} d · edad máx. ${em} d · ${T.capQQ(t, c) ? 'capacidad ' + T.capQQ(t, c) + ' QQ/día' : '<span style="color:var(--rz-warn)">sin tope de capacidad</span>'}</p>
+      <p class="sub" style="margin:0 0 8px">${fmt(T.uxq(t, c), 0)} u/QQ · vence ${T.vence(t, c)} d · edad máx. ${em} d · se carga desde ${T.desfase(t) === 1 ? 'el día siguiente' : T.desfase(t) + ' días después'}</p>
+      <div class="pparams">
+        <label class="campo${T.capQQ(t, c) ? '' : ' falta'}">Capacidad QQ/día<input class="num" data-pp="capQQ" inputmode="decimal" value="${T.capQQ(t, c) || ''}" placeholder="sin tope"></label>
+        <label class="campo">Inventario inicial (u)<input class="num" data-pp="iniN" inputmode="numeric" value="${(((t.params || {}).inicial || {})[c] || {}).n || ''}" placeholder="0"></label>
+        <label class="campo">Producido el<input type="date" data-pp="iniF" value="${esc((((t.params || {}).inicial || {})[c] || {}).f || '')}"></label>
+        <label class="campo">Mínimo de OH (u)<input class="num" data-pp="minOH" inputmode="numeric" value="${T.minOH(t, c) || ''}" placeholder="0"></label>
+      </div>
       <div class="kpis kp-mini" data-kpis></div>
       <p class="msg" data-sugtxt style="margin:0 0 8px"></p>
       <div data-avisos></div>
@@ -304,6 +310,7 @@
   function actualizarPane(box, c) {
     const t = temp(); if (!t || !box) return;
     const S = T.simular(t, c), sug = T.sugerir(t, c, null), Ss = T.simular(t, c, sug.prog), em = T.edadMax(t, c);
+    const cap = T.capQQ(t, c);
     const porF = {}; S.dias.forEach((d) => { porF[d.f] = d; });
     const pon = (td, txt, cls) => { if (!td) return; td.textContent = txt; td.className = 'r' + (cls ? ' ' + cls : ''); };
     box.querySelectorAll('tr[data-f]').forEach((tr) => {
@@ -312,7 +319,9 @@
       pon(q('prod'), d.prod ? fmt(d.prod, 0) : '');
       pon(q('pedido'), d.pedido ? fmt(d.pedido, 0) : '', 'b');
       pon(q('falta'), d.falta ? fmt(d.falta, 0) : '', d.falta ? 'neg b' : '');
-      pon(q('oh'), d.oh != null && (d.oh || d.prod || d.pedido) ? fmt(d.oh, 0) : '', d.oh < 0 ? 'neg b' : '');
+      pon(q('oh'), d.oh != null && (d.oh || d.prod || d.pedido) ? fmt(d.oh, 0) : '', d.oh < 0 ? 'neg b' : d.bajoMin ? 'warn b' : '');
+      const inp = tr.querySelector('[data-qq]'), sobre = cap > 0 && (d.qq || 0) > cap + 1e-9;
+      if (inp) { inp.classList.toggle('sobreCap', sobre); inp.title = sobre ? 'Pasa la capacidad de ' + cap + ' QQ/día' : ''; }
       pon(q('edad'), d.edad != null ? d.edad + ' d' : '', d.viejo ? 'warn b' : '');
       pon(q('venc'), d.vencido ? fmt(d.vencido, 0) : '', d.vencido ? 'neg' : '');
     });
@@ -320,12 +329,16 @@
     pon(tt('qq'), fmt(S.tot.qq, 1)); pon(tt('sug'), fmt(Ss.tot.qq, 1)); pon(tt('prod'), fmt(S.tot.prod, 0)); pon(tt('pedido'), fmt(S.tot.pedido, 0));
     pon(tt('falta'), fmt(S.tot.falta, 0), S.tot.falta ? 'neg' : ''); pon(tt('sobra'), fmt(S.tot.sobra, 0)); pon(tt('venc'), fmt(S.tot.vencido, 0));
     const kpi = (k, v, cl) => `<div class="kpi"><small>${k}</small><b class="${cl || ''}">${v}</b></div>`;
-    box.querySelector('[data-kpis]').innerHTML = kpi('QQ', fmt(S.tot.qq, 1)) + kpi('Pedido', fmt(S.tot.pedido, 0)) + kpi('Faltante', fmt(S.tot.falta, 0), S.tot.falta ? 'neg' : '') + kpi('Sobrante', fmt(S.tot.sobra, 0), S.tot.sobra > S.u * 3 ? 'warn' : '') + kpi('Vencido', fmt(S.tot.vencido, 0), S.tot.vencido ? 'neg' : '');
+    box.querySelector('[data-kpis]').innerHTML = kpi('QQ', fmt(S.tot.qq, 1)) + kpi('Pedido', fmt(S.tot.pedido, 0)) + kpi('Faltante', fmt(S.tot.falta, 0), S.tot.falta ? 'neg' : '') + kpi(S.minOH ? 'Sobrante (mín. ' + fmt(S.minOH, 0) + ')' : 'Sobrante', fmt(S.tot.sobra, 0), S.tot.sobra > (S.minOH || 0) + S.u * 3 ? 'warn' : '') + kpi('Vencido', fmt(S.tot.vencido, 0), S.tot.vencido ? 'neg' : '');
     const sf = Object.values(sug.falta).reduce((a, b) => a + b, 0);
     box.querySelector('[data-sugtxt]').innerHTML = `Sugerido: ${fmt(Ss.tot.qq, 1)} QQ, sobrante ${fmt(Ss.tot.sobra, 0)} u${sf ? `, <span style="color:var(--rz-crit)">no alcanza la capacidad: faltan ${fmt(sf, 0)} u</span>` : ''}.`;
     const av = [];
     if (S.tot.falta) av.push(`<div class="aviso r">Al final faltan ${fmt(S.tot.falta, 0)} u para cubrir las cargas.</div>`);
     else if (S.tot.diasFalta) av.push(`<div class="aviso">${S.tot.diasFalta} día(s) no tienen producto listo para toda la carga: lo que falta sale tarde (columna FALTA).</div>`);
+    if (S.tot.bajoMin) av.push(`<div class="aviso">${S.tot.bajoMin} día(s) cierran con OH debajo del mínimo de ${fmt(S.minOH, 0)} u.</div>`);
+    const nSobre = S.dias.filter((x) => cap > 0 && x.qq > cap + 1e-9).length;
+    if (nSobre) av.push(`<div class="aviso r">${nSobre} día(s) pasan la capacidad de ${fmt(cap, 1)} QQ/día.</div>`);
+    if (!cap) av.push('<div class="aviso">Sin capacidad diaria el sugerido puede cargar todo en un solo día: ponla arriba.</div>');
     if (T.desfase(t) > 2) av.push(`<div class="aviso">Lo producido no se puede cargar hasta ${T.desfase(t)} días después (Temporada › Días entre producir y poder cargar). Normalmente es 1.</div>`);
     if (S.tot.vencido) av.push(`<div class="aviso r">Se vencerían ${fmt(S.tot.vencido, 0)} u antes de cargarse.</div>`);
     if (S.tot.viejo) av.push(`<div class="aviso">${S.tot.viejo} día(s) cargan producto de más de ${em} días.</div>`);
@@ -347,13 +360,20 @@
       actualizarPane(box, c);
     };
     box.querySelectorAll('[data-qq]').forEach((inp) => { inp.onchange = () => setProg((m) => { const v = parseFloat(String(inp.value).replace(',', '.')); if (isFinite(v) && v > 0) m[inp.dataset.qq] = v; else delete m[inp.dataset.qq]; }); });
+    box.querySelectorAll('[data-pp]').forEach((inp) => { inp.onchange = () => {
+      const x = JSON.parse(JSON.stringify(temp())); const P = x.params = x.params || {};
+      const k = inp.dataset.pp, v = parseFloat(String(inp.value).replace(/,/g, ''));
+      if (k === 'capQQ' || k === 'minOH') { P[k] = P[k] || {}; if (isFinite(v) && v > 0) P[k][c] = v; else delete P[k][c]; }
+      else { P.inicial = P.inicial || {}; const o = P.inicial[c] || {}; if (k === 'iniN') o.n = isFinite(v) && v > 0 ? Math.round(v) : 0; else o.f = inp.value || null; if (o.n || o.f) P.inicial[c] = o; else delete P.inicial[c]; }
+      guardarLocal(x); actualizarPane(box, c);
+    }; });
     const h = T.hoy();
     box.querySelector('[data-acc="sug"]').onclick = () => { const p = (temp().prog || {})[c] || {}; if (Object.keys(p).length && !confirm('¿Reemplazar todo el programa de ' + c + ' por el sugerido?')) return; const g = T.sugerir(temp(), c, null); setProg((m) => { Object.keys(m).forEach((k) => delete m[k]); Object.assign(m, g.prog); }, true); };
     box.querySelector('[data-acc="sugH"]').onclick = () => {
       if (!confirm('¿Reemplazar el programa de ' + c + ' desde hoy (' + T.corta(h) + ') por el sugerido? Lo de días anteriores se queda.')) return;
       const x = temp(); const antes = {}; Object.entries((x.prog || {})[c] || {}).forEach(([f, v]) => { if (f < h) antes[f] = v; });
       const S0 = T.simular(x, c, antes); const dem = {}; S0.dias.forEach((d) => { if (d.f >= h && d.falta) dem[d.f] = d.falta; });
-      const g = T.sugerir({ ...x, lineas: Object.entries(dem).map(([f, n]) => ({ carga: f, q: { [c]: n } })) }, c, h);
+      const g = T.sugerir({ ...x, params: { ...(x.params || {}), inicial: {} }, lineas: Object.entries(dem).map(([f, n]) => ({ carga: f, q: { [c]: n } })) }, c, h);
       setProg((m) => { Object.keys(m).forEach((k) => { if (k >= h) delete m[k]; }); Object.assign(m, g.prog); }, true);
     };
     box.querySelector('[data-acc="limpiar"]').onclick = () => { if (confirm('¿Borrar el programa de ' + c + '?')) setProg((m) => Object.keys(m).forEach((k) => delete m[k]), true); };
