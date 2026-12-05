@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.1';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.2';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Temporadas · Centro de Control</title>
@@ -94,6 +94,17 @@ textarea.tx{width:100%;min-height:120px;background:var(--s2);color:var(--tx);bor
 details.dia{border:1px solid var(--line);border-radius:10px;margin:0 0 8px;background:var(--s1)}
 details.dia summary{cursor:pointer;padding:9px 12px;font-weight:600;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 details.dia .in{padding:0 12px 12px}
+.prog2{display:grid;grid-template-columns:1fr;gap:14px}
+.prog2.dos{grid-template-columns:1fr 1fr}
+@media (max-width:1100px){.prog2.dos{grid-template-columns:1fr}}
+.prog2 .card{margin-bottom:0;padding:14px}
+.prog2 .tb td,.prog2 .tb th{padding:4px 6px}
+.prog2 .tb input.num{width:62px;padding:3px 6px}
+.kp-mini{gap:8px;margin:4px 0 8px}
+.kp-mini .kpi{min-width:0;padding:6px 10px;flex:1}
+.kp-mini .kpi b{font-size:16px}
+.kpi b.neg{color:var(--rz-crit)} .kpi b.warn{color:var(--rz-warn)}
+.seg button.on{background:var(--rz-act,#262A32);color:var(--rz-act-tx,#fff)}
 </style>
 </head>
 <body>
@@ -118,6 +129,8 @@ details.dia .in{padding:0 12px 12px}
 <script src="/lotes/jspdf.umd.min.js"></script>
 <script src="/tema/rz-rend.js"></script>
 <script src="/tema/rz-temporadas.js"></script>
+<script src="/tema/rz-sinsaltos.js"></script>
+<script src="/tema/rz-flechas.js"></script>
 <script src="/unisuper/calc.js"></script>
 <script src="app.js"></script>
 </body>

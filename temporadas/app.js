@@ -15,7 +15,10 @@
   const UI = lee('tp.ui', { tab: 'temp', sel: null, clave: null, filtro: 'todas', vista: 'dia', unidad: 'u' });
   const guardaUI = () => pon('tp.ui', UI);
   const temp = () => T.porId(UI.sel) || T.lista()[0] || null;
-  function guardar(t) { try { T.guardarTemp(t); } catch (e) { toast(e.message || String(e), 7000); } }
+  let propio = false;
+  function guardar(t) { propio = true; try { T.guardarTemp(t); } catch (e) { toast(e.message || String(e), 7000); } finally { propio = false; } }
+  /* Guardar sin volver a dibujar la pantalla (lo usan las tablas donde se escribe). */
+  const guardarLocal = guardar;
 
   /* ---------- barra de temporada ---------- */
   function pintarSel() {
@@ -74,7 +77,7 @@
         <div class="chips">${rts.map((x) => `<label class="chip${(t.rutasAparte || []).includes(x) ? ' on' : ''}"><input type="checkbox" data-aparte="${esc(x)}"${(t.rutasAparte || []).includes(x) ? ' checked' : ''}>${esc(x)}</label>`).join('') || '<span class="muted">Sin rutas todavía.</span>'}</div>
       </div>
       <div class="card"><div class="fila"><button class="btn sec" id="btnBorrar">Borrar esta temporada</button><span class="muted">Borra sus pedidos y su programa en todos los equipos.</span></div></div>`;
-    const cambia = (fn) => { const x = JSON.parse(JSON.stringify(temp())); x.params = x.params || {}; fn(x); guardar(x); pintar(); };
+    const cambia = (fn) => { const x = JSON.parse(JSON.stringify(temp())); x.params = x.params || {}; fn(x); guardar(x); rzSinSaltos($('#t-temp'), pintarTemp); publicar(); };
     $('#fNombre').onchange = (e) => cambia((x) => { x.nombre = e.target.value.trim(); });
     $('#fCadena').onchange = (e) => cambia((x) => { x.cadena = e.target.value.trim(); });
     $('#fCedi').onchange = (e) => cambia((x) => { x.rutaCedi = e.target.value; });
@@ -251,63 +254,107 @@
   }
 
   /* ---------- pestaña Programa ---------- */
+  /* Dos productos lado a lado (mitad de pantalla cada uno). Cada mitad tiene su selector de producto:
+     con más de dos claves de programa propio, se elige en cada mitad cuál ver. Al escribir no se vuelve a
+     dibujar la tabla: solo se actualizan los números que cambian, así nada brinca y el foco se queda. */
+  const COLS_P = [['qq', 'QQ'], ['sug', 'Sug.'], ['prod', 'Producido'], ['pedido', 'Carga'], ['falta', 'Falta'], ['oh', 'OH cierre'], ['edad', 'Edad'], ['venc', 'Vencido']];
+  function panelesProg(t) {
+    const prs = t.programadas || [], ops = [...prs, '__otras'];
+    let P = Array.isArray(UI.paneles) ? UI.paneles.filter((x) => ops.includes(x)) : [];
+    if (!P.length) P = prs.length ? prs.slice(0, 2) : ['__otras'];
+    if (P.length < 2 && ops.length > 1) P.push(ops.find((x) => !P.includes(x)));
+    P = P.slice(0, 2);
+    if (P[0] === P[1]) P.pop();
+    UI.paneles = P;
+    return { P, ops };
+  }
   function pintarProg() {
     const t = temp(), el = $('#t-prog');
     if (!t || !(t.claves || []).length) { el.innerHTML = '<div class="card"><p class="muted">Importa el pedido de la temporada primero.</p></div>'; return; }
+    const { P, ops } = panelesProg(t);
+    el.innerHTML = `<div class="prog2${P.length > 1 ? ' dos' : ''}">${P.map((c, i) => `<div class="pane" data-pane="${i}">${paneHTML(t, c, i, ops)}</div>`).join('')}</div>`;
+    P.forEach((c, i) => enlazarPane(el.querySelector(`[data-pane="${i}"]`), c, i));
+  }
+  function selectorPane(c, i, ops) {
+    const nom = (x) => (x === '__otras' ? 'Sin programa' : x);
+    return `<div class="seg" role="tablist">${ops.map((x) => `<button data-pn="${i}" data-cl="${esc(x)}" class="${x === c ? 'on' : ''}">${esc(nom(x))}</button>`).join('')}</div>`;
+  }
+  function paneHTML(t, c, i, ops) {
+    if (c === '__otras') return `<div class="card"><div class="fila" style="justify-content:space-between;margin-bottom:8px"><h2>Sin programa propio</h2>${selectorPane(c, i, ops)}</div>${otras(t)}</div>`;
+    const r = T.rango(t), em = T.edadMax(t, c), h = T.hoy(), prog = (t.prog || {})[c] || {};
+    /* Mismas fechas en las dos mitades, para leerlas fila con fila. */
     const prs = t.programadas || [];
-    const opciones = [...prs, '__otras'];
-    if (!opciones.includes(UI.clave)) UI.clave = opciones[0];
-    const barra = `<div class="tabs" style="margin-top:0">${prs.map((c) => `<button data-cl="${esc(c)}" aria-selected="${UI.clave === c}">${esc(c)}</button>`).join('')}<button data-cl="__otras" aria-selected="${UI.clave === '__otras'}">Claves sin programa (${(t.claves || []).filter((c) => !prs.includes(c)).length})</button></div>`;
-    if (UI.clave === '__otras') { el.innerHTML = barra + otras(t); enlazarBarra(el); return; }
-    const c = UI.clave, S = T.simular(t, c), r = T.rango(t), em = T.edadMax(t, c), h = T.hoy();
-    const prog = (t.prog || {})[c] || {};
-    // Días a mostrar: desde lo más temprano que se podría producir hasta la última carga.
-    const desde = [r ? T.sumar(r.desde, -em) : h, ...Object.keys(prog)].sort()[0], hasta = r ? r.hasta : desde;
+    const desde = [r ? T.sumar(r.desde, -Math.max(em, ...prs.map((x) => T.edadMax(t, x)))) : h, ...prs.flatMap((x) => Object.keys((t.prog || {})[x] || {}))].sort()[0], hasta = r ? r.hasta : desde;
+    const fs = []; for (let f = desde; f <= hasta; f = T.sumar(f, 1)) fs.push(f);
+    const corta = (f) => { const [, m, d] = f.split('-'); return T.DIAS[T.dow(f)].slice(0, 3) + ' ' + d + '/' + m; };
+    return `<div class="card">
+      <div class="fila" style="justify-content:space-between;margin-bottom:6px"><h2>${esc(c)} · Programa</h2>${selectorPane(c, i, ops)}</div>
+      <p class="sub" style="margin:0 0 8px">${fmt(T.uxq(t, c), 0)} u/QQ · vence ${T.vence(t, c)} d · edad máx. ${em} d · ${T.capQQ(t, c) ? 'capacidad ' + T.capQQ(t, c) + ' QQ/día' : '<span style="color:var(--rz-warn)">sin tope de capacidad</span>'}</p>
+      <div class="kpis kp-mini" data-kpis></div>
+      <p class="msg" data-sugtxt style="margin:0 0 8px"></p>
+      <div data-avisos></div>
+      <div class="fila" style="margin:0 0 8px"><button class="btn sec mini" data-acc="sugH">Sugerido desde hoy</button><button class="btn sec mini" data-acc="sug">Sugerido completo</button><button class="btn sec mini" data-acc="limpiar">Limpiar</button></div>
+      <div class="tbox tabla-dias" style="max-height:calc(100vh - 330px)"><table class="tb"><thead><tr><th>Día</th>${COLS_P.map(([, n]) => `<th class="r">${n}</th>`).join('')}</tr></thead><tbody>
+        ${fs.map((f) => `<tr data-f="${f}" class="${f === h ? 'hoy' : ''}${T.produce(t, f) ? '' : ' sinp'}"><td title="${fLarga(f)}${T.produce(t, f) ? '' : ' · no se produce'}">${corta(f)}</td>
+          <td class="r"><input class="num" data-qq="${f}" inputmode="decimal" autocomplete="off" value="${prog[f] ? prog[f] : ''}"></td>${COLS_P.slice(1).map(([k]) => `<td class="r" data-k="${k}"></td>`).join('')}</tr>`).join('')}
+        <tr class="tot" data-tot><td>Total</td><td class="r" data-t="qq"></td><td class="r" data-t="sug"></td><td class="r" data-t="prod"></td><td class="r" data-t="pedido"></td><td class="r" data-t="falta"></td><td class="r" data-t="sobra"></td><td></td><td class="r" data-t="venc"></td></tr>
+      </tbody></table></div></div>`;
+  }
+  /* Recalcula y escribe solo los números del panel (no toca las casillas). */
+  function actualizarPane(box, c) {
+    const t = temp(); if (!t || !box) return;
+    const S = T.simular(t, c), sug = T.sugerir(t, c, null), Ss = T.simular(t, c, sug.prog), em = T.edadMax(t, c);
     const porF = {}; S.dias.forEach((d) => { porF[d.f] = d; });
-    const sug = T.sugerir(t, c, null), sugH = T.sugerir(t, c, h);
-    const Ssug = T.simular(t, c, sug.prog);
-    const filas = [];
-    for (let f = desde; f <= hasta; f = T.sumar(f, 1)) filas.push(f);
+    const pon = (td, txt, cls) => { if (!td) return; td.textContent = txt; td.className = 'r' + (cls ? ' ' + cls : ''); };
+    box.querySelectorAll('tr[data-f]').forEach((tr) => {
+      const f = tr.dataset.f, d = porF[f] || {}, q = (k) => tr.querySelector(`[data-k="${k}"]`);
+      pon(q('sug'), sug.prog[f] ? fmt(sug.prog[f], 1) : '', 'gr');
+      pon(q('prod'), d.prod ? fmt(d.prod, 0) : '');
+      pon(q('pedido'), d.pedido ? fmt(d.pedido, 0) : '', 'b');
+      pon(q('falta'), d.falta ? fmt(d.falta, 0) : '', d.falta ? 'neg b' : '');
+      pon(q('oh'), d.oh != null && (d.oh || d.prod || d.pedido) ? fmt(d.oh, 0) : '');
+      pon(q('edad'), d.edad != null ? d.edad + ' d' : '', d.viejo ? 'warn b' : '');
+      pon(q('venc'), d.vencido ? fmt(d.vencido, 0) : '', d.vencido ? 'neg' : '');
+    });
+    const tt = (k) => box.querySelector(`[data-t="${k}"]`);
+    pon(tt('qq'), fmt(S.tot.qq, 1)); pon(tt('sug'), fmt(Ss.tot.qq, 1)); pon(tt('prod'), fmt(S.tot.prod, 0)); pon(tt('pedido'), fmt(S.tot.pedido, 0));
+    pon(tt('falta'), fmt(S.tot.falta, 0), S.tot.falta ? 'neg' : ''); pon(tt('sobra'), fmt(S.tot.sobra, 0)); pon(tt('venc'), fmt(S.tot.vencido, 0));
     const kpi = (k, v, cl) => `<div class="kpi"><small>${k}</small><b class="${cl || ''}">${v}</b></div>`;
-    const avisos = [];
-    if (S.tot.falta) avisos.push(`<div class="aviso r">Faltan ${fmt(S.tot.falta, 0)} unidades para cubrir las cargas: revisa los días en rojo.</div>`);
-    if (S.tot.vencido) avisos.push(`<div class="aviso r">Se vencerían ${fmt(S.tot.vencido, 0)} unidades antes de cargarse.</div>`);
-    if (S.tot.viejo) avisos.push(`<div class="aviso">${S.tot.viejo} día(s) cargan producto con más de ${em} días (edad máx. al cargar).</div>`);
-    const sugFalta = Object.values(sug.falta).reduce((a, b) => a + b, 0);
-    el.innerHTML = barra + `
-      <div class="card">
-        <div class="fila" style="justify-content:space-between">
-          <div><h2>${esc(c)} · Programa de producción</h2><p class="sub" style="margin:0">QQ por día de producción. Lo hecho un día se puede cargar ${T.desfase(t) === 1 ? 'desde el día siguiente' : T.desfase(t) + ' días después'}; se carga primero lo más viejo. ${fmt(S.u, 0)} unidades por QQ · vence a los ${S.vence} días · edad máx. al cargar ${em} días${T.capQQ(t, c) ? ' · capacidad ' + T.capQQ(t, c) + ' QQ/día' : ''}.</p></div>
-          <div class="fila"><button class="btn sec" id="pSugH" title="Deja igual lo de antes de hoy y propone desde hoy">Sugerido desde hoy</button><button class="btn sec" id="pSug">Sugerido completo</button><button class="btn sec" id="pLimpiar">Limpiar</button></div>
-        </div>
-        <div class="kpis">${kpi('QQ programados', fmt(S.tot.qq, 1))}${kpi('Unidades producidas', fmt(S.tot.prod, 0))}${kpi('Pedido', fmt(S.tot.pedido, 0))}${kpi('Faltante', fmt(S.tot.falta, 0), S.tot.falta ? 'neg' : '')}${kpi('Sobrante al final', fmt(S.tot.sobra, 0), S.tot.sobra > S.u * 3 ? 'warn' : '')}${kpi('Vencido', fmt(S.tot.vencido, 0), S.tot.vencido ? 'neg' : '')}</div>
-        <p class="msg" style="margin:0 0 10px">Sugerido completo: ${fmt(Ssug.tot.qq, 1)} QQ, sobrante ${fmt(Ssug.tot.sobra, 0)} u${sugFalta ? `, <span style="color:var(--rz-crit)">no alcanza la capacidad: faltan ${fmt(sugFalta, 0)} u</span>` : ''}. Produce lo más tarde posible para que llegue fresco, sin pasar la capacidad ni la edad máxima.</p>
-        ${avisos.join('')}
-        <div class="tbox tabla-dias"><table class="tb"><thead><tr><th>Día</th><th class="r">QQ a producir</th><th class="r">Sugerido</th><th class="r">Unidades producidas</th><th class="r">Carga del día</th><th class="r">Despachado</th><th class="r">Falta</th><th class="r">OH al cierre</th><th class="r">Edad lote cargado</th><th class="r">Vencido</th></tr></thead><tbody>
-          ${filas.map((f) => { const d = porF[f] || { qq: 0, prod: 0, pedido: 0, desp: 0, falta: 0, oh: null }; const sp = !T.produce(t, f); return `<tr class="${f === h ? 'hoy' : ''}${sp ? ' sinp' : ''}"><td>${fLarga(f)}${sp ? ' <span class="pill">no se produce</span>' : ''}</td>
-            <td class="r"><input class="num" data-qq="${f}" value="${prog[f] != null && prog[f] !== 0 ? prog[f] : ''}"></td>
-            <td class="r gr">${sug.prog[f] ? fmt(sug.prog[f], 1) : ''}</td>
-            <td class="r">${d.prod ? fmt(d.prod, 0) : ''}</td><td class="r b">${d.pedido ? fmt(d.pedido, 0) : ''}</td><td class="r">${d.desp ? fmt(d.desp, 0) : ''}</td>
-            <td class="r ${d.falta ? 'neg b' : ''}">${d.falta ? fmt(d.falta, 0) : ''}</td><td class="r">${d.oh != null ? fmt(d.oh, 0) : ''}</td>
-            <td class="r ${d.viejo ? 'warn b' : ''}">${d.edad != null ? d.edad + ' d' : ''}</td><td class="r ${d.vencido ? 'neg' : ''}">${d.vencido ? fmt(d.vencido, 0) : ''}</td></tr>`; }).join('')}
-          <tr class="tot"><td>Total</td><td class="r">${fmt(S.tot.qq, 1)}</td><td class="r">${fmt(Ssug.tot.qq, 1)}</td><td class="r">${fmt(S.tot.prod, 0)}</td><td class="r">${fmt(S.tot.pedido, 0)}</td><td class="r">${fmt(S.tot.desp, 0)}</td><td class="r">${fmt(S.tot.falta, 0)}</td><td class="r">${fmt(S.tot.sobra, 0)}</td><td></td><td class="r">${fmt(S.tot.vencido, 0)}</td></tr>
-        </tbody></table></div>
-      </div>`;
-    enlazarBarra(el);
-    const setProg = (fn) => { const x = JSON.parse(JSON.stringify(temp())); x.prog = x.prog || {}; x.prog[c] = x.prog[c] || {}; fn(x.prog[c]); guardar(x); pintarProg(); };
-    $$('[data-qq]', el).forEach((i) => { i.onchange = () => setProg((m) => { const v = parseFloat(String(i.value).replace(',', '.')); if (isFinite(v) && v > 0) m[i.dataset.qq] = v; else delete m[i.dataset.qq]; }); });
-    $('#pSug').onclick = () => { if (Object.keys(prog).length && !confirm('¿Reemplazar todo el programa de ' + c + ' por el sugerido?')) return; setProg((m) => { Object.keys(m).forEach((k) => delete m[k]); Object.assign(m, sug.prog); }); };
-    $('#pSugH').onclick = () => { if (!confirm('¿Reemplazar el programa de ' + c + ' desde hoy (' + T.corta(h) + ') por el sugerido? Lo de días anteriores se queda.')) return;
-      // Lo ya producido cuenta: el sugerido desde hoy se calcula sobre lo que falta después de lo de antes.
-      const x = JSON.parse(JSON.stringify(temp())); const antes = {}; Object.entries((x.prog || {})[c] || {}).forEach(([f, v]) => { if (f < h) antes[f] = v; });
-      const S0 = T.simular(x, c, antes); const dem = {}; S0.dias.forEach((d) => { if (d.f >= h && d.falta) dem[d.f] = d.falta; });
-      const resto = T.demanda(x, c); Object.keys(resto).forEach((f) => { if (f > (S0.dias.at(-1) || { f: '' }).f) dem[f] = resto[f]; });
-      const tmp = { ...x, lineas: Object.entries(dem).map(([f, n]) => ({ carga: f, q: { [c]: n } })) };
-      const g = T.sugerir(tmp, c, h);
-      setProg((m) => { Object.keys(m).forEach((k) => { if (k >= h) delete m[k]; }); Object.assign(m, g.prog); });
+    box.querySelector('[data-kpis]').innerHTML = kpi('QQ', fmt(S.tot.qq, 1)) + kpi('Pedido', fmt(S.tot.pedido, 0)) + kpi('Faltante', fmt(S.tot.falta, 0), S.tot.falta ? 'neg' : '') + kpi('Sobrante', fmt(S.tot.sobra, 0), S.tot.sobra > S.u * 3 ? 'warn' : '') + kpi('Vencido', fmt(S.tot.vencido, 0), S.tot.vencido ? 'neg' : '');
+    const sf = Object.values(sug.falta).reduce((a, b) => a + b, 0);
+    box.querySelector('[data-sugtxt]').innerHTML = `Sugerido: ${fmt(Ss.tot.qq, 1)} QQ, sobrante ${fmt(Ss.tot.sobra, 0)} u${sf ? `, <span style="color:var(--rz-crit)">no alcanza la capacidad: faltan ${fmt(sf, 0)} u</span>` : ''}.`;
+    const av = [];
+    if (S.tot.falta) av.push(`<div class="aviso r">Faltan ${fmt(S.tot.falta, 0)} u para cubrir las cargas.</div>`);
+    if (S.tot.vencido) av.push(`<div class="aviso r">Se vencerían ${fmt(S.tot.vencido, 0)} u antes de cargarse.</div>`);
+    if (S.tot.viejo) av.push(`<div class="aviso">${S.tot.viejo} día(s) cargan producto de más de ${em} días.</div>`);
+    box.querySelector('[data-avisos]').innerHTML = av.join('');
+  }
+  function enlazarPane(box, c, i) {
+    if (!box) return;
+    box.querySelectorAll('[data-pn]').forEach((b) => { b.onclick = () => {
+      const x = b.dataset.cl, P = UI.paneles.slice(), o = P.indexOf(x);
+      if (o >= 0 && o !== i) P[o] = P[i];   // si la otra mitad ya lo muestra, se intercambian
+      P[i] = x; UI.paneles = P; guardaUI(); rzSinSaltos($('#t-prog'), pintarProg);
+    }; });
+    if (c === '__otras') return;
+    actualizarPane(box, c);
+    const setProg = (fn, repintar) => {
+      const x = JSON.parse(JSON.stringify(temp())); x.prog = x.prog || {}; x.prog[c] = x.prog[c] || {}; fn(x.prog[c]);
+      guardarLocal(x);
+      if (repintar) box.querySelectorAll('[data-qq]').forEach((inp) => { const v = x.prog[c][inp.dataset.qq]; inp.value = v ? v : ''; });
+      actualizarPane(box, c);
     };
-    $('#pLimpiar').onclick = () => { if (confirm('¿Borrar el programa de ' + c + '?')) setProg((m) => Object.keys(m).forEach((k) => delete m[k])); };
-    void sugH;
+    box.querySelectorAll('[data-qq]').forEach((inp) => { inp.onchange = () => setProg((m) => { const v = parseFloat(String(inp.value).replace(',', '.')); if (isFinite(v) && v > 0) m[inp.dataset.qq] = v; else delete m[inp.dataset.qq]; }); });
+    const h = T.hoy();
+    box.querySelector('[data-acc="sug"]').onclick = () => { const p = (temp().prog || {})[c] || {}; if (Object.keys(p).length && !confirm('¿Reemplazar todo el programa de ' + c + ' por el sugerido?')) return; const g = T.sugerir(temp(), c, null); setProg((m) => { Object.keys(m).forEach((k) => delete m[k]); Object.assign(m, g.prog); }, true); };
+    box.querySelector('[data-acc="sugH"]').onclick = () => {
+      if (!confirm('¿Reemplazar el programa de ' + c + ' desde hoy (' + T.corta(h) + ') por el sugerido? Lo de días anteriores se queda.')) return;
+      const x = temp(); const antes = {}; Object.entries((x.prog || {})[c] || {}).forEach(([f, v]) => { if (f < h) antes[f] = v; });
+      const S0 = T.simular(x, c, antes); const dem = {}; S0.dias.forEach((d) => { if (d.f >= h && d.falta) dem[d.f] = d.falta; });
+      const g = T.sugerir({ ...x, lineas: Object.entries(dem).map(([f, n]) => ({ carga: f, q: { [c]: n } })) }, c, h);
+      setProg((m) => { Object.keys(m).forEach((k) => { if (k >= h) delete m[k]; }); Object.assign(m, g.prog); }, true);
+    };
+    box.querySelector('[data-acc="limpiar"]').onclick = () => { if (confirm('¿Borrar el programa de ' + c + '?')) setProg((m) => Object.keys(m).forEach((k) => delete m[k]), true); };
   }
   function otras(t) {
     const cs = (t.claves || []).filter((c) => !T.esProgramada(t, c));
@@ -319,7 +366,6 @@
       ${fs.map((f) => `<tr class="${f === h ? 'hoy' : ''}"><td>${fLarga(f)}</td>${cs.map((c) => `<td class="r b">${m[f][c] ? fmt(m[f][c], 1) : ''}</td><td class="r gr">${m[f][c] ? fmt(T.demanda(t, c)[T.sumar(f, T.desfase(t))] || 0, 0) : ''}</td>`).join('')}</tr>`).join('')}
       <tr class="tot"><td>Total</td>${cs.map((c) => `<td class="r">${fmt(Object.values(T.prodDe(t, c)).reduce((a, b) => a + b, 0), 1)}</td><td class="r">${fmt(T.totalClave(t, c), 0)}</td>`).join('')}</tr></tbody></table></div></div>`;
   }
-  function enlazarBarra(el) { $$('[data-cl]', el).forEach((b) => { b.onclick = () => { UI.clave = b.dataset.cl; guardaUI(); pintarProg(); }; }); }
 
   /* ---------- pestaña Resumen ---------- */
   function filtroDe(t) {
@@ -364,9 +410,9 @@
       </div>
       <div class="kpis">${cs.map((c) => `<div class="kpi"><small>${esc(c)}${enQQ ? ' QQ' : ''}</small><b>${tot[c] ? val(c, tot[c]) : '0'}</b></div>`).join('')}</div>
       ${cuerpo}</div>`;
-    $$('#rVista button').forEach((b) => { b.onclick = () => { UI.vista = b.dataset.v; guardaUI(); pintarResumen(); }; });
-    $$('#rUni button').forEach((b) => { b.onclick = () => { UI.unidad = b.dataset.u; guardaUI(); pintarResumen(); }; });
-    $('#rFiltro').onchange = (e) => { UI.filtro = e.target.value; guardaUI(); pintarResumen(); };
+    $$('#rVista button').forEach((b) => { b.onclick = () => { UI.vista = b.dataset.v; guardaUI(); rzSinSaltos($('#t-resumen'), pintarResumen); }; });
+    $$('#rUni button').forEach((b) => { b.onclick = () => { UI.unidad = b.dataset.u; guardaUI(); rzSinSaltos($('#t-resumen'), pintarResumen); }; });
+    $('#rFiltro').onchange = (e) => { UI.filtro = e.target.value; guardaUI(); rzSinSaltos($('#t-resumen'), pintarResumen); };
   }
 
   /* ---------- pestaña CEDI de la cadena ---------- */
@@ -425,11 +471,13 @@
     pintarSel();
     $$('.tabs[role=tablist] button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === UI.tab)));
     Object.keys(PINTA).forEach((k) => $('#t-' + k).classList.toggle('oculto', k !== UI.tab));
-    const y = window.scrollY; PINTA[UI.tab](); window.scrollTo(0, y);
+    const box = $('#t-' + UI.tab);
+    if (window.rzSinSaltos) rzSinSaltos(box, PINTA[UI.tab]); else PINTA[UI.tab]();
     publicar();
   }
   $$('.tabs[role=tablist] button').forEach((b) => { b.onclick = () => { UI.tab = b.dataset.tab; guardaUI(); pintar(); }; });
-  window.addEventListener('rz-temp-cambio', () => { if (document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName) && document.activeElement.closest('#t-prog,#t-temp')) return; pintar(); });
+  /* Cambios que llegan de otra pestaña o de la nube: se redibuja sin brincar. Los propios ya se pintaron. */
+  window.addEventListener('rz-temp-cambio', () => { if (propio) return; if (document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.closest('#t-prog,#t-temp')) return; pintar(); });
   window.addEventListener('rz-temp', () => pintarSel());
   window.addEventListener('rz-rend-cambio', () => pintar());
   pintar();
