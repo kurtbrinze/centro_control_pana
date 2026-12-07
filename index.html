@@ -90,6 +90,7 @@ svg.i.sm{width:18px;height:18px}
 .c-bd{display:flex;flex-direction:column;gap:9px;font-size:12.5px;color:var(--tx2);min-width:0;min-height:0;flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line2) transparent;padding-right:2px}
 .c-vacio{padding:14px;border:1px dashed var(--line2);border-radius:12px;color:var(--tx3);font-size:12.5px;line-height:1.5}
 .c-vacio b{color:var(--tx2);font-weight:500}
+.ag-nav{display:flex;align-items:center;gap:6px;margin-bottom:8px}.ag-nav span{flex:1;text-align:center;font-size:12px;font-weight:600;color:var(--tx)}.ag-nav button{min-width:30px;height:28px;padding:0 8px;box-sizing:border-box;white-space:nowrap;border-radius:8px;border:1px solid var(--line,#323741);background:transparent;color:var(--tx);font-size:16px;line-height:1;cursor:pointer}.ag-nav button:hover:not(:disabled){background:var(--s2,rgba(255,255,255,.06))}.ag-nav button:disabled{opacity:.35;cursor:default}.ag-nav button.hoy{font-size:12px;padding:0 10px;height:28px!important;min-height:0!important;margin:0!important;align-self:center}
 .dia-lbl{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--tx3);display:flex;align-items:center;gap:8px}
 .dia-lbl .pill{letter-spacing:0;text-transform:none}
 .pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;padding:3px 8px;border-radius:var(--rz-r-badge,6px);border:1px solid var(--rz-neu-borde,rgba(156,163,175,.25));color:var(--rz-neu,#9CA3AF);background:var(--rz-neu-bg,rgba(156,163,175,.1));white-space:nowrap}
@@ -328,7 +329,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.63';
+const VERSION = 'V.2026.64';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -610,7 +611,17 @@ const RESUMENES = {
       const datos = `<table class="tb"><tbody>${filas.map(([k, v]) => `<tr><td class="k" style="width:1%;color:var(--tx3);font-weight:500">${k}</td><td>${v}</td></tr>`).join('')}</tbody></table>`;
       return `<div class="lst">${cab}${rutas}${emp}${datos}</div>`;
     };
-    return bloque(hoy, true) + (prox ? bloque(prox, false) : '');
+    /* Flechas para ver otros días (Agenda V.2026.31+ manda una semana atrás y tres adelante). */
+    const serie = d.serie || [];
+    if (!serie.length) return bloque(hoy, true) + (prox ? bloque(prox, false) : '');
+    const hi = hoyISO(), fs = serie.map(x => x.fecha);
+    let ver = agendaVer && fs.includes(agendaVer) ? agendaVer : (fs.includes(hi) ? hi : fs[0]);
+    const i = fs.indexOf(ver), x = serie[i];
+    const nav = `<div class="ag-nav"><button type="button" onclick="agendaNav(-1)" ${i <= 0 ? 'disabled' : ''} aria-label="Día anterior" title="Día anterior">‹</button>
+      <span>${(() => { const n = Math.round((new Date(ver + 'T12:00') - new Date(hi + 'T12:00')) / 864e5); return n === 0 ? 'Hoy' : n === 1 ? 'Mañana' : n === -1 ? 'Ayer' : n > 0 ? 'En ' + n + ' días' : 'Hace ' + (-n) + ' días'; })()}</span>
+      <button type="button" onclick="agendaNav(1)" ${i >= fs.length - 1 ? 'disabled' : ''} aria-label="Día siguiente" title="Día siguiente">›</button>
+      ${ver !== hi && fs.includes(hi) ? '<button type="button" class="hoy" onclick="agendaNav(0)">Hoy</button>' : ''}</div>`;
+    return nav + bloque(x, true) + (ver === hi && prox && prox.fecha !== hi ? bloque(prox, false) : '');
   },
   documentos(d){
     /* Qué falta: lo último de cada crudo, con su estado calculado al pintar. */
@@ -954,6 +965,16 @@ function elegirTarjetas(){
   document.addEventListener('pointercancel', fin);
 })();
 
+/* Día que se ve en la tarjeta de la Agenda (null = hoy). */
+let agendaVer = null;
+function agendaNav(p){
+  const ins = leerInsight('agenda'), fs = ((ins && ins.datos && ins.datos.serie) || []).map(x => x.fecha);
+  if (!fs.length) return;
+  const hi = hoyISO();
+  if (p === 0) agendaVer = null;
+  else { const cur = agendaVer && fs.includes(agendaVer) ? agendaVer : (fs.includes(hi) ? hi : fs[0]); const j = Math.max(0, Math.min(fs.length - 1, fs.indexOf(cur) + p)); agendaVer = fs[j] === hi ? null : fs[j]; }
+  repintarTarjeta('agenda');
+}
 function repintarTarjeta(id){
   const el = document.getElementById('card-' + id);
   const a = APPS.find(x => x.id === id);
