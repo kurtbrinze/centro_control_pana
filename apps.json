@@ -131,6 +131,20 @@
       "original": "https://centrocontrolpana.vercel.app/temporadas/"
     },
     {
+      "id": "tendencias",
+      "nombre": "Tendencias",
+      "corto": "Tendencias",
+      "descripcion": "Historial de ventas desde 2021: fechas especiales y cuánto mueven la venta de cada código; ajusta el cálculo de Control Producción.",
+      "url": "/tendencias/",
+      "icono": "tendencia",
+      "dispositivos": [
+        "Laptop"
+      ],
+      "hosting": "Vercel",
+      "modo": "embebida",
+      "original": "https://centrocontrolpana.vercel.app/tendencias/"
+    },
+    {
       "id": "rendimientos",
       "nombre": "Rendimientos y capacidades",
       "corto": "Rendimientos",
