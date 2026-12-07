@@ -167,8 +167,21 @@
     }
     return codsDeClave[clave] || [];
   }
+  /* Claves que no se ajustan: las escritas a mano y, si está marcado (por defecto sí), las que tienen
+     programa propio en una temporada activa de la app Temporadas (MG4, MGN…): esas se programan por
+     cliente o cadena, no por promedio. */
+  function excluidas() {
+    const s = new Set((cache.excluir || []).map((c) => String(c).toUpperCase()));
+    if (cache.excluirProgramadas !== false && window.RZTemp) {
+      try { RZTemp.lista().forEach((t) => { if (t.activa !== false) (t.programadas || []).forEach((c) => s.add(String(c).toUpperCase())); }); } catch (_) {}
+    }
+    return s;
+  }
+  const excluida = (clave) => excluidas().has(String(clave).toUpperCase());
+  window.addEventListener('rz-temp-cambio', () => { cacheClave = {}; });
   function factorClave(clave, f) {
     const k = clave + '|' + f; if (k in cacheClave) return cacheClave[k];
+    if (excluida(clave)) { cacheClave[k] = 1; return 1; }
     const ev = enDia(f).filter((x) => !x.apagado);
     let r = 1;
     if (ev.length) {
@@ -223,7 +236,7 @@
 
   window.RZEventos = {
     KEY, DEFAULT, datos, cambiar, calcular, anclas, offs, etiquetaOff, pascua, sumar, dow,
-    enDia, factorCod, factorCodigo, factorClave, setMapa, codigosDe, setApagado, setAjuste, apagado,
+    enDia, factorCod, factorCodigo, factorClave, excluidas, excluida, setMapa, codigosDe, setApagado, setAjuste, apagado,
     sincronizar, nube: () => ({ ...nube }),
   };
 })();

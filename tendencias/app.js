@@ -37,6 +37,11 @@
   }
 
   /* ---------- fechas especiales ---------- */
+  function progTxt() {
+    if (!window.RZTemp) return '';
+    const L = [...new Set(RZTemp.lista().filter((t) => t.activa !== false).flatMap((t) => t.programadas || []))];
+    return L.length ? ' <span class="muted">(hoy: ' + esc(L.join(', ')) + ')</span>' : '';
+  }
   const reglaTxt = (ev) => ev.regla === 'fijo' ? 'Cada ' + ev.mmdd.split('-').reverse().join('/') : ev.regla === 'cuaresma' ? 'Cada sábado de Cuaresma (del Miércoles de Ceniza al sábado antes de Ramos)' : ev.dias === 0 ? 'Domingo de Pascua' : (ev.dias < 0 ? -ev.dias + ' días antes' : ev.dias + ' días después') + ' del Domingo de Pascua';
   function tablaEvento(ev) {
     const d = E.datos(), F = (d.factores || {})[ev.id] || {}, os = E.offs(ev), B = d.bases || {};
@@ -73,6 +78,10 @@
             ${E.DEFAULT.some((x) => x.id === ev.id) ? '' : `<button class="btn ghost mini" data-borrar="${ev.id}">Borrar</button>`}
           </div></div>
         ${tablaEvento(ev)}</div>`).join('')}
+      <div class="card"><h2>Claves que no se ajustan</h2>
+        <p class="sub">Estas claves de Control Producción se quedan con su promedio normal en las fechas especiales: las que se programan por cliente o cadena, no por promedio.</p>
+        <label class="chip${d.excluirProgramadas !== false ? ' on' : ''}" style="margin-bottom:10px"><input type="checkbox" id="exProg"${d.excluirProgramadas !== false ? ' checked' : ''}>Las claves con programa propio en Temporadas${progTxt()}</label>
+        <div class="fila" style="margin-top:8px"><label class="campo" style="flex-direction:row;align-items:center;gap:8px">Otras claves<input id="exLista" value="${esc((d.excluir || []).join(', '))}" placeholder="MG4, MGN" style="background:var(--s2);color:var(--tx);border:1px solid var(--line2);border-radius:6px;padding:6px 8px;min-width:260px"></label><span class="msg" style="margin:0">Separadas por coma.</span></div></div>
       <div class="card"><h2>Agregar fecha especial</h2>
         <div class="grid4" style="margin-top:8px">
           <label class="campo">Nombre<input id="nNombre" placeholder="Feria de Jocotenango"></label>
@@ -81,6 +90,8 @@
           <label class="campo">Días antes que se mueven<input id="nAntes" type="number" min="0" max="7" value="2"></label>
         </div>
         <div class="fila" style="margin-top:10px"><button class="btn" id="nAgregar">Agregar y calcular</button></div></div>`;
+    $('#exProg').onchange = (e) => { E.cambiar((x) => { x.excluirProgramadas = e.target.checked; }); e.target.closest('.chip').classList.toggle('on', e.target.checked); };
+    $('#exLista').onchange = (e) => { const L = [...new Set(e.target.value.split(/[,;\s]+/).map((c) => c.trim().toUpperCase()).filter(Boolean))]; E.cambiar((x) => { x.excluir = L; }); e.target.value = L.join(', '); };
     const cambiarEv = (id, fn) => { E.cambiar((x) => { const ev = x.eventos.find((e) => e.id === id); if (ev) fn(ev, x); }); };
     $('#fBuscar').oninput = (e) => { UI.buscar = e.target.value; guardaUI(); clearTimeout(pintarFechas.t); pintarFechas.t = setTimeout(() => { const pos = e.target.selectionStart; rzSinSaltos($('#t-fechas'), pintarFechas); const i = $('#fBuscar'); i.focus(); try { i.setSelectionRange(pos, pos); } catch (_) {} }, 300); };
     $$('[data-desde]', el).forEach((s) => { s.onchange = () => { cambiarEv(s.dataset.desde, (ev) => { ev.desde = +s.value; if (ev.hasta < ev.desde) ev.hasta = ev.desde; }); recalcular(true); }; });
