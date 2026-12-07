@@ -107,10 +107,37 @@
     const nq = k.descontar ? normalQQ(c, f) : { qq: 0 };
     return { cap: Math.max(0, base - nq.qq), base, normal: nq.qq, normalDe: nq.de };
   }
+  /* ---------- Despacho ----------
+     Los pedidos de la app Pedidos marcados "Va a Temporada" (nuevos o extra, de productos con producción
+     propia) forman una temporada más, de solo lectura: se carga el día de entrega al cliente (o los días
+     antes que se configuren). La cantidad va en bolsas de la clave (bolsas × equivalencia). */
+  const DESP = '__despacho';
+  const cfgDesp = () => PL().despacho || {};
+  function pedidosTemp() {
+    try {
+      const col = JSON.parse(localStorage.getItem('pedpana.col') || 'null') || {};
+      return Object.values(col.pedidos || {}).filter((p) => p && p.temporada && !p.borrado && p.estado !== 'cancelado' && p.clave && p.fecha);
+    } catch (_) { return []; }
+  }
+  function despacho() {
+    const cf = cfgDesp(), dA = Math.max(0, Math.round(num(cf.diasAntes)));
+    const lineas = pedidosTemp().map((p) => ({
+      suc: p.cliente || '(sin cliente)', ruta: 'Despacho', entrega: p.fecha, carga: sumar(p.fecha, -dA), pedido: p.id,
+      q: { [p.clave]: Math.round((num(p.bolsas) || 0) * (num(p.eq) > 0 ? num(p.eq) : 1)) },
+    })).filter((l) => num(l.q[Object.keys(l.q)[0]]) > 0);
+    return {
+      id: DESP, nombre: 'Pedidos a Temporada', cadena: 'Despacho', esDespacho: true, activa: cf.activo !== false,
+      claves: [...new Set(lineas.flatMap((l) => Object.keys(l.q)))].sort(), programadas: [], lineas, rutaCedi: '', rutasAparte: [],
+      prog: {}, noCalc: cf.noCalc || {}, params: {}, diasAntes: dA,
+    };
+  }
+  /** Las temporadas importadas más Despacho (si tiene pedidos). */
+  const todas = () => { const d = despacho(); return d.lineas.length ? [...cache.temporadas, d] : cache.temporadas.slice(); };
+
   /** La planta como una temporada más: todas las líneas de las temporadas activas, el programa único
       y los parámetros por clave. Sirve para simular, sugerir y exportar con las mismas funciones. */
   function planta() {
-    const pl = PL(), act = cache.temporadas.filter((t) => t.activa !== false);
+    const pl = PL(), act = todas().filter((t) => t.activa !== false);
     const params = { uxq: {}, vence: {}, edadMax: {}, inicial: {}, minOH: {}, desfase: pl.desfase, redondeo: pl.redondeo, sinProd: pl.sinProd };
     Object.entries(pl.claves || {}).forEach(([c, k]) => { ['uxq', 'vence', 'edadMax', 'inicial', 'minOH'].forEach((x) => { if (k[x] != null && k[x] !== '') params[x][c] = k[x]; }); });
     const claves = [...new Set(act.flatMap((t) => t.claves || []))];
@@ -121,7 +148,7 @@
       prog: pl.prog, noCalc: pl.noCalc || {}, params, capDia,
     };
   }
-  window.addEventListener('storage', (e) => { if (e.key === KEY) { recargar(); avisarCambio(); } });
+  window.addEventListener('storage', (e) => { if (e.key === KEY) { recargar(); avisarCambio(); } else if (e.key === 'pedpana.col') avisarCambio(); });
   const avisarCambio = () => { try { window.dispatchEvent(new CustomEvent('rz-temp-cambio')); } catch (_) {} };
   function grabar(temps) {
     cache = { v: 1, actualizado: new Date().toISOString(), temporadas: temps, planta: cache.planta || migrarPlanta({ temporadas: temps }) };
@@ -129,7 +156,7 @@
     subir(); avisarCambio(); return cache;
   }
   const lista = () => cache.temporadas;
-  const porId = (id) => cache.temporadas.find((t) => t.id === id) || null;
+  const porId = (id) => (id === DESP ? despacho() : cache.temporadas.find((t) => t.id === id) || null);
   function guardarTemp(t) {
     const L = cache.temporadas.slice(), i = L.findIndex((x) => x.id === t.id);
     if (i >= 0) L[i] = t; else L.push(t);
@@ -282,6 +309,7 @@
   /* ---------- lo que leen las otras apps ---------- */
   const incluida = (t, f) => !(((t && t.esPlanta ? PL().noCalc : t && t.noCalc) || {})[f]);
   function setIncluir(id, f, si) {
+    if (id === DESP) return setPlanta((pl) => { const d = pl.despacho = pl.despacho || {}; d.noCalc = d.noCalc || {}; if (si) delete d.noCalc[f]; else d.noCalc[f] = true; });
     if (id === '__planta') return setPlanta((pl) => { pl.noCalc = pl.noCalc || {}; if (si) delete pl.noCalc[f]; else pl.noCalc[f] = true; });
     const t = porId(id); if (!t) return;
     const nc = { ...(t.noCalc || {}) }; if (si) delete nc[f]; else nc[f] = true;
@@ -290,7 +318,7 @@
   /** Producción extra de temporada para un día: por temporada y clave, en QQ y unidades. */
   function extraDia(f) {
     const out = [];
-    cache.temporadas.forEach((t) => {
+    todas().forEach((t) => {
       if (t.activa === false) return;
       (t.claves || []).forEach((c) => {
         const qq = num(prodDe(t, c)[f]); if (!qq) return;
@@ -368,7 +396,7 @@
   window.RZTemp = {
     KEY, DIAS, datos: () => cache, lista, porId, guardarTemp, borrar, nueva, recargar, rango, activa,
     uxq, desfase, vence, edadMax, capQQ, inicial, minOH, redondeo, produce, esProgramada,
-    planta, plantaCfg: PL, setPlanta, programadasPlanta, capDia, normalQQ,
+    planta, plantaCfg: PL, setPlanta, despacho, todas, DESP, pedidosTemp, programadasPlanta, capDia, normalQQ,
     demanda, totalClave, rutas, prodDe, simular, sugerir,
     incluida, setIncluir, extraDia, extraQQ, cargasDia,
     claveTienda, parecido, sumar, entre, dow, hoy, corta, num,

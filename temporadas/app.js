@@ -319,7 +319,7 @@
   const fechasTxt = (L) => (L || []).map((f) => f.split('-').reverse().join('/')).join(', ');
   function pintarProg() {
     const t = PT(), el = $('#t-prog'), pl = T.plantaCfg();
-    const act = T.lista().filter((x) => x.activa !== false && (x.lineas || []).length);
+    const act = T.todas().filter((x) => x.activa !== false && (x.lineas || []).length);
     if (!act.length) { el.innerHTML = '<div class="card"><p class="muted">No hay temporadas activas con pedido. Importa el Excel de una cadena.</p></div>'; return; }
     const { P, ops } = panelesProg(t);
     const prs = t.programadas || [];
@@ -346,6 +346,10 @@
           <div class="campo">Días que no se produce<div class="chips">${DIAS_CORTO.map((d, i) => `<label class="chip${(pl.sinProd || []).includes(i) ? ' on' : ''}"><input type="checkbox" data-gsinp="${i}"${(pl.sinProd || []).includes(i) ? ' checked' : ''}>${d}</label>`).join('')}</div></div>
           <label class="campo">Fechas que no se produce (dd/mm)<input id="gFechas" value="${esc(fechasTxt(pl.sinFechas))}" placeholder="24/12, 25/12, 01/01/2027"></label>
         </div>
+        ${(() => { const dp = T.despacho(), cf = pl.despacho || {}, nP = T.pedidosTemp().length;
+          return `<div class="desp"><b>Despacho</b><span class="muted">Pedidos de la app Pedidos marcados <i>Va a Temporada</i>: ${nP ? `${nP} pedido${nP === 1 ? '' : 's'} de ${esc(dp.claves.join(', ') || '—')}` : 'ninguno por ahora'}.</span>
+            <label class="sw"><input type="checkbox" id="gDespAct"${cf.activo !== false ? ' checked' : ''}> Entra al programa</label>
+            <label class="inl">Se carga <input id="gDespDias" type="number" min="0" max="7" value="${dp.diasAntes}" style="width:56px"> días antes de la entrega al cliente</label></div>`; })()}
       </div>
       <div class="prog2${P.length > 1 ? ' dos' : ''}">${P.map((c, i) => `<div class="pane" data-pane="${i}">${paneHTML(t, c, i, ops)}</div>`).join('')}</div>`;
     P.forEach((c, i) => enlazarPane(el.querySelector(`[data-pane="${i}"]`), c, i));
@@ -366,6 +370,8 @@
     $('#gDesfase').onchange = (e) => plan((pl2) => { pl2.desfase = Math.max(0, Math.min(7, +e.target.value || 0)); });
     $('#gRed').onchange = (e) => plan((pl2) => { pl2.redondeo = +e.target.value; });
     $$('[data-gsinp]', el).forEach((i) => { i.onchange = () => plan((pl2) => { const s2 = new Set(pl2.sinProd || []); const d = +i.dataset.gsinp; if (i.checked) s2.add(d); else s2.delete(d); pl2.sinProd = [...s2].sort(); }, true); });
+    $('#gDespAct').onchange = (e) => plan((pl2) => { (pl2.despacho = pl2.despacho || {}).activo = e.target.checked; }, true);
+    $('#gDespDias').onchange = (e) => plan((pl2) => { (pl2.despacho = pl2.despacho || {}).diasAntes = Math.max(0, Math.min(7, Math.round(+e.target.value || 0))); }, true);
     $('#gFechas').onchange = (e) => { const L = parsearFechas(e.target.value); plan((pl2) => { pl2.sinFechas = L; }, true); };
   }
 
@@ -383,7 +389,7 @@
       filas.push({ dia: T.DIAS[T.dow(f)].toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, ''), fecha: d + '.' + mm + '.' + y, q: cs.map((c) => +m[c][f] || 0) });
     }
     const tot = cs.map((_, i) => filas.reduce((a, r) => a + r.q[i], 0));
-    const cad = [...new Set(T.lista().filter((x) => x.activa !== false && (x.lineas || []).length).map((x) => x.cadena || x.nombre))];
+    const cad = [...new Set(T.todas().filter((x) => x.activa !== false && (x.lineas || []).length).map((x) => x.cadena || x.nombre))];
     return { cs, filas, tot, titulo: 'Planta · ' + cad.join(', ') };
   }
   const qtxt = (v) => (v ? (Math.round(v * 10) / 10).toLocaleString('es-GT', { maximumFractionDigits: 1 }) : '0');
@@ -629,7 +635,7 @@
 
   /* ---------- resumen para la tarjeta del Centro ---------- */
   function publicar() {
-    const h = T.hoy(), act = T.lista().filter((t) => { const r = T.rango(t); return t.activa !== false && r && r.hasta >= h; });
+    const h = T.hoy(), act = T.todas().filter((t) => { const r = T.rango(t); return t.activa !== false && r && r.hasta >= h; });
     const datos = { temporadas: act.map((t) => {
       const r = T.rango(t);
       const prodHoy = T.extraDia(h).filter((x) => x.id === t.id).map((x) => ({ clave: x.clave, qq: x.qq }));
@@ -646,7 +652,7 @@
   const SERIE = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef'];
   const colorDe = (() => { const m = {}; return (id) => { if (!(id in m)) m[id] = SERIE[Object.keys(m).length % SERIE.length]; return m[id]; }; })();
   function datosTodas() {
-    const act = T.lista().filter((x) => x.activa !== false && (x.lineas || []).length);
+    const act = T.todas().filter((x) => x.activa !== false && (x.lineas || []).length);
     act.forEach((t) => colorDe(t.id));
     const claves = [...new Set(act.flatMap((t) => t.claves || []))];
     const pt = T.planta();

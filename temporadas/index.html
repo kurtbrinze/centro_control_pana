@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.9';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.10';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Temporadas · Centro de Control</title>
@@ -85,6 +85,7 @@ textarea.tx{width:100%;min-height:120px;background:var(--s2);color:var(--tx);bor
 .chip input{margin:0}
 .chip.on{border-color:var(--rz-act-ind,#E5E7EB);background:var(--s2)}
 .grid4{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.desp{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:12px;padding:9px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--s2);font-size:13px}.desp .inl{display:flex;align-items:center;gap:6px;margin:0}
 .campo{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--tx2)}
 .campo input,.campo select{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border-radius:6px;padding:6px 8px;font:inherit;font-size:13px}
 .seg{display:inline-flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden}
