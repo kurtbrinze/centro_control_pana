@@ -28,29 +28,37 @@
     const nube = n.estado === 'ok' ? '<span class="pill g">Sincronizada</span>' : n.estado === 'sin-clave' ? '<span class="pill a" title="Pon la clave de la nube en Pedidos para compartir con la tablet">Solo en este equipo</span>' : n.estado === 'error' ? `<span class="pill r" title="${esc(n.error)}">Sin nube</span>` : '<span class="pill">…</span>';
     $('#selBar').innerHTML = L.length
       ? `<label class="muted" for="selT">Temporada</label><select id="selT">${L.map((x) => `<option value="${x.id}"${t && x.id === t.id ? ' selected' : ''}>${esc(x.nombre || 'Sin nombre')}${x.activa === false ? ' (inactiva)' : ''}</option>`).join('')}</select>
+         <button class="btn sec mini" id="btnRen" title="Cambiar el nombre o la cadena de esta temporada">Renombrar</button>
          <button class="btn sec mini" id="btnNueva">+ Nueva temporada</button> ${nube}`
       : `<span class="muted">Todavía no hay temporadas.</span> <button class="btn mini" id="btnNueva">+ Nueva temporada</button> ${nube}`;
     if ($('#selT')) $('#selT').onchange = (e) => { UI.sel = e.target.value; guardaUI(); pintar(); };
     $('#btnNueva').onclick = pedirNueva;
+    if ($('#btnRen')) $('#btnRen').onclick = () => { const x = temp(); if (x) pedirNueva({ editar: x }); };
   }
 
   /* Nueva temporada: primero se pide el nombre (y la cadena, si ya se sabe). */
   function pedirNueva(op) {
-    op = op && op.alCrear ? op : {};
+    op = op && (op.alCrear || op.editar) ? op : {};
+    const ed = op.editar || null;
+    if (ed) { op.nombre = ed.nombre || ''; op.cadena = ed.cadena || ''; }
     const v = document.createElement('div');
     v.className = 'tp-modal';
     v.innerHTML = `<div class="tp-caja" role="dialog" aria-modal="true" aria-labelledby="tpNT">
-      <h2 id="tpNT">Nueva temporada</h2>
+      <h2 id="tpNT">${ed ? 'Renombrar temporada' : 'Nueva temporada'}</h2>
       <label class="campo">Nombre de la temporada<input id="tpNom" value="${esc(op.nombre || '')}" placeholder="Navidad y Año Nuevo ${new Date().getFullYear()}" autocomplete="off"></label>
       <label class="campo">Cadena (opcional)<input id="tpCad" value="${esc(op.cadena || '')}" placeholder="La Bodegona" autocomplete="off"></label>
       <p class="msg" id="tpErr" style="min-height:1em;margin:0"></p>
-      <div class="fila" style="justify-content:flex-end"><button class="btn sec" id="tpNo">Cancelar</button><button class="btn" id="tpSi">Crear</button></div></div>`;
+      <div class="fila" style="justify-content:flex-end"><button class="btn sec" id="tpNo">Cancelar</button><button class="btn" id="tpSi">${ed ? 'Guardar' : 'Crear'}</button></div></div>`;
     document.body.appendChild(v);
     const cerrar = () => { v.remove(); document.removeEventListener('keydown', tecla); };
     const crear = () => {
       const nombre = $('#tpNom', v).value.trim().replace(/\s+/g, ' ');
       if (!nombre) { $('#tpErr', v).textContent = 'Escribe el nombre de la temporada.'; $('#tpNom', v).focus(); return; }
-      if (T.lista().some((x) => (x.nombre || '').toLowerCase() === nombre.toLowerCase())) { $('#tpErr', v).textContent = 'Ya hay una temporada con ese nombre.'; $('#tpNom', v).focus(); return; }
+      if (T.lista().some((x) => (!ed || x.id !== ed.id) && (x.nombre || '').toLowerCase() === nombre.toLowerCase())) { $('#tpErr', v).textContent = 'Ya hay una temporada con ese nombre.'; $('#tpNom', v).focus(); return; }
+      if (ed) {
+        const x = JSON.parse(JSON.stringify(T.porId(ed.id) || ed)); x.nombre = nombre; x.cadena = $('#tpCad', v).value.trim();
+        cerrar(); guardar(x); pintar(); toast('Temporada renombrada: «' + nombre + '».'); return;
+      }
       const t = T.nueva({ nombre, cadena: $('#tpCad', v).value.trim() });
       cerrar();
       if (op.alCrear) { op.alCrear(t); return; }
