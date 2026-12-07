@@ -62,7 +62,7 @@
       const t = T.nueva({ nombre, cadena: $('#tpCad', v).value.trim() });
       cerrar();
       if (op.alCrear) { op.alCrear(t); return; }
-      guardar(t); UI.sel = t.id; UI.tab = 'importar'; guardaUI(); pintar();
+      guardar(t); UI.sel = t.id; UI.tab = 'temp'; guardaUI(); pintar();
     };
     const tecla = (e) => { if (e.key === 'Escape') cerrar(); if (e.key === 'Enter' && v.contains(e.target)) { e.preventDefault(); crear(); } };
     document.addEventListener('keydown', tecla);
@@ -75,7 +75,7 @@
   const DIAS_CORTO = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
   function pintarTemp() {
     const t = temp(), el = $('#t-temp');
-    if (!t) { el.innerHTML = '<div class="card"><h2>Crea la primera temporada</h2><p class="sub">Con «+ Nueva temporada» arriba. Luego importa el Excel de la cadena.</p></div>'; return; }
+    if (!t) { el.innerHTML = '<div class="card"><h2>Crea la primera temporada</h2><p class="sub">Con «+ Nueva temporada» arriba, o importa directo el Excel de la cadena aquí abajo.</p></div><div id="impBox"></div>'; pintarImportar(); return; }
     const r = T.rango(t), rts = T.rutas(t), P = t.params || {};
     const claves = t.claves || [];
     const kpi = (k, v) => `<div class="kpi"><small>${k}</small><b>${v}</b></div>`;
@@ -106,6 +106,11 @@
         <div class="chips">${rts.map((x) => `<label class="chip${(t.rutasAparte || []).includes(x) ? ' on' : ''}"><input type="checkbox" data-aparte="${esc(x)}"${(t.rutasAparte || []).includes(x) ? ' checked' : ''}>${esc(x)}</label>`).join('') || '<span class="muted">Sin rutas todavía.</span>'}</div>
       </div>
       <div class="card"><div class="fila"><button class="btn sec" id="btnBorrar">Borrar esta temporada</button><span class="muted">Borra sus pedidos y su programa en todos los equipos.</span></div></div>`;
+    // Importar Excel va dentro de la temporada: arriba si todavía no tiene pedido, al final si ya lo tiene.
+    const ib = document.createElement('div'); ib.id = 'impBox';
+    if ((t.lineas || []).length || libro) el.appendChild(ib); else el.insertBefore(ib, el.firstChild);
+    if (libro && (t.lineas || []).length) el.insertBefore(ib, el.firstChild);
+    pintarImportar();
     const cambia = (fn) => { const x = JSON.parse(JSON.stringify(temp())); x.params = x.params || {}; fn(x); guardar(x); rzSinSaltos($('#t-temp'), pintarTemp); publicar(); };
     $('#fNombre').onchange = (e) => cambia((x) => { x.nombre = e.target.value.trim(); });
     $('#fCadena').onchange = (e) => cambia((x) => { x.cadena = e.target.value.trim(); });
@@ -206,9 +211,9 @@
     return { lineas: out, claves: [...new Set(claves.map(([, v]) => v.clave))], avisos };
   }
   function pintarImportar() {
-    const el = $('#t-importar');
+    const el = $('#impBox'); if (!el) return;
     const zona = `<div class="zona" id="impZona"><b>Suelta aquí el Excel de la cadena</b><br>o haz clic para buscarlo<input type="file" id="impFile" accept=".xlsx,.xls,.xlsm" hidden></div><p class="msg" id="impMsg"></p>`;
-    if (!libro) { el.innerHTML = `<div class="card"><h2>Importar el pedido de la cadena</h2><p class="sub">Leo la hoja, encuentro el encabezado y te propongo qué columnas traer. Tú confirmas antes de guardar.</p>${zona}</div>`; enlazarZona(); return; }
+    if (!libro) { el.innerHTML = `<div class="card"><h2>Importar Excel de la cadena</h2><p class="sub">Leo la hoja, encuentro el encabezado y te propongo qué columnas traer. Tú confirmas antes de guardar.${temp() && (temp().lineas || []).length ? ' Si lo guardas en esta temporada, reemplaza su pedido.' : ''}</p>${zona}</div>`; enlazarZona(); return; }
     const { filas, hi, mapa } = libro, H = filas[hi] || [];
     const opt = (sel) => `<option value="-1">— no viene —</option>` + H.map((h, j) => h == null || h === '' ? '' : `<option value="${j}"${j === sel ? ' selected' : ''}>${esc(h)}</option>`).join('');
     const prev = leerLineas(), L = prev.lineas, ts = T.lista();
@@ -634,8 +639,130 @@
     pon('cc.insight.temporadas', { v: 1, app: 'temporadas', actualizado: new Date().toISOString(), datos });
   }
 
+  /* ---------- pestaña Todas las temporadas ----------
+     Tarjetas por temporada y una del total, con la carga por día y producto, y una gráfica de barras
+     apiladas por día de carga para ver cómo se traslapan las temporadas en el tiempo.
+     Colores: paleta categórica validada (orden fijo, el color va con la temporada, no con su lugar). */
+  const SERIE = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef'];
+  const colorDe = (() => { const m = {}; return (id) => { if (!(id in m)) m[id] = SERIE[Object.keys(m).length % SERIE.length]; return m[id]; }; })();
+  function datosTodas() {
+    const act = T.lista().filter((x) => x.activa !== false && (x.lineas || []).length);
+    act.forEach((t) => colorDe(t.id));
+    const claves = [...new Set(act.flatMap((t) => t.claves || []))];
+    const pt = T.planta();
+    const uq = (c) => T.uxq(T.esProgramada(null, c) ? pt : act.find((t) => (t.claves || []).includes(c)) || pt, c);
+    const porT = act.map((t) => { const d = {}; (t.lineas || []).forEach((l) => { if (!l.carga) return; const m = d[l.carga] || (d[l.carga] = {}); Object.entries(l.q || {}).forEach(([c, n]) => { if (+n) m[c] = (m[c] || 0) + +n; }); }); return { t, d }; });
+    const fs = [...new Set(porT.flatMap((x) => Object.keys(x.d)))].sort();
+    return { act, claves, porT, fs, uq };
+  }
+  function pintarTodas() {
+    const el = $('#t-todas'), D = datosTodas();
+    if (!D.act.length) { el.innerHTML = '<div class="card"><p class="muted">No hay temporadas activas con pedido.</p></div>'; return; }
+    const sel = D.claves.includes(UI.tProd) ? UI.tProd : '__todos', enQQ = sel === '__todos' ? true : UI.tUni === 'q';
+    const val = (c, n) => (enQQ ? n / D.uq(c) : n);
+    const sumaDia = (m) => (sel === '__todos' ? D.claves.reduce((a, c) => a + val(c, (m || {})[c] || 0), 0) : val(sel, (m || {})[sel] || 0));
+    const fmtV = (v) => (enQQ ? fmt(v, 1) : fmt(v, 0));
+    const unidad = enQQ ? 'QQ' : 'unidades';
+    // Días de la gráfica: corridos, del primer al último día de carga.
+    const dias = []; for (let f = D.fs[0]; f <= D.fs[D.fs.length - 1]; f = T.sumar(f, 1)) dias.push(f);
+    const serie = D.porT.map(({ t, d }) => ({ id: t.id, nombre: t.cadena || t.nombre, nom2: t.nombre, color: colorDe(t.id), v: dias.map((f) => sumaDia(d[f])) }));
+    const tot = dias.map((_, i) => serie.reduce((a, s) => a + s.v[i], 0));
+    const chips = `<div class="seg" id="tdProd"><button data-p="__todos" class="${sel === '__todos' ? 'on' : ''}">Todos (QQ)</button>${D.claves.map((c) => `<button data-p="${esc(c)}" class="${sel === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
+      ${sel === '__todos' ? '' : `<div class="seg" id="tdUni"><button data-u="u" class="${!enQQ ? 'on' : ''}">Unidades</button><button data-u="q" class="${enQQ ? 'on' : ''}">QQ</button></div>`}`;
+    // Tarjetas: una por temporada y la del total.
+    const tarjeta = (titulo, sub, color, mapDia) => {
+      const fsT = D.fs.filter((f) => mapDia(f));
+      const totC = {}; fsT.forEach((f) => { const m = mapDia(f); D.claves.forEach((c) => { if (m[c]) totC[c] = (totC[c] || 0) + m[c]; }); });
+      const cs = D.claves.filter((c) => totC[c]);
+      const vc = (c, n) => (sel === '__todos' || enQQ ? fmt(n / D.uq(c), 1) : fmt(n, 0));
+      return `<div class="card tdc"><div class="tdh">${color ? `<span class="sw" style="background:${color}"></span>` : ''}<div><h2>${esc(titulo)}</h2>${sub ? `<p class="sub" style="margin:0">${esc(sub)}</p>` : ''}</div></div>
+        <div class="kpis kp-mini">${cs.map((c) => `<div class="kpi"><small>${esc(c)}</small><b>${vc(c, totC[c])}</b></div>`).join('')}</div>
+        <div class="tbox" style="max-height:340px"><table class="tb"><thead><tr><th>Carga</th>${cs.map((c) => `<th class="r">${esc(c)}</th>`).join('')}${sel === '__todos' || enQQ ? '<th class="r">Total QQ</th>' : ''}</tr></thead><tbody>
+          ${fsT.map((f) => { const m = mapDia(f); return `<tr class="${f === T.hoy() ? 'hoy' : ''}"><td>${T.corta(f)}</td>${cs.map((c) => `<td class="r">${m[c] ? vc(c, m[c]) : ''}</td>`).join('')}${sel === '__todos' || enQQ ? `<td class="r b">${fmt(cs.reduce((a, c) => a + (m[c] || 0) / D.uq(c), 0), 1)}</td>` : ''}</tr>`; }).join('')}
+        </tbody></table></div></div>`;
+    };
+    const totDia = (f) => { const m = {}; D.porT.forEach(({ d }) => Object.entries(d[f] || {}).forEach(([c, n]) => { m[c] = (m[c] || 0) + n; })); return Object.keys(m).length ? m : null; };
+    const unidadTarj = sel === '__todos' || enQQ ? 'QQ' : 'unidades';
+    el.innerHTML = `<div class="card">
+        <div class="evhead" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+          <div><h2>Cómo se traslapan las temporadas</h2><p class="sub" style="margin:0">Carga por día (día que sale de planta), en ${unidad}${sel === '__todos' ? ' de todos los productos' : ' de ' + esc(sel)}.</p></div>
+          <div class="fila">${chips}<button class="btn ghost mini ico" id="tdShare" title="Compartir la gráfica" aria-label="Compartir la gráfica"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z"/></svg></button></div>
+        </div>
+        <div class="tdleg">${serie.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.nombre)} <span class="muted">${esc(s.nom2 !== s.nombre ? s.nom2 : '')}</span></span>`).join('')}</div>
+        <div id="tdChart" class="tdchart"></div>
+      </div>
+      <div class="tdcards">
+        ${D.act.length > 1 ? tarjeta('Total de las ' + D.act.length + ' temporadas', 'en ' + unidadTarj, null, totDia) : ''}
+        ${D.porT.map(({ t, d }) => tarjeta(t.cadena || t.nombre, t.nombre + ' · en ' + unidadTarj, colorDe(t.id), (f) => d[f])).join('')}
+      </div>`;
+    graficaTodas($('#tdChart'), dias, serie, tot, fmtV, unidad);
+    $$('#tdProd button', el).forEach((b) => { b.onclick = () => { UI.tProd = b.dataset.p; guardaUI(); rzSinSaltos($('#t-todas'), pintarTodas); }; });
+    $$('#tdUni button', el).forEach((b) => { b.onclick = () => { UI.tUni = b.dataset.u; guardaUI(); rzSinSaltos($('#t-todas'), pintarTodas); }; });
+    $('#tdShare').onclick = () => compartirSvg($('#tdChart svg'), 'Traslape de temporadas ' + (sel === '__todos' ? 'QQ' : sel));
+  }
+  /* Barras apiladas por día (una barra por día de carga, un segmento por temporada), con 2 px de separación
+     entre segmentos, puntas redondeadas arriba y una sola escala. Tooltip por día. */
+  function graficaTodas(box, dias, serie, tot, fmtV, unidad) {
+    const W = Math.max(600, box.clientWidth || 900), H = 300, m = { l: 52, r: 12, t: 12, b: 46 };
+    const iw = W - m.l - m.r, ih = H - m.t - m.b, n = dias.length;
+    const max = Math.max(1, ...tot), paso = Math.pow(10, Math.floor(Math.log10(max))), top = Math.ceil(max / (paso / 2)) * (paso / 2);
+    const bw = Math.max(3, Math.min(28, iw / n * 0.7)), x = (i) => m.l + (i + 0.5) * (iw / n), y = (v) => m.t + ih - (v / top) * ih;
+    const ticks = []; for (let v = 0; v <= top + 1e-9; v += top / 4) ticks.push(v);
+    const tx = getComputedStyle(document.body).getPropertyValue('--tx2') || '#9c9c9c', line = getComputedStyle(document.body).getPropertyValue('--line') || '#333', sup = getComputedStyle(document.body).getPropertyValue('--s1') || '#191919';
+    let barras = '';
+    dias.forEach((f, i) => {
+      let base = 0; const segs = serie.map((s) => ({ s, v: s.v[i] })).filter((z) => z.v > 0);
+      segs.forEach((z, k) => {
+        const y0 = y(base), y1 = y(base + z.v), h = Math.max(0, y0 - y1 - (k ? 2 : 0));
+        const ultimo = k === segs.length - 1, r = ultimo ? Math.min(4, h, bw / 2) : 0;
+        const xx = x(i) - bw / 2, yy = y1;
+        barras += r ? `<path d="M${xx},${yy + h} V${yy + r} Q${xx},${yy} ${xx + r},${yy} H${xx + bw - r} Q${xx + bw},${yy} ${xx + bw},${yy + r} V${yy + h} Z" fill="${z.s.color}"/>` : `<rect x="${xx}" y="${yy}" width="${bw}" height="${h}" fill="${z.s.color}"/>`;
+        base += z.v;
+      });
+    });
+    const cadaN = Math.ceil(n / Math.floor(iw / 46));
+    const ejeX = dias.map((f, i) => (i % cadaN === 0 ? `<text x="${x(i)}" y="${H - m.b + 16}" text-anchor="middle">${T.DIAS[T.dow(f)].slice(0, 3)}</text><text x="${x(i)}" y="${H - m.b + 30}" text-anchor="middle">${f.slice(8)}/${f.slice(5, 7)}</text>` : '')).join('');
+    const hoyI = dias.indexOf(T.hoy());
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Carga por día y temporada" style="font:11px system-ui,sans-serif;fill:${tx}">
+      <rect width="${W}" height="${H}" fill="${sup}" opacity="0"/>
+      ${ticks.map((v) => `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="${line}" stroke-width="1" opacity=".6"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${fmtV(v)}</text>`).join('')}
+      ${hoyI >= 0 ? `<line x1="${x(hoyI)}" x2="${x(hoyI)}" y1="${m.t}" y2="${m.t + ih}" stroke="${tx}" stroke-dasharray="3 3" opacity=".7"/><text x="${x(hoyI) + 4}" y="${m.t + 10}">hoy</text>` : ''}
+      ${barras}
+      ${ejeX}
+      <text x="${m.l}" y="${H - 4}" opacity=".8">${esc(unidad)} por día de carga</text>
+      ${dias.map((f, i) => `<rect class="hit" data-i="${i}" x="${x(i) - iw / n / 2}" y="${m.t}" width="${iw / n}" height="${ih}" fill="transparent"/>`).join('')}
+    </svg><div class="tdtip" hidden></div>`;
+    const tip = box.querySelector('.tdtip');
+    box.querySelectorAll('.hit').forEach((r) => {
+      r.onmouseenter = (e) => {
+        const i = +r.dataset.i, f = dias[i];
+        tip.innerHTML = `<b>${esc(fLarga(f))}</b>${serie.filter((s) => s.v[i]).map((s) => `<div><i style="background:${s.color}"></i>${esc(s.nombre)}<span>${fmtV(s.v[i])}</span></div>`).join('') || '<div class="muted">Sin carga</div>'}${serie.filter((s) => s.v[i]).length > 1 ? `<div class="tt"><b>Total</b><span><b>${fmtV(tot[i])}</b></span></div>` : ''}`;
+        tip.hidden = false;
+        const bx = box.getBoundingClientRect(), rx = r.getBoundingClientRect();
+        tip.style.left = Math.min(bx.width - 200, Math.max(0, rx.left - bx.left + rx.width / 2 + 8)) + 'px'; tip.style.top = '8px';
+        void e;
+      };
+      r.onmouseleave = () => { tip.hidden = true; };
+    });
+  }
+  async function compartirSvg(svg, nombre) {
+    if (!svg) return;
+    const vb = svg.viewBox.baseVal, esc2 = 2, cv = document.createElement('canvas');
+    cv.width = vb.width * esc2; cv.height = vb.height * esc2;
+    const ctx = cv.getContext('2d'); ctx.fillStyle = getComputedStyle(document.body).getPropertyValue('--s1') || '#191919'; ctx.fillRect(0, 0, cv.width, cv.height);
+    const clon = svg.cloneNode(true); clon.setAttribute('width', vb.width); clon.setAttribute('height', vb.height); clon.querySelectorAll('.hit').forEach((x) => x.remove());
+    const img = new Image(), url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clon)], { type: 'image/svg+xml' }));
+    await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url; });
+    ctx.drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+    const blob = await new Promise((ok) => cv.toBlob(ok, 'image/png')), file = new File([blob], nombre + '.png', { type: 'image/png' });
+    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: nombre }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    toast('Gráfica descargada: ' + file.name);
+  }
+
   /* ---------- general ---------- */
-  const PINTA = { temp: pintarTemp, importar: pintarImportar, prog: pintarProg, resumen: pintarResumen, cedi: pintarCedi };
+  const PINTA = { temp: pintarTemp, prog: pintarProg, todas: pintarTodas, resumen: pintarResumen, cedi: pintarCedi };
+  if (UI.tab === 'importar') UI.tab = 'temp';
   function pintar() {
     pintarSel();
     $$('.tabs[role=tablist] button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === UI.tab)));

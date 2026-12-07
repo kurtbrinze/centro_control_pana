@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.8';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.9';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Temporadas · Centro de Control</title>
@@ -114,6 +114,19 @@ details.dia .in{padding:0 12px 12px}
 .tp-modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:100}
 .tp-caja{background:var(--s1);border:1px solid var(--line2);border-radius:12px;padding:18px 20px;width:min(420px,calc(100vw - 32px));display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.5)}
 .tp-caja h2{margin:0}
+.tdchart{position:relative;margin-top:8px}
+.tdleg{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:12.5px}
+.tdleg i,.tdtip i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.tdtip{position:absolute;min-width:180px;background:var(--s2);border:1px solid var(--line2);border-radius:8px;padding:8px 10px;font-size:12.5px;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.35);z-index:3}
+.tdtip div{display:flex;align-items:center;gap:6px;margin-top:4px}
+.tdtip span{margin-left:auto;font-variant-numeric:tabular-nums}
+.tdtip .tt{border-top:1px solid var(--line2);padding-top:4px}
+.tdcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px}
+.tdcards .card{margin:0}
+.tdcards .tb td:first-child{white-space:nowrap}
+.tdh{display:flex;gap:10px;align-items:flex-start;margin-bottom:6px}
+.tdh .sw{width:12px;height:12px;border-radius:3px;margin-top:6px;flex:none}
+.btn.ico{padding:5px 8px;display:inline-flex;align-items:center}
 </style>
 </head>
 <body>
@@ -123,14 +136,14 @@ details.dia .in{padding:0 12px 12px}
   <div class="fila" id="selBar" style="margin-bottom:8px"></div>
   <div class="tabs" role="tablist">
     <button data-tab="temp" aria-selected="true">Temporada</button>
-    <button data-tab="importar" aria-selected="false">Importar Excel</button>
     <button data-tab="prog" aria-selected="false">Programa de planta</button>
+    <button data-tab="todas" aria-selected="false">Todas las temporadas</button>
     <button data-tab="resumen" aria-selected="false">Resumen</button>
     <button data-tab="cedi" aria-selected="false">CEDI de la cadena</button>
   </div>
   <section id="t-temp"></section>
-  <section id="t-importar" class="oculto"></section>
   <section id="t-prog" class="oculto"></section>
+  <section id="t-todas" class="oculto"></section>
   <section id="t-resumen" class="oculto"></section>
   <section id="t-cedi" class="oculto"></section>
 </div>
