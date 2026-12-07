@@ -144,7 +144,7 @@
   }
   window.addEventListener('rz-eventos-cambio', publicar);
 
-  const PINTA = { fechas: pintarFechas, prox: pintarProx };
+  const PINTA = { fechas: pintarFechas, prox: pintarProx, prec: () => window.Precision.pintar($('#t-prec')) };
   function pintar() {
     pintarEstado();
     $$('.tabs[role=tablist] button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === UI.tab)));

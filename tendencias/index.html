@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.2';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.3';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tendencias · Centro de Control</title>
@@ -116,6 +116,11 @@ details.dia .in{padding:0 12px 12px}
 .tb input.num.aj{border-color:var(--rz-warn,#FBBF24)}
 .evhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 .mini-n{font-size:10.5px;color:var(--tx3);display:block}
+.pks{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-bottom:14px}
+.pks .kpi{padding:12px 14px}
+.pks .kpi b{font-size:24px;display:block;margin:2px 0}
+.kpi b.neg,.tb td.neg{color:var(--rz-crit,#F87171)} .kpi b.warn,.tb td.warn{color:var(--rz-warn,#FBBF24)}
+.plist{margin:6px 0 4px;padding-left:18px;line-height:1.7}
 </style>
 </head>
 <body>
@@ -126,15 +131,18 @@ details.dia .in{padding:0 12px 12px}
   <div class="tabs" role="tablist">
     <button data-tab="fechas" aria-selected="true">Fechas especiales</button>
     <button data-tab="prox" aria-selected="false">Próximas fechas</button>
+    <button data-tab="prec" aria-selected="false">Precisión</button>
   </div>
   <section id="t-fechas"></section>
   <section id="t-prox" class="oculto"></section>
+  <section id="t-prec" class="oculto"></section>
 </div>
 <script src="/tema/rz-ventas.js"></script>
 <script src="/tema/rz-temporadas.js"></script>
 <script src="/tema/rz-eventos.js"></script>
 <script src="/tema/rz-sinsaltos.js"></script>
 <script src="/tema/rz-flechas.js"></script>
+<script src="precision.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
