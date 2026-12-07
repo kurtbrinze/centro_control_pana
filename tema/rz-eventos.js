@@ -173,7 +173,7 @@
   function excluidas() {
     const s = new Set((cache.excluir || []).map((c) => String(c).toUpperCase()));
     if (cache.excluirProgramadas !== false && window.RZTemp) {
-      try { RZTemp.lista().forEach((t) => { if (t.activa !== false) (t.programadas || []).forEach((c) => s.add(String(c).toUpperCase())); }); } catch (_) {}
+      try { (RZTemp.programadasPlanta ? RZTemp.programadasPlanta() : RZTemp.lista().filter((t) => t.activa !== false).flatMap((t) => t.programadas || [])).forEach((c) => s.add(String(c).toUpperCase())); } catch (_) {}
     }
     return s;
   }

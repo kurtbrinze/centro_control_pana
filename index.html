@@ -328,7 +328,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.59';
+const VERSION = 'V.2026.60';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -507,14 +507,15 @@ const RESUMENES = {
   temporadas(d){
     const L = d.temporadas || [];
     if (!L.length) return '<div class="c-vacio">Sin temporadas activas. Importa el Excel de la cadena en Temporadas.</div>';
+    const pl = (d.planta || []).length ? `<div class="mini"><span>Planta hoy: ${d.planta.map(x => esc(x.clave) + ' ' + num(x.qq, 1) + ' QQ').join(' · ')}</span></div>` : '';
     const st = (t, v) => `<div><small>${t}</small><b>${v}</b></div>`;
     return L.map(t => {
       const carga = Object.entries(t.cargaHoy || {}).filter(([, n]) => n);
       const prod = t.prodHoy || [];
       return `<div class="lst"><div class="dia-lbl">${esc(t.nombre)}${t.desde ? ` <span class="pill">${esc(diaTxt(t.desde))} → ${esc(diaTxt(t.hasta))}</span>` : ''}</div>
         <div class="sts">${st('Rutas que cargan hoy', num(t.rutasHoy || 0, 0))}${carga.map(([c, n]) => st('Carga ' + esc(c), num(n, 0))).join('')}</div>
-        ${prod.length ? `<div class="mini"><span>Producir hoy: ${prod.map(x => esc(x.clave) + ' ' + num(x.qq, 1) + ' QQ').join(' · ')}</span></div>` : '<div class="mini"><span>Hoy no hay producción de temporada.</span></div>'}</div>`;
-    }).join('');
+        ${prod.length ? `<div class="mini"><span>Producir hoy: ${prod.map(x => esc(x.clave) + ' ' + num(x.qq, 1) + ' QQ').join(' · ')}</span></div>` : ''}</div>`;
+    }).join('') + pl;
   },
   unisuper(d){
     if (!d.fecha) return '<div class="c-vacio">Todavía no hay envíos generados. Carga el crudo de la entrega y genera el PDF.</div>';

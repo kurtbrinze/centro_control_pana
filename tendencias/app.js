@@ -39,7 +39,7 @@
   /* ---------- fechas especiales ---------- */
   function progTxt() {
     if (!window.RZTemp) return '';
-    const L = [...new Set(RZTemp.lista().filter((t) => t.activa !== false).flatMap((t) => t.programadas || []))];
+    const L = RZTemp.programadasPlanta ? RZTemp.programadasPlanta() : [...new Set(RZTemp.lista().filter((t) => t.activa !== false).flatMap((t) => t.programadas || []))];
     return L.length ? ' <span class="muted">(hoy: ' + esc(L.join(', ')) + ')</span>' : '';
   }
   const reglaTxt = (ev) => ev.regla === 'fijo' ? 'Cada ' + ev.mmdd.split('-').reverse().join('/') : ev.regla === 'cuaresma' ? 'Cada sábado de Cuaresma (del Miércoles de Ceniza al sábado antes de Ramos)' : ev.dias === 0 ? 'Domingo de Pascua' : (ev.dias < 0 ? -ev.dias + ' días antes' : ev.dias + ' días después') + ' del Domingo de Pascua';

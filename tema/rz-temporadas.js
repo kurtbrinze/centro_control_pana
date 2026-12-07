@@ -50,10 +50,81 @@
   }
   let cache = datos();
   const recargar = () => { cache = datos(); };
+
+  /* ---------- planta ----------
+     El programa de las claves de producción propia (MG4, MGN…) es uno solo para todas las temporadas
+     activas: el producto es el mismo para todas las cadenas, así que se lleva un solo inventario y una
+     sola capacidad por clave. Va en 'planta' junto a las temporadas (mismo documento y nube).
+     planta = { programadas:[c], claves:{ c:{ uxq, vence, edadMax, capLV, capSD, descontar, inicial:{n,f}, minOH } },
+                prog:{ c:{ f:qq } }, desfase, redondeo, sinProd:[dow], sinFechas:[f], noCalc:{ f:true } } */
+  function migrarPlanta(d) {
+    if (d.planta) return d.planta;
+    const pl = { programadas: [], claves: {}, prog: {}, desfase: 1, redondeo: 1, sinProd: [], sinFechas: [], noCalc: {} };
+    (d.temporadas || []).forEach((t) => {
+      const P0 = t.params || {};
+      (t.programadas || []).forEach((c) => {
+        if (!pl.programadas.includes(c)) pl.programadas.push(c);
+        const k = pl.claves[c] || (pl.claves[c] = {});
+        if (k.uxq == null && (P0.uxq || {})[c]) k.uxq = P0.uxq[c];
+        if (k.vence == null && (P0.vence || {})[c]) k.vence = P0.vence[c];
+        if (k.edadMax == null && (P0.edadMax || {})[c]) k.edadMax = P0.edadMax[c];
+        if (k.capLV == null && (P0.capQQ || {})[c]) { k.capLV = P0.capQQ[c]; k.capSD = P0.capQQ[c]; }
+        if (k.minOH == null && (P0.minOH || {})[c]) k.minOH = P0.minOH[c];
+        if (!k.inicial && (P0.inicial || {})[c]) k.inicial = P0.inicial[c];
+        Object.entries((t.prog || {})[c] || {}).forEach(([f, v]) => { const m = pl.prog[c] || (pl.prog[c] = {}); m[f] = (m[f] || 0) + (num(v) || 0); });
+      });
+      if (P0.desfase != null) pl.desfase = P0.desfase;
+      if (P0.redondeo) pl.redondeo = P0.redondeo;
+      (P0.sinProd || []).forEach((x) => { if (!pl.sinProd.includes(x)) pl.sinProd.push(x); });
+    });
+    return pl;
+  }
+  const PL = () => cache.planta || (cache.planta = migrarPlanta(cache));
+  const programadasPlanta = () => (PL().programadas || []).slice();
+  function setPlanta(fn) { const pl = JSON.parse(JSON.stringify(PL())); fn(pl); cache.planta = pl; return grabar(cache.temporadas); }
+  /* Producción normal de la clave ese día (QQ), para descontarla de la capacidad cuando así se pide:
+     lo decidido en Control Producción si ya está, si no la venta promedio del día siguiente ÷ rendimiento. */
+  function normalQQ(c, f) {
+    try {
+      const dias = JSON.parse(localStorage.getItem('panprod_dias') || '{}'), r = dias[f];
+      const dec = r && r.turnos && r.turnos[c] ? Object.values(r.turnos[c]).reduce((a, b) => a + (num(b) || 0), 0) : 0;
+      if (dec > 0) return { qq: dec, de: 'decidido en Control Producción' };
+      const prom = JSON.parse(localStorage.getItem('panprod_prom') || '{}')[c];
+      const rend = window.RZRend && RZRend.rend(c);
+      const sig = sumar(f, 1), i = (dow(sig) + 6) % 7;
+      if (prom && rend > 0) return { qq: Math.round((num(prom[i]) / rend) * 2) / 2, de: 'venta promedio del día siguiente' };
+    } catch (_) {}
+    return { qq: 0, de: 'sin dato de producción normal' };
+  }
+  /** Capacidad de la clave ese día: lunes a viernes o sábado y domingo; 0 si no se produce;
+      menos la producción normal si está marcado. cap = Infinity si no hay tope. */
+  function capDia(c, f) {
+    const k = PL().claves[c] || {};
+    if (!produce(null, f)) return { cap: 0, base: 0, normal: 0 };
+    const fin = dow(f) === 0 || dow(f) === 6;
+    const base = num(fin ? k.capSD : k.capLV);
+    if (!(base > 0)) return { cap: Infinity, base: 0, normal: 0 };
+    const nq = k.descontar ? normalQQ(c, f) : { qq: 0 };
+    return { cap: Math.max(0, base - nq.qq), base, normal: nq.qq, normalDe: nq.de };
+  }
+  /** La planta como una temporada más: todas las líneas de las temporadas activas, el programa único
+      y los parámetros por clave. Sirve para simular, sugerir y exportar con las mismas funciones. */
+  function planta() {
+    const pl = PL(), act = cache.temporadas.filter((t) => t.activa !== false);
+    const params = { uxq: {}, vence: {}, edadMax: {}, inicial: {}, minOH: {}, desfase: pl.desfase, redondeo: pl.redondeo, sinProd: pl.sinProd };
+    Object.entries(pl.claves || {}).forEach(([c, k]) => { ['uxq', 'vence', 'edadMax', 'inicial', 'minOH'].forEach((x) => { if (k[x] != null && k[x] !== '') params[x][c] = k[x]; }); });
+    const claves = [...new Set(act.flatMap((t) => t.claves || []))];
+    return {
+      id: '__planta', nombre: 'Programa de planta', activa: true, esPlanta: true,
+      claves, programadas: pl.programadas.filter((c) => claves.includes(c)),
+      lineas: act.flatMap((t) => (t.lineas || []).map((l) => ({ ...l, cadena: t.cadena || t.nombre, tid: t.id }))),
+      prog: pl.prog, noCalc: pl.noCalc || {}, params, capDia,
+    };
+  }
   window.addEventListener('storage', (e) => { if (e.key === KEY) { recargar(); avisarCambio(); } });
   const avisarCambio = () => { try { window.dispatchEvent(new CustomEvent('rz-temp-cambio')); } catch (_) {} };
   function grabar(temps) {
-    cache = { v: 1, actualizado: new Date().toISOString(), temporadas: temps };
+    cache = { v: 1, actualizado: new Date().toISOString(), temporadas: temps, planta: cache.planta || migrarPlanta({ temporadas: temps }) };
     try { localStorage.setItem(KEY, JSON.stringify(cache)); } catch (e) { throw new Error('No cabe en este equipo: ' + (e.message || e)); }
     subir(); avisarCambio(); return cache;
   }
@@ -86,7 +157,7 @@
     const v = num((P(t).uxq || {})[c]); if (v > 0) return v;
     const r = window.RZRend && RZRend.rend(c); return r > 0 ? r : 1;
   }
-  const desfase = (t) => (P(t).desfase == null ? 1 : Math.max(0, num(P(t).desfase)));
+  const desfase = () => (PL().desfase == null ? 1 : Math.max(0, num(PL().desfase)));
   const vence = (t, c) => num((P(t).vence || {})[c]) || 21;
   const edadMax = (t, c) => num((P(t).edadMax || {})[c]) || Math.max(desfase(t), Math.min(8, vence(t, c) - 1));
   const capQQ = (t, c) => num((P(t).capQQ || {})[c]) || 0;   // 0 = sin tope
@@ -94,9 +165,10 @@
      (reserva por si falla un día de producción). */
   const inicial = (t, c) => { const x = (P(t).inicial || {})[c]; return x && num(x.n) > 0 ? { n: Math.round(num(x.n)), f: x.f || null } : null; };
   const minOH = (t, c) => Math.max(0, num((P(t).minOH || {})[c]));
-  const redondeo = (t) => num(P(t).redondeo) || 1;
-  const produce = (t, f) => !(P(t).sinProd || []).includes(dow(f));
-  const esProgramada = (t, c) => (t.programadas || []).includes(c);
+  const redondeo = () => num(PL().redondeo) || 1;
+  const produce = (t, f) => !(PL().sinProd || []).includes(dow(f)) && !(PL().sinFechas || []).includes(f);
+  /* Programa propio: es de la planta (igual para todas las temporadas). */
+  const esProgramada = (t, c) => (PL().programadas || []).includes(c);
 
   /* ---------- pedido ---------- */
   /** Unidades por día de carga de una clave. filtro(l) opcional para separar rutas. */
@@ -111,7 +183,11 @@
   /** QQ a producir por día. Programadas: lo que se escribió en el programa.
       Las demás: la carga del día siguiente (desfase) convertida a QQ, al medio quintal de arriba. */
   function prodDe(t, c) {
-    if (esProgramada(t, c)) { const m = {}; Object.entries((t.prog || {})[c] || {}).forEach(([f, v]) => { if (num(v)) m[f] = num(v); }); return m; }
+    if (esProgramada(t, c)) {
+      // Lo programado está en la planta; la temporada sola no produce estas claves.
+      if (!t.esPlanta) return {};
+      const m = {}; Object.entries((PL().prog || {})[c] || {}).forEach(([f, v]) => { if (num(v)) m[f] = num(v); }); return m;
+    }
     const m = {}, u = uxq(t, c), d = desfase(t);
     Object.entries(demanda(t, c)).forEach(([f, n]) => { const p = sumar(f, -d); m[p] = (m[p] || 0) + Math.ceil((n / u) * 2) / 2; });
     return m;
@@ -173,7 +249,7 @@
     if (fsD.length && minOH(t, c)) dem[fsD[0]] += minOH(t, c);
     let ini = (inicial(t, c) || { n: 0 }).n;
     for (const f of fsD) { if (ini <= 0) break; const k = Math.min(ini, dem[f]); dem[f] -= k; ini -= k; if (!dem[f]) delete dem[f]; }
-    const capU = cap > 0 ? cap * u : Infinity;
+    const capDiaQQ = (p) => (t.capDia ? t.capDia(c, p).cap : (cap > 0 ? cap : Infinity));
     const usado = {}, falta = {};
     Object.keys(dem).sort().reverse().forEach((f) => {
       let r = dem[f];
@@ -181,7 +257,7 @@
         const p = sumar(f, -k);
         if (desdeF && p < desdeF) break;
         if (!produce(t, p)) continue;
-        const libre = capU - (usado[p] || 0); if (libre <= 0) continue;
+        const libre = capDiaQQ(p) * u - (usado[p] || 0); if (libre <= 0) continue;
         const x = Math.min(r, libre); usado[p] = (usado[p] || 0) + x; r -= x;
       }
       if (r > 0) falta[f] = r;
@@ -194,7 +270,8 @@
       if (ult && entre(ult, p) > em - d) sobra = 0;
       const nec = Math.max(0, usado[p] - sobra);
       let qq = Math.ceil(nec / u / red - 1e-9) * red;
-      if (cap > 0 && qq > cap) qq = Math.floor(cap / red) * red;
+      const cp = capDiaQQ(p);
+      if (isFinite(cp) && qq > cp) qq = Math.floor(cp / red) * red;
       sobra = Math.max(0, sobra - usado[p]) + Math.max(0, qq * u - nec);
       if (sobra > 0 && nec === 0) sobra = Math.max(0, sobra);
       if (qq > 0) { prog[p] = +qq.toFixed(2); ult = p; }
@@ -203,8 +280,9 @@
   }
 
   /* ---------- lo que leen las otras apps ---------- */
-  const incluida = (t, f) => !((t.noCalc || {})[f]);
+  const incluida = (t, f) => !(((t && t.esPlanta ? PL().noCalc : t && t.noCalc) || {})[f]);
   function setIncluir(id, f, si) {
+    if (id === '__planta') return setPlanta((pl) => { pl.noCalc = pl.noCalc || {}; if (si) delete pl.noCalc[f]; else pl.noCalc[f] = true; });
     const t = porId(id); if (!t) return;
     const nc = { ...(t.noCalc || {}) }; if (si) delete nc[f]; else nc[f] = true;
     guardarTemp({ ...t, noCalc: nc });
@@ -216,9 +294,11 @@
       if (t.activa === false) return;
       (t.claves || []).forEach((c) => {
         const qq = num(prodDe(t, c)[f]); if (!qq) return;
-        out.push({ id: t.id, nombre: t.nombre, clave: c, qq, uni: Math.round(qq * uxq(t, c)), programada: esProgramada(t, c), incluida: incluida(t, f) });
+        out.push({ id: t.id, nombre: t.nombre, clave: c, qq, uni: Math.round(qq * uxq(t, c)), programada: false, incluida: incluida(t, f) });
       });
     });
+    const pt = planta();
+    pt.programadas.forEach((c) => { const qq = num(prodDe(pt, c)[f]); if (qq) out.push({ id: '__planta', nombre: 'Programa de planta', clave: c, qq, uni: Math.round(qq * uxq(pt, c)), programada: true, incluida: incluida(pt, f) }); });
     return out;
   }
   /** QQ que se suman al cálculo de producción de esa clave ese día (solo temporadas con el cheque puesto). */
@@ -288,6 +368,7 @@
   window.RZTemp = {
     KEY, DIAS, datos: () => cache, lista, porId, guardarTemp, borrar, nueva, recargar, rango, activa,
     uxq, desfase, vence, edadMax, capQQ, inicial, minOH, redondeo, produce, esProgramada,
+    planta, plantaCfg: PL, setPlanta, programadasPlanta, capDia, normalQQ,
     demanda, totalClave, rutas, prodDe, simular, sugerir,
     incluida, setIncluir, extraDia, extraQQ, cargasDia,
     claveTienda, parecido, sumar, entre, dow, hoy, corta, num,
