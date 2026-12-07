@@ -31,7 +31,36 @@
          <button class="btn sec mini" id="btnNueva">+ Nueva temporada</button> ${nube}`
       : `<span class="muted">Todavía no hay temporadas.</span> <button class="btn mini" id="btnNueva">+ Nueva temporada</button> ${nube}`;
     if ($('#selT')) $('#selT').onchange = (e) => { UI.sel = e.target.value; guardaUI(); pintar(); };
-    $('#btnNueva').onclick = () => { const t = T.nueva({ nombre: 'Temporada ' + new Date().getFullYear() }); guardar(t); UI.sel = t.id; UI.tab = 'importar'; guardaUI(); pintar(); };
+    $('#btnNueva').onclick = pedirNueva;
+  }
+
+  /* Nueva temporada: primero se pide el nombre (y la cadena, si ya se sabe). */
+  function pedirNueva(op) {
+    op = op && op.alCrear ? op : {};
+    const v = document.createElement('div');
+    v.className = 'tp-modal';
+    v.innerHTML = `<div class="tp-caja" role="dialog" aria-modal="true" aria-labelledby="tpNT">
+      <h2 id="tpNT">Nueva temporada</h2>
+      <label class="campo">Nombre de la temporada<input id="tpNom" value="${esc(op.nombre || '')}" placeholder="Navidad y Año Nuevo ${new Date().getFullYear()}" autocomplete="off"></label>
+      <label class="campo">Cadena (opcional)<input id="tpCad" value="${esc(op.cadena || '')}" placeholder="La Bodegona" autocomplete="off"></label>
+      <p class="msg" id="tpErr" style="min-height:1em;margin:0"></p>
+      <div class="fila" style="justify-content:flex-end"><button class="btn sec" id="tpNo">Cancelar</button><button class="btn" id="tpSi">Crear</button></div></div>`;
+    document.body.appendChild(v);
+    const cerrar = () => { v.remove(); document.removeEventListener('keydown', tecla); };
+    const crear = () => {
+      const nombre = $('#tpNom', v).value.trim().replace(/\s+/g, ' ');
+      if (!nombre) { $('#tpErr', v).textContent = 'Escribe el nombre de la temporada.'; $('#tpNom', v).focus(); return; }
+      if (T.lista().some((x) => (x.nombre || '').toLowerCase() === nombre.toLowerCase())) { $('#tpErr', v).textContent = 'Ya hay una temporada con ese nombre.'; $('#tpNom', v).focus(); return; }
+      const t = T.nueva({ nombre, cadena: $('#tpCad', v).value.trim() });
+      cerrar();
+      if (op.alCrear) { op.alCrear(t); return; }
+      guardar(t); UI.sel = t.id; UI.tab = 'importar'; guardaUI(); pintar();
+    };
+    const tecla = (e) => { if (e.key === 'Escape') cerrar(); if (e.key === 'Enter' && v.contains(e.target)) { e.preventDefault(); crear(); } };
+    document.addEventListener('keydown', tecla);
+    $('#tpNo', v).onclick = cerrar; $('#tpSi', v).onclick = crear;
+    v.onclick = (e) => { if (e.target === v) cerrar(); };
+    setTimeout(() => { const i = $('#tpNom', v); i.focus(); i.select(); }, 0);
   }
 
   /* ---------- pestaña Temporada ---------- */
@@ -228,12 +257,19 @@
     $('#impOtro').onclick = () => { libro = null; pintarImportar(); };
     $('#impGuardar').onclick = () => {
       const d = $('#impDest').value;
-      let t = d === '__nueva' ? null : JSON.parse(JSON.stringify(T.porId(d)));
-      if (!t) {
+      if (d === '__nueva') {
+        // Se pide el nombre; el título del Excel sólo se propone.
         const m = (libro.titulo || '').match(/temporada[^·]*/i);
-        t = T.nueva({ nombre: (m ? m[0] : libro.nombre.replace(/\.[^.]+$/, '')).replace(/\s*-[^-]+-\s*$/, '').replace(/\s+/g, ' ').trim().slice(0, 60) });
-        const cad = (libro.titulo || '').match(/-\s*([A-ZÁÉÍÓÚÑ ]{4,})\s*-/); if (cad) t.cadena = cad[1].trim().replace(/\b\w+/g, (w) => w[0] + w.slice(1).toLowerCase());
-      } else if ((t.lineas || []).length && !confirm('Se reemplaza el pedido de «' + t.nombre + '» (' + t.lineas.length + ' líneas). El programa de producción se queda. ¿Seguir?')) return;
+        const nom = (m ? m[0] : '').replace(/\s*-[^-]+-\s*$/, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+        const cad = (libro.titulo || '').match(/-\s*([A-ZÁÉÍÓÚÑ ]{4,})\s*-/);
+        pedirNueva({ nombre: nom, cadena: cad ? cad[1].trim().replace(/\b\w+/g, (w) => w[0] + w.slice(1).toLowerCase()) : '', alCrear: (t) => guardarImport(t) });
+        return;
+      }
+      const t = JSON.parse(JSON.stringify(T.porId(d)));
+      if ((t.lineas || []).length && !confirm('Se reemplaza el pedido de «' + t.nombre + '» (' + t.lineas.length + ' líneas). El programa de producción se queda. ¿Seguir?')) return;
+      guardarImport(t);
+    };
+    function guardarImport(t) {
       t.lineas = L; t.claves = prev.claves;
       t.programadas = (t.programadas || []).filter((c) => t.claves.includes(c));
       t.import = { archivo: libro.nombre, hoja: libro.hoja, fecha: new Date().toISOString() };
@@ -242,7 +278,7 @@
       guardar(t); UI.sel = t.id; UI.tab = 'temp'; guardaUI(); libro = null;
       toast('Importadas ' + L.length + ' líneas en «' + t.nombre + '». Revisa las claves y marca cuáles llevan programa propio.', 6500);
       pintar();
-    };
+    }
   }
   function enlazarZona() {
     const z = $('#impZona'), f = $('#impFile'); if (!z) return;
