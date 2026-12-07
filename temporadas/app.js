@@ -181,6 +181,13 @@
       if (!best) throw new Error('No encontré una hoja con tiendas y claves.');
       const titulo = best.filas.slice(0, best.hi).flat().filter((x) => typeof x === 'string' && x.length > 12).join(' · ');
       libro = { nombre: file.name, wb, hoja: best.hoja, filas: best.filas, hi: best.hi, mapa: best.mapa, titulo, diasAntes: 1 };
+      // Actualización: se repite lo que se eligió la vez pasada en esta temporada (columnas y claves).
+      const ant = temp() && temp().import && temp().import.mapa;
+      if (ant) {
+        const H = best.filas[best.hi] || [];
+        H.forEach((h, j) => { const v = ant.claves && ant.claves[normH(h)]; if (v && ![best.mapa.suc, best.mapa.ruta, best.mapa.entrega, best.mapa.carga].includes(j)) best.mapa.claves[j] = { on: !!v.on, clave: v.clave }; });
+        if (isFinite(ant.diasAntes)) libro.diasAntes = ant.diasAntes;
+      }
       pintarImportar();
     } catch (e) { toast(e.message || String(e), 7000); }
   }
@@ -213,7 +220,10 @@
   function pintarImportar() {
     const el = $('#impBox'); if (!el) return;
     const zona = `<div class="zona" id="impZona"><b>Suelta aquí el Excel de la cadena</b><br>o haz clic para buscarlo<input type="file" id="impFile" accept=".xlsx,.xls,.xlsm" hidden></div><p class="msg" id="impMsg"></p>`;
-    if (!libro) { el.innerHTML = `<div class="card"><h2>Importar Excel de la cadena</h2><p class="sub">Leo la hoja, encuentro el encabezado y te propongo qué columnas traer. Tú confirmas antes de guardar.${temp() && (temp().lineas || []).length ? ' Si lo guardas en esta temporada, reemplaza su pedido.' : ''}</p>${zona}</div>`; enlazarZona(); return; }
+    const yaTiene = temp() && (temp().lineas || []).length;
+    if (!libro) { el.innerHTML = yaTiene
+      ? `<div class="card"><h2>Actualizar con un Excel nuevo</h2><p class="sub">Sube la versión nueva del pedido de la cadena. Uso las mismas columnas que la vez pasada${temp().import && temp().import.archivo ? ` (<b>${esc(temp().import.archivo)}</b>, ${new Date(temp().import.fecha).toLocaleDateString('es-GT')})` : ''} y, antes de aplicar, te enseño qué cambia para que decidas.</p>${zona}</div>`
+      : `<div class="card"><h2>Importar Excel de la cadena</h2><p class="sub">Leo la hoja, encuentro el encabezado y te propongo qué columnas traer. Tú confirmas antes de guardar.</p>${zona}</div>`; enlazarZona(); return; }
     const { filas, hi, mapa } = libro, H = filas[hi] || [];
     const opt = (sel) => `<option value="-1">— no viene —</option>` + H.map((h, j) => h == null || h === '' ? '' : `<option value="${j}"${j === sel ? ' selected' : ''}>${esc(h)}</option>`).join('');
     const prev = leerLineas(), L = prev.lineas, ts = T.lista();
@@ -242,8 +252,8 @@
         ${prev.avisos.map((a) => `<div class="aviso">${esc(a)}</div>`).join('')}
         ${mapa.ruta < 0 ? '<div class="aviso">Sin columna de ruta/vendedor no habrá aviso por ruta en Resumen Rutas.</div>' : ''}
         <div class="fila" style="margin-top:8px">
-          <label class="campo" style="flex-direction:row;align-items:center;gap:8px">Guardar en<select id="impDest"><option value="__nueva">Nueva temporada</option>${ts.map((x) => `<option value="${x.id}"${temp() && x.id === temp().id && !(x.lineas || []).length ? ' selected' : ''}>${esc(x.nombre)} (reemplaza su pedido)</option>`).join('')}</select></label>
-          <button class="btn" id="impGuardar"${L.length ? '' : ' disabled'}>Importar ${fmt(L.length, 0)} líneas</button>
+          <label class="campo" style="flex-direction:row;align-items:center;gap:8px">Guardar en<select id="impDest"><option value="__nueva">Nueva temporada</option>${ts.map((x) => `<option value="${x.id}"${temp() && x.id === temp().id ? ' selected' : ''}>${esc(x.nombre)}${(x.lineas || []).length ? ' (actualizar: ves las diferencias antes)' : ''}</option>`).join('')}</select></label>
+          <button class="btn" id="impGuardar"${L.length ? '' : ' disabled'}>${yaTiene ? 'Revisar diferencias' : 'Importar ' + fmt(L.length, 0) + ' líneas'}</button>
           <button class="btn sec" id="impOtro">Otro archivo</button>
         </div>
       </div>
@@ -268,19 +278,74 @@
         return;
       }
       const t = JSON.parse(JSON.stringify(T.porId(d)));
-      if ((t.lineas || []).length && !confirm('Se reemplaza el pedido de «' + t.nombre + '» (' + t.lineas.length + ' líneas). El programa de producción se queda. ¿Seguir?')) return;
+      if ((t.lineas || []).length) { verDiferencias(t, L, () => guardarImport(t, true)); return; }
       guardarImport(t);
     };
-    function guardarImport(t) {
+    function guardarImport(t, actualiza) {
       t.lineas = L; t.claves = prev.claves;
       t.programadas = (t.programadas || []).filter((c) => t.claves.includes(c));
-      t.import = { archivo: libro.nombre, hoja: libro.hoja, fecha: new Date().toISOString() };
+      const Hs = libro.filas[libro.hi] || [], mc = {};
+      Object.entries(libro.mapa.claves).forEach(([j, v]) => { if (Hs[j] != null && Hs[j] !== '') mc[normH(Hs[j])] = { on: !!v.on, clave: v.clave }; });
+      t.import = { archivo: libro.nombre, hoja: libro.hoja, fecha: new Date().toISOString(), mapa: { claves: mc, diasAntes: libro.diasAntes } };
       if (!t.rutaCedi) { const rc = rts.find((x) => /parramos|cedi|central|bodega/i.test(x)); if (rc) t.rutaCedi = rc; }
       if (!(t.rutasAparte || []).length && t.rutaCedi) t.rutasAparte = [t.rutaCedi];
       guardar(t); UI.sel = t.id; UI.tab = 'temp'; guardaUI(); libro = null;
-      toast('Importadas ' + L.length + ' líneas en «' + t.nombre + '». Revisa las claves y marca cuáles llevan programa propio.', 6500);
+      toast(actualiza ? 'Temporada «' + t.nombre + '» actualizada con ' + L.length + ' líneas.' : 'Importadas ' + L.length + ' líneas en «' + t.nombre + '». Revisa las claves y marca cuáles llevan programa propio.', 6500);
       pintar();
     }
+  }
+  /* Diferencias entre el pedido guardado y el Excel nuevo: por clave, por día de carga y por tienda. */
+  function diferencias(viejas, nuevas) {
+    const key = (l) => normH(l.suc) + '|' + l.entrega;
+    const agg = (L) => { const m = new Map(); (L || []).forEach((l) => { const k = key(l); const o = m.get(k) || { suc: l.suc, ruta: l.ruta, entrega: l.entrega, carga: l.carga, q: {} }; Object.entries(l.q || {}).forEach(([c, n]) => { o.q[c] = (o.q[c] || 0) + (+n || 0); }); m.set(k, o); }); return m; };
+    const A = agg(viejas), B = agg(nuevas);
+    const claves = [...new Set([...A.values(), ...B.values()].flatMap((o) => Object.keys(o.q)))].sort();
+    const tot = claves.map((c) => { let a = 0, b = 0; A.forEach((o) => { a += o.q[c] || 0; }); B.forEach((o) => { b += o.q[c] || 0; }); return { c, a, b }; });
+    const dias = {}; const sumD = (m, i) => m.forEach((o) => { claves.forEach((c) => { const n = o.q[c] || 0; if (!n) return; const d = (dias[o.carga] = dias[o.carga] || {}); const x = (d[c] = d[c] || [0, 0]); x[i] += n; }); });
+    sumD(A, 0); sumD(B, 1);
+    const porDia = Object.keys(dias).sort().flatMap((f) => claves.filter((c) => dias[f][c] && dias[f][c][0] !== dias[f][c][1]).map((c) => ({ f, c, a: dias[f][c][0], b: dias[f][c][1] })));
+    const filas = [];
+    let nuevasT = 0, quitadas = 0, cambiadas = 0;
+    new Set([...A.keys(), ...B.keys()]).forEach((k) => {
+      const a = A.get(k), b = B.get(k);
+      if (!a) { nuevasT++; filas.push({ o: b, tipo: 'nueva', det: claves.filter((c) => b.q[c]).map((c) => c + ' ' + fmt(b.q[c], 0)).join(' · ') }); return; }
+      if (!b) { quitadas++; filas.push({ o: a, tipo: 'quitada', det: claves.filter((c) => a.q[c]).map((c) => c + ' ' + fmt(a.q[c], 0)).join(' · ') }); return; }
+      const ch = claves.filter((c) => (a.q[c] || 0) !== (b.q[c] || 0)).map((c) => `${c} ${fmt(a.q[c] || 0, 0)} → ${fmt(b.q[c] || 0, 0)}`);
+      if (a.carga !== b.carga) ch.push('carga ' + T.corta(a.carga) + ' → ' + T.corta(b.carga));
+      if ((a.ruta || '') !== (b.ruta || '')) ch.push('ruta ' + (a.ruta || '—') + ' → ' + (b.ruta || '—'));
+      if (ch.length) { cambiadas++; filas.push({ o: b, tipo: 'cambia', det: ch.join(' · ') }); }
+    });
+    filas.sort((x, y) => (x.o.entrega || '').localeCompare(y.o.entrega || '') || String(x.o.suc).localeCompare(String(y.o.suc), 'es'));
+    const fechas = (m) => { const f = [...m.values()].map((o) => o.carga).filter(Boolean).sort(); return f.length ? T.corta(f[0]) + ' → ' + T.corta(f[f.length - 1]) : '—'; };
+    return { tot, porDia, filas, nuevasT, quitadas, cambiadas, nA: (viejas || []).length, nB: (nuevas || []).length, rA: fechas(A), rB: fechas(B), iguales: !filas.length && tot.every((x) => x.a === x.b) };
+  }
+  function verDiferencias(t, nuevas, aplicar) {
+    const D = diferencias(t.lineas, nuevas);
+    const sg = (n) => n === 0 ? '<span class="muted">0</span>' : `<b class="${n > 0 ? 'dif-mas' : 'dif-menos'}">${n > 0 ? '+' : '−'}${fmt(Math.abs(n), 0)}</b>`;
+    const kpi = (k, v) => `<div class="kpi"><small>${k}</small><b>${v}</b></div>`;
+    const ETQ = { nueva: ['g', 'Nueva'], quitada: ['r', 'Ya no viene'], cambia: ['a', 'Cambia'] };
+    const v = document.createElement('div');
+    v.className = 'tp-modal';
+    v.innerHTML = `<div class="tp-caja ancha" role="dialog" aria-modal="true" aria-labelledby="tpDT">
+      <h2 id="tpDT">Actualizar «${esc(t.nombre)}»</h2>
+      <p class="sub" style="margin:0">${esc(libro ? libro.nombre : '')} contra lo guardado${t.import && t.import.archivo ? ` (${esc(t.import.archivo)})` : ''}. El programa de planta, las claves con programa propio y las rutas aparte se quedan como están.</p>
+      ${D.iguales ? '<div class="aviso">El Excel nuevo trae lo mismo que ya está guardado.</div>' : ''}
+      <div class="kpis">${kpi('Líneas', fmt(D.nA, 0) + ' → ' + fmt(D.nB, 0))}${kpi('Cargas', D.rA === D.rB ? D.rA : `<span style="font-size:13px;line-height:1.35;display:block">Antes ${D.rA}<br>Ahora ${D.rB}</span>`)}${kpi('Tiendas nuevas', fmt(D.nuevasT, 0))}${kpi('Ya no vienen', fmt(D.quitadas, 0))}${kpi('Con cambios', fmt(D.cambiadas, 0))}</div>
+      <div><h3 class="dif-t">Total por clave</h3><table class="tb" style="width:auto"><thead><tr><th>Clave</th><th class="r">Antes</th><th class="r">Ahora</th><th class="r">Diferencia</th></tr></thead><tbody>
+        ${D.tot.map((x) => `<tr><td class="b">${esc(x.c)}</td><td class="r">${fmt(x.a, 0)}</td><td class="r">${fmt(x.b, 0)}</td><td class="r">${sg(x.b - x.a)}</td></tr>`).join('')}</tbody></table></div>
+      ${D.porDia.length ? `<div><h3 class="dif-t">Días de carga que cambian</h3><div class="tbox" style="max-height:220px"><table class="tb"><thead><tr><th>Carga</th><th>Clave</th><th class="r">Antes</th><th class="r">Ahora</th><th class="r">Diferencia</th></tr></thead><tbody>
+        ${D.porDia.map((x) => `<tr><td>${T.corta(x.f)}</td><td>${esc(x.c)}</td><td class="r">${fmt(x.a, 0)}</td><td class="r">${fmt(x.b, 0)}</td><td class="r">${sg(x.b - x.a)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+      ${D.filas.length ? `<details${D.filas.length <= 15 ? ' open' : ''}><summary>Tiendas con cambios (${D.filas.length})</summary><div class="tbox" style="max-height:260px;margin-top:6px"><table class="tb"><thead><tr><th>Tienda</th><th>Entrega</th><th></th><th>Qué cambia</th></tr></thead><tbody>
+        ${D.filas.map((x) => `<tr><td>${esc(x.o.suc)}</td><td>${T.corta(x.o.entrega)}</td><td><span class="pill ${ETQ[x.tipo][0]}">${ETQ[x.tipo][1]}</span></td><td>${esc(x.det)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+      <div class="fila" style="justify-content:flex-end"><button class="btn sec" id="tpDNo">Cancelar</button><button class="btn" id="tpDSi">Aplicar actualización</button></div></div>`;
+    document.body.appendChild(v);
+    const cerrar = () => { v.remove(); document.removeEventListener('keydown', tecla); };
+    const tecla = (e) => { if (e.key === 'Escape') cerrar(); };
+    document.addEventListener('keydown', tecla);
+    $('#tpDNo', v).onclick = cerrar;
+    $('#tpDSi', v).onclick = () => { cerrar(); aplicar(); };
+    v.onclick = (e) => { if (e.target === v) cerrar(); };
+    setTimeout(() => $('#tpDSi', v).focus({ preventScroll: true }), 0);
   }
   function enlazarZona() {
     const z = $('#impZona'), f = $('#impFile'); if (!z) return;
