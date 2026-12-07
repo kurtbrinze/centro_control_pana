@@ -272,8 +272,70 @@
     const t = temp(), el = $('#t-prog');
     if (!t || !(t.claves || []).length) { el.innerHTML = '<div class="card"><p class="muted">Importa el pedido de la temporada primero.</p></div>'; return; }
     const { P, ops } = panelesProg(t);
-    el.innerHTML = `<div class="prog2${P.length > 1 ? ' dos' : ''}">${P.map((c, i) => `<div class="pane" data-pane="${i}">${paneHTML(t, c, i, ops)}</div>`).join('')}</div>`;
+    el.innerHTML = `<div class="fila" style="justify-content:flex-end;margin:0 0 10px"><span class="muted" style="font-size:12px">Programa en QQ por día, para imprimir:</span><button class="btn sec mini" id="expPdf">PDF</button><button class="btn sec mini" id="expXls">Excel</button></div>
+      <div class="prog2${P.length > 1 ? ' dos' : ''}">${P.map((c, i) => `<div class="pane" data-pane="${i}">${paneHTML(t, c, i, ops)}</div>`).join('')}</div>`;
     P.forEach((c, i) => enlazarPane(el.querySelector(`[data-pane="${i}"]`), c, i));
+    $('#expPdf').onclick = () => exportarProg('pdf');
+    $('#expXls').onclick = () => exportarProg('xlsx');
+  }
+
+  /* ---------- exportar el programa (QQ por día) ----------
+     Como la tabla de Kurt: DIA · FECHA · una columna por clave con programa propio · Total. Del primer al
+     último día con producción. */
+  function datosExport(t) {
+    const cs = (t.programadas || []).length ? t.programadas : (t.claves || []);
+    const m = {}; cs.forEach((c) => { m[c] = T.prodDe(t, c); });
+    const fs = [...new Set(cs.flatMap((c) => Object.keys(m[c]).filter((f) => m[c][f])))].sort();
+    if (!fs.length) return null;
+    const filas = [];
+    for (let f = fs[0]; f <= fs[fs.length - 1]; f = T.sumar(f, 1)) {
+      const [y, mm, d] = f.split('-');
+      filas.push({ dia: T.DIAS[T.dow(f)].toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), fecha: d + '.' + mm + '.' + y, q: cs.map((c) => +m[c][f] || 0) });
+    }
+    const tot = cs.map((_, i) => filas.reduce((a, r) => a + r.q[i], 0));
+    return { cs, filas, tot, titulo: (t.cadena ? t.cadena + ' · ' : '') + (t.nombre || 'Temporada') };
+  }
+  const qtxt = (v) => (v ? (Math.round(v * 10) / 10).toLocaleString('es-GT', { maximumFractionDigits: 1 }) : '0');
+  function exportarProg(tipo) {
+    const t = temp(); if (!t) return;
+    const E = datosExport(t);
+    if (!E) { toast('Todavía no hay QQ programados.'); return; }
+    const base = 'Programa produccion ' + (t.cadena || t.nombre || 'temporada').replace(/[\\/:*?"<>|]/g, '');
+    if (tipo === 'xlsx') {
+      const aoa = [['DIA', 'FECHA', ...E.cs], ...E.filas.map((r) => [r.dia, r.fecha, ...r.q]), ['Total', '', ...E.tot]];
+      const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [{ wch: 13 }, { wch: 12 }, ...E.cs.map(() => ({ wch: 8 }))];
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Programa'); XLSX.writeFile(wb, base + '.xlsx');
+      return;
+    }
+    const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'pt', format: 'letter' });
+    const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+    const cw = [92, 82, ...E.cs.map(() => 58)], tw = cw.reduce((a, b) => a + b, 0), x0 = (W - tw) / 2;
+    const rh = 17, azul = [31, 78, 121], gris = [221, 221, 221];
+    let y = 56;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(20); doc.text('Programa de producción (QQ)', x0, y);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(90); doc.text(E.titulo, x0, y + 14);
+    y += 28;
+    const fila = (vals, o) => {
+      let x = x0;
+      if (o.fondo) { doc.setFillColor(...o.fondo); doc.rect(x0, y, tw, rh, 'F'); }
+      doc.setFont('helvetica', o.bold ? 'bold' : 'normal'); doc.setFontSize(9.5); doc.setTextColor(...(o.tx || [20, 20, 20]));
+      vals.forEach((v, i) => { const al = i < 2 ? 'left' : 'right'; doc.text(String(v), al === 'left' ? x + 5 : x + cw[i] - 6, y + rh - 5, { align: al }); x += cw[i]; });
+      y += rh;
+    };
+    const cab = () => fila(['DIA', 'FECHA', ...E.cs], { fondo: azul, tx: [255, 255, 255], bold: true });
+    cab();
+    E.filas.forEach((r, i) => {
+      if (y + rh > H - 50) { doc.addPage(); y = 50; cab(); }
+      fila([r.dia, r.fecha, ...r.q.map(qtxt)], { fondo: i % 2 === 0 ? gris : null });
+    });
+    doc.setDrawColor(...azul); doc.setLineWidth(1.2); doc.line(x0, y, x0 + tw, y);
+    fila(['Total', '', ...E.tot.map(qtxt)], { bold: true });
+    doc.setLineWidth(0.6); doc.line(x0, y, x0 + tw, y);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(130);
+    doc.text('Centro de Control · Temporadas · ' + new Date().toLocaleString('es-GT'), x0, H - 30);
+    const blob = doc.output('blob'), url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = base + '.pdf'; document.body.appendChild(a); a.click(); a.remove();
+    window.open(url, '_blank'); setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
   function selectorPane(c, i, ops) {
     const nom = (x) => (x === '__otras' ? 'Sin programa' : x);
@@ -503,5 +565,5 @@
   window.addEventListener('rz-temp', () => pintarSel());
   window.addEventListener('rz-rend-cambio', () => pintar());
   pintar();
-  window.Temporadas = { pintar, envioCedi, _abrirLibro: abrirLibro };
+  window.Temporadas = { pintar, envioCedi, _abrirLibro: abrirLibro, _datosExport: datosExport };
 })();
