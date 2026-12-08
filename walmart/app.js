@@ -519,7 +519,7 @@
   /* Lo cerrado en Entregas a CEDI («Cerrar envío» o historial importado) manda sobre lo leído de los Excel de cálculo. */
   function cdConApp(lista) {
     const app = lsGet('rz.cedi.envios', {}) || {}, m = new Map(lista.map((o) => [String(o.oc), o]));
-    Object.entries(app).forEach(([oc, a]) => { if (a && a.ped > 0) m.set(oc, { oc, fecha: a.f, suf: a.v, ped: a.ped, env: a.env, ok: a.ok, app: true }); });
+    Object.entries(app).forEach(([oc, a]) => { if (a && a.ped > 0) m.set(oc, { oc, fecha: a.f, suf: a.v, ped: a.ped, env: a.env, ok: a.ok, app: true, t: a.t || null }); });
     return [...m.values()];
   }
   function frSemana(wm) {
@@ -1250,6 +1250,13 @@
   /* Desviaciones: Resumen semanal y Detalle (desv.js) + la app completa para lo que falta pasar. */
   let DESV = null;
   function pintarDesv() { if (!DESV) DESV = window.DesvWM({ esc, tienda, devol: getDevol, onResumen: () => publicarInsight() }); DESV.pintar(); }
+  /* Reportes (reportes.js): Fill Rate, OH 0, Desviaciones y Ajuste FCST por canal y formato. */
+  let REP = null;
+  function pintarReportes() {
+    if (!REP) REP = window.ReportesWM({ esc, tienda, frSemana, filasDia, conOH, semWM, deIso, iso, sumarIso, rangoWM,
+      desvDatos: async () => { if (!DESV) DESV = window.DesvWM({ esc, tienda, devol: getDevol, onResumen: () => publicarInsight() }); return DESV.datos(); } });
+    REP.pintar();
+  }
   /* Resumen para la tarjeta del Centro de Control (cc.insight.walmart). */
   function publicarInsight() {
     try {
@@ -1271,7 +1278,7 @@
     if (publicarInsight.ver !== VER && conOH().length) { publicarInsight.ver = VER; setTimeout(publicarInsight, 0); }
     if (soloSiCambio && PINT[UI.vista] === clave && UI.vista !== 'base' && UI.vista !== 'promo') return;
     PINT[UI.vista] = clave;
-    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase, tiendas: pintarTiendas, devol: pintarDevol, desv: pintarDesv, promo: pintarPromo })[UI.vista]();
+    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase, tiendas: pintarTiendas, devol: pintarDevol, desv: pintarDesv, promo: pintarPromo, reportes: pintarReportes })[UI.vista]();
   }
   document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
     UI.vista = b.dataset.v;

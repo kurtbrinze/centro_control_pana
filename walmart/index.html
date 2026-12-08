@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.22';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.23';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Walmart Análisis · Centro de Control</title>
@@ -58,6 +58,12 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
 .eyebrow{font-size:12px;color:var(--tx3);margin-bottom:2px}.eyebrow a{color:var(--tx2);cursor:pointer;text-decoration:underline}
 .dvH{font-size:20px;margin:0}
 .chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+/* Reportes */
+.rp-h{font-size:17px;font-weight:600;margin:22px 0 10px}.rp-nota{font-size:13px;font-weight:400;color:var(--rz-tx2,var(--tx2))}
+.rp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:14px}.rp-grid>.card{margin:0}
+.rp-c{position:relative;height:240px}.rp-ley{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--rz-tx2,var(--tx2));margin:2px 0 8px}.rp-ley span{display:inline-flex;align-items:center;gap:6px}.rp-ley i{display:inline-block}
+.rp-st{font-size:12px;font-weight:500}.rp-st.r{color:var(--rz-crit)}.rp-st.a{color:var(--rz-warn)}
+.rp-mot .chip{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;border:1px solid var(--line2,var(--line));font-size:12px;cursor:pointer}.rp-mot .chip.on{border-color:var(--rz-tx2,#888)}
 .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 6px}
 .tag{font-size:12px;font-weight:600;padding:2px 7px;border-radius:6px;display:inline-block}
 .tag.rojo{background:rgba(248,113,113,.18);color:var(--rz-crit)}.tag.amarillo{background:rgba(251,191,36,.18);color:var(--rz-warn)}.tag.verde{background:rgba(74,222,128,.16);color:var(--rz-ok)}
@@ -123,6 +129,7 @@ label.f{display:inline-flex;gap:6px;align-items:center;color:var(--tx2);font-siz
     <button role="tab" data-v="promedios" aria-selected="false">Promedios</button>
     <button role="tab" data-v="semanal" aria-selected="false">Semanal</button>
     <button role="tab" data-v="desv" aria-selected="false">Desviaciones</button>
+    <button role="tab" data-v="reportes" aria-selected="false">Reportes</button>
     <button role="tab" data-v="devol" aria-selected="false">Devoluciones</button>
     <button role="tab" data-v="promo" aria-selected="false">Promotoría</button>
     <button role="tab" data-v="tiendas" aria-selected="false">Tiendas</button>
@@ -134,6 +141,7 @@ label.f{display:inline-flex;gap:6px;align-items:center;color:var(--tx2);font-siz
   <section id="v-promedios" class="oculto"></section>
   <section id="v-semanal" class="oculto"></section>
   <section id="v-desv" class="oculto"></section>
+  <section id="v-reportes" class="oculto"></section>
   <section id="v-devol" class="oculto"></section>
   <section id="v-promo" class="oculto"></section>
   <section id="v-tiendas" class="oculto"></section>
@@ -153,6 +161,7 @@ label.f{display:inline-flex;gap:6px;align-items:center;color:var(--tx2);font-siz
 <script src="desv.js"></script>
 <script src="desv-oc.js"></script>
 <script src="desv-carga.js"></script>
+<script src="reportes.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

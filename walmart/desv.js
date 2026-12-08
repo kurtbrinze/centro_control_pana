@@ -401,5 +401,12 @@ window.DesvWM = function (api) {
   }
   /* Al abrir Walmart Análisis, en segundo plano: lee los reportes nuevos (si ya hay permiso) y deja el resumen. */
   async function fondo() { try { if (await preparar()) resumenCentro(); await arranque(); } catch (_) {} }
-  return { pintar, fondo };
+  /* Para Reportes: el análisis vigente y las líneas de Ajuste FCST (con lo que se marcó en el borrador). */
+  async function datos() {
+    if (!(await preparar()) || !S.A) return null;
+    const B = borrador(); S.fcEdits = B.fcEdits || {};
+    let fc = []; try { fc = ocm().fcLines(); } catch (_) {}
+    return { A: S.A, fc, canalDe };
+  }
+  return { pintar, fondo, datos };
 };
