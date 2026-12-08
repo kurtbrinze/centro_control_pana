@@ -617,51 +617,68 @@
   }
 
   /* ---------- pestaña Resumen ---------- */
-  function filtroDe(t) {
-    const ap = new Set(t.rutasAparte || []);
-    if (UI.filtro === 'todas') return null;
-    if (UI.filtro === '__sin') return (l) => !ap.has(l.ruta);
-    return (l) => l.ruta === UI.filtro;
+  /* Resumen: una tarjeta por temporada activa y una del total que las suma. Cada tarjeta muestra, para el día
+     de carga elegido (o toda la temporada), lo que carga cada ruta por tipo de pan en unidades; tocando una ruta
+     se ven sus tiendas. */
+  function diaInicial(dias) { const h = T.hoy(); return dias.includes(h) ? h : (dias.find((f) => f > h) || dias[dias.length - 1]); }
+  function tarjetaResumen(o) {
+    const { id, titulo, sub, color, L0, cs, tagsRuta, prodTxt } = o;
+    const dias = [...new Set(L0.map((l) => l.carga).filter(Boolean))].sort();
+    UI.rDia = UI.rDia || {}; UI.rAb = UI.rAb || {};
+    let d = UI.rDia[id]; if (d !== '__todo' && !dias.includes(d)) d = diaInicial(dias);
+    const L = d === '__todo' ? L0 : L0.filter((l) => l.carga === d);
+    const suma = (ls) => { const q = {}; ls.forEach((l) => cs.forEach((c) => { const n = +(l.q || {})[c] || 0; if (n) q[c] = (q[c] || 0) + n; })); return q; };
+    const tot = suma(L), totU = cs.reduce((a, c) => a + (tot[c] || 0), 0);
+    const pr = {}; L.forEach((l) => { const r = l.ruta || '(sin ruta)'; (pr[r] = pr[r] || []).push(l); });
+    const rutas = Object.keys(pr).sort((a, b) => cs.reduce((x, c) => x + (suma(pr[b])[c] || 0), 0) - cs.reduce((x, c) => x + (suma(pr[a])[c] || 0), 0) || a.localeCompare(b, 'es'));
+    const n0 = (n) => (n ? fmt(n, 0) : '');
+    const nTiendas = (ls) => new Set(ls.map((l) => l.suc)).size;
+    const iD = dias.indexOf(d), h = T.hoy();
+    const chip = (f) => `<button type="button" class="pill${f === d ? ' on' : ''}" data-rd="${esc(id)}" data-f="${f}">${f === '__todo' ? 'Toda la temporada' : esc(T.DIAS[T.dow(f)].slice(0, 3) + ' ' + f.slice(8)) + (f === h ? ' · hoy' : '')}</button>`;
+    const filas = rutas.map((r) => {
+      const q = suma(pr[r]), abierta = !!UI.rAb[id + '|' + r];
+      const det = abierta ? (() => { const ps = {}; pr[r].forEach((l) => { const k = (l._tn ? l._tn + ' · ' : '') + l.suc + (d === '__todo' ? ' · ' + T.corta(l.carga) : ''); (ps[k] = ps[k] || []).push(l); });
+        return Object.keys(ps).sort((a, b) => a.localeCompare(b, 'es')).map((k) => { const qq = suma(ps[k]); return `<tr class="rs-sub"><td>${esc(k)}</td><td></td>${cs.map((c) => `<td class="r">${n0(qq[c])}</td>`).join('')}<td class="r">${n0(cs.reduce((a, c) => a + (qq[c] || 0), 0))}</td></tr>`; }).join(''); })() : '';
+      return `<tr class="click" data-rruta="${esc(id)}" data-r="${esc(r)}"><td><span class="rs-car">${abierta ? '▾' : '▸'}</span> ${esc(r)} ${(tagsRuta(r) || []).map((t) => `<span class="pill a">${esc(t)}</span>`).join(' ')}</td><td class="r">${nTiendas(pr[r])}</td>${cs.map((c) => `<td class="r">${n0(q[c])}</td>`).join('')}<td class="r b">${n0(cs.reduce((a, c) => a + (q[c] || 0), 0))}</td></tr>${det}`;
+    }).join('');
+    return `<div class="card rsc"><div class="rs-h"><div class="tdh" style="margin:0">${color ? `<span class="sw" style="background:${color}"></span>` : ''}<div><h2 style="margin:0">${esc(titulo)}</h2>${sub ? `<p class="sub" style="margin:2px 0 0">${esc(sub)}</p>` : ''}</div></div>
+        <div class="fila" style="gap:4px"><button type="button" class="btn ghost mini" data-rnav="${esc(id)}" data-k="-1" aria-label="Día anterior"${d === '__todo' || iD <= 0 ? ' disabled' : ''}>‹</button><span class="rs-dia">${d === '__todo' ? 'Toda la temporada' : fLarga(d)}</span><button type="button" class="btn ghost mini" data-rnav="${esc(id)}" data-k="1" aria-label="Día siguiente"${d === '__todo' || iD >= dias.length - 1 ? ' disabled' : ''}>›</button></div></div>
+      <div class="rs-dias">${dias.map(chip).join('')}${chip('__todo')}</div>
+      <div class="kpis kp-mini">${cs.filter((c) => tot[c]).map((c) => `<div class="kpi"><small>${esc(c)}</small><b>${fmt(tot[c], 0)} u</b></div>`).join('')}<div class="kpi"><small>Total</small><b>${fmt(totU, 0)} u</b></div></div>
+      ${rutas.length ? `<div class="tbox"><table class="tb"><thead><tr><th>Ruta</th><th class="r">Tiendas</th>${cs.map((c) => `<th class="r">${esc(c)}</th>`).join('')}<th class="r">Total u</th></tr></thead><tbody>${filas}
+        <tr class="tot"><td>Total · ${rutas.length} rutas</td><td class="r">${nTiendas(L)}</td>${cs.map((c) => `<td class="r">${n0(tot[c])}</td>`).join('')}<td class="r">${fmt(totU, 0)}</td></tr></tbody></table></div>` : '<p class="muted">Sin carga ese día.</p>'}
+      <p class="sub" style="margin:8px 0 0">Toca una ruta para ver sus tiendas${prodTxt && d !== '__todo' ? ' · ' + prodTxt(d) : ''}</p></div>`;
   }
   function pintarResumen() {
-    const t = temp(), el = $('#t-resumen');
-    if (!t || !(t.lineas || []).length) { el.innerHTML = '<div class="card"><p class="muted">Importa el pedido de la temporada primero.</p></div>'; return; }
-    const ap = t.rutasAparte || [];
-    if (UI.filtro !== 'todas' && UI.filtro !== '__sin' && !T.rutas(t).includes(UI.filtro)) UI.filtro = 'todas';
-    const fil = filtroDe(t), L = (t.lineas || []).filter((l) => !fil || fil(l)), cs = t.claves || [];
-    const enQQ = UI.unidad === 'q', val = (c, n) => enQQ ? fmt(n / T.uxq(t, c), 1) : fmt(n, 0);
-    const suma = (ls) => { const q = {}; ls.forEach((l) => cs.forEach((c) => { const n = +(l.q || {})[c] || 0; if (n) q[c] = (q[c] || 0) + n; })); return q; };
-    const tot = suma(L);
-    const fila = (label, q, extra) => `<tr${extra || ''}><td>${label}</td>${cs.map((c) => `<td class="r${q[c] ? ' b' : ' gr'}">${q[c] ? val(c, q[c]) : ''}</td>`).join('')}</tr>`;
-    const cab = (t1) => `<thead><tr><th>${t1}</th>${cs.map((c) => `<th class="r">${esc(c)}${enQQ ? ' QQ' : ''}</th>`).join('')}</tr></thead>`;
-    let cuerpo = '';
-    if (UI.vista === 'dia') {
-      const g = {}; L.forEach((l) => { (g[l.carga] = g[l.carga] || []).push(l); });
-      const h = T.hoy();
-      cuerpo = `<div class="tbox"><table class="tb">${cab('Día de carga')}<tbody>${Object.keys(g).sort().map((f) => fila(fLarga(f) + ` <span class="muted">· ${g[f].length} tiendas</span>`, suma(g[f]), f === h ? ' class="hoy"' : '')).join('')}${fila('Total', tot, ' class="tot"')}</tbody></table></div>`;
-    } else if (UI.vista === 'ruta') {
-      const g = {}; L.forEach((l) => { (g[l.ruta || '(sin ruta)'] = g[l.ruta || '(sin ruta)'] || []).push(l); });
-      cuerpo = `<div class="tbox"><table class="tb">${cab('Ruta / vendedor')}<tbody>${Object.keys(g).sort((a, b) => a.localeCompare(b, 'es')).map((r) => fila(esc(r) + (ap.includes(r) ? ' <span class="pill a">aparte</span>' : '') + ` <span class="muted">· ${g[r].length} entregas</span>`, suma(g[r]))).join('')}${fila('Total', tot, ' class="tot"')}</tbody></table></div>`;
-    } else {
-      const g = {}; L.forEach((l) => { (g[l.carga] = g[l.carga] || []).push(l); });
-      const h = T.hoy();
-      cuerpo = Object.keys(g).sort().map((f) => {
-        const pr = {}; g[f].forEach((l) => { (pr[l.ruta || '(sin ruta)'] = pr[l.ruta || '(sin ruta)'] || []).push(l); });
-        return `<details class="dia"${f === h ? ' open' : ''}><summary>${fLarga(f)} <span class="muted">${Object.keys(pr).length} rutas · ${g[f].length} tiendas</span> ${cs.map((c) => { const n = suma(g[f])[c]; return n ? `<span class="pill">${esc(c)} ${val(c, n)}</span>` : ''; }).join(' ')}</summary><div class="in">
-          ${Object.keys(pr).sort((a, b) => a.localeCompare(b, 'es')).map((r) => `<table class="tb" style="margin-top:8px">${cab('<b>' + esc(r) + '</b>' + (ap.includes(r) ? ' <span class="pill a">aparte</span>' : ''))}<tbody>${pr[r].map((l) => fila(esc(l.suc) + (l.entrega !== l.carga ? ` <span class="muted">· entrega ${T.corta(l.entrega)}</span>` : ''), l.q)).join('')}${pr[r].length > 1 ? fila('Total ' + esc(r), suma(pr[r]), ' class="tot"') : ''}</tbody></table>`).join('')}</div></details>`;
-      }).join('');
+    const el = $('#t-resumen');
+    const act = T.todas().filter((x) => x.activa !== false && (x.lineas || []).length);
+    if (!act.length) { el.innerHTML = '<div class="card"><p class="muted">No hay temporadas activas con pedido.</p></div>'; return; }
+    act.forEach((t) => colorDe(t.id));
+    const tags = (t) => (r) => [r === t.rutaCedi ? 'CEDI' : null, (t.rutasAparte || []).includes(r) ? 'aparte' : null].filter(Boolean);
+    const sub = (t) => { const r = T.rango(t); return (t.cadena && t.nombre !== t.cadena ? t.nombre + ' · ' : '') + (r ? 'carga ' + T.corta(r.desde) + ' al ' + T.corta(r.hasta) + ' · ' : '') + new Set((t.lineas || []).map((l) => l.suc)).size + ' tiendas'; };
+    const cards = act.map((t) => tarjetaResumen({ id: t.id, titulo: t.cadena || t.nombre, sub: sub(t), color: colorDe(t.id), L0: t.lineas || [], cs: t.claves || [], tagsRuta: tags(t),
+      prodTxt: (f) => 'se produce ' + (T.desfase(t) === 1 ? 'el día anterior' : T.desfase(t) + ' días antes') + ' (' + T.corta(T.sumar(f, -T.desfase(t))) + ')' }));
+    let total = '';
+    if (act.length > 1) {
+      const L0 = act.flatMap((t) => (t.lineas || []).map((l) => ({ ...l, _tn: t.cadena || t.nombre })));
+      const cs = [...new Set(act.flatMap((t) => t.claves || []))];
+      total = tarjetaResumen({ id: '__total', titulo: 'Total de las ' + act.length + ' temporadas', sub: 'Suma lo que carga cada ruta en todas las temporadas', color: null, L0, cs,
+        tagsRuta: (r) => [...new Set(act.flatMap((t) => tags(t)(r)))] });
     }
-    el.innerHTML = `<div class="card">
-      <div class="fila" style="justify-content:space-between;margin-bottom:10px">
-        <div class="seg" id="rVista"><button data-v="dia" class="${UI.vista === 'dia' ? 'on' : ''}">Por día</button><button data-v="ruta" class="${UI.vista === 'ruta' ? 'on' : ''}">Por ruta</button><button data-v="detalle" class="${UI.vista === 'detalle' ? 'on' : ''}">Día · ruta · tienda</button></div>
-        <div class="fila"><select id="rFiltro"><option value="todas">Todas las rutas</option>${ap.length ? `<option value="__sin"${UI.filtro === '__sin' ? ' selected' : ''}>Sin ${esc(ap.join(', '))}</option>` : ''}${T.rutas(t).map((r) => `<option value="${esc(r)}"${UI.filtro === r ? ' selected' : ''}>Solo ${esc(r)}</option>`).join('')}</select>
-        <div class="seg" id="rUni"><button data-u="u" class="${!enQQ ? 'on' : ''}">Unidades</button><button data-u="q" class="${enQQ ? 'on' : ''}">QQ</button></div></div>
-      </div>
-      <div class="kpis">${cs.map((c) => `<div class="kpi"><small>${esc(c)}${enQQ ? ' QQ' : ''}</small><b>${tot[c] ? val(c, tot[c]) : '0'}</b></div>`).join('')}</div>
-      ${cuerpo}</div>`;
-    $$('#rVista button').forEach((b) => { b.onclick = () => { UI.vista = b.dataset.v; guardaUI(); rzSinSaltos($('#t-resumen'), pintarResumen); }; });
-    $$('#rUni button').forEach((b) => { b.onclick = () => { UI.unidad = b.dataset.u; guardaUI(); rzSinSaltos($('#t-resumen'), pintarResumen); }; });
-    $('#rFiltro').onchange = (e) => { UI.filtro = e.target.value; guardaUI(); rzSinSaltos($('#t-resumen'), pintarResumen); };
+    el.innerHTML = `<div class="rscards">${total}${cards.join('')}</div>`;
+    const re = () => rzSinSaltos($('#t-resumen'), pintarResumen);
+    el.onclick = (e) => {
+      const a = e.target.closest('[data-rd],[data-rnav],[data-rruta]'); if (!a) return;
+      UI.rDia = UI.rDia || {}; UI.rAb = UI.rAb || {};
+      if (a.dataset.rd) { UI.rDia[a.dataset.rd] = a.dataset.f; }
+      else if (a.dataset.rnav) {
+        const id = a.dataset.rnav, L0 = id === '__total' ? act.flatMap((t) => t.lineas || []) : (act.find((t) => t.id === id) || {}).lineas || [];
+        const dias = [...new Set(L0.map((l) => l.carga).filter(Boolean))].sort();
+        const cur = dias.includes(UI.rDia[id]) ? UI.rDia[id] : diaInicial(dias), k = dias.indexOf(cur) + +a.dataset.k;
+        if (k >= 0 && k < dias.length) UI.rDia[id] = dias[k];
+      } else { const k = a.dataset.rruta + '|' + a.dataset.r; UI.rAb[k] = !UI.rAb[k]; }
+      guardaUI(); re();
+    };
   }
 
   /* ---------- pestaña CEDI de la cadena ---------- */
@@ -840,6 +857,7 @@
   if (UI.tab === 'importar') UI.tab = 'temp';
   function pintar() {
     pintarSel();
+    $('#selBar').classList.toggle('oculto', UI.tab === 'resumen');
     $$('.tabs[role=tablist] button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === UI.tab)));
     Object.keys(PINTA).forEach((k) => $('#t-' + k).classList.toggle('oculto', k !== UI.tab));
     const box = $('#t-' + UI.tab);
