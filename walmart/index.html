@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.31';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.32';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Walmart Análisis · Centro de Control</title>
@@ -134,6 +134,7 @@ label.f{display:inline-flex;gap:6px;align-items:center;color:var(--tx2);font-siz
     <button role="tab" data-v="semanal" aria-selected="false">Semanal</button>
     <button role="tab" data-v="desv" aria-selected="false">Desviaciones</button>
     <button role="tab" data-v="reportes" aria-selected="false">Reportes</button>
+    <button role="tab" data-v="fill" aria-selected="false">Fill Rate</button>
     <button role="tab" data-v="devol" aria-selected="false">Devoluciones</button>
     <button role="tab" data-v="promo" aria-selected="false">Promotoría</button>
     <button role="tab" data-v="tiendas" aria-selected="false">Tiendas</button>
@@ -146,6 +147,7 @@ label.f{display:inline-flex;gap:6px;align-items:center;color:var(--tx2);font-siz
   <section id="v-semanal" class="oculto"></section>
   <section id="v-desv" class="oculto"></section>
   <section id="v-reportes" class="oculto"></section>
+  <section id="v-fill" class="oculto"></section>
   <section id="v-devol" class="oculto"></section>
   <section id="v-promo" class="oculto"></section>
   <section id="v-tiendas" class="oculto"></section>
@@ -157,6 +159,7 @@ label.f{display:inline-flex;gap:6px;align-items:center;color:var(--tx2);font-siz
 <script src="tiendas-inicial.js"></script>
 <script src="maestro-tiendas.js"></script>
 <script src="/apps/rutas/js/core.js" onerror="window.RutasCoreFalta=true"></script>
+<script src="fillrate.js"></script>
 <script src="jszip.min.js"></script>
 <script src="plantillas.js"></script>
 <script src="chart.umd.js"></script>

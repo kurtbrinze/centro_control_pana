@@ -1262,6 +1262,9 @@
   function pintarDevol() { getDevol().pintar(); }
   /* Promotoría (promo.js): validación mensual de las facturas de Promotoría y Omnicanalidad. */
   let PROMO = null;
+  /* Fill Rate de OC a tienda (fillrate.js), traído de Resumen Rutas. */
+  let FILL = null;
+  function pintarFill() { if (!FILL) FILL = window.FillRateWM({ carpetaCrudos, tienda, guardarLibro }); FILL.pintar(); }
   function pintarPromo() { if (!PROMO) PROMO = window.PromoWM({ esc, tienda, compartirCanvas, guardarLibro }); PROMO.pintar(); }
   /* Desviaciones: Resumen semanal y Detalle (desv.js) + la app completa para lo que falta pasar. */
   let DESV = null;
@@ -1292,9 +1295,9 @@
     estado();
     const clave = VER + '|' + UI.dia + (UI.vista === 'semanal' ? '|' + (UI.sem || '') : '');
     if (publicarInsight.ver !== VER && conOH().length) { publicarInsight.ver = VER; setTimeout(publicarInsight, 0); }
-    if (soloSiCambio && PINT[UI.vista] === clave && UI.vista !== 'base' && UI.vista !== 'promo') return;
+    if (soloSiCambio && PINT[UI.vista] === clave && UI.vista !== 'base' && UI.vista !== 'promo' && UI.vista !== 'fill') return;
     PINT[UI.vista] = clave;
-    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase, tiendas: pintarTiendas, devol: pintarDevol, desv: pintarDesv, promo: pintarPromo, reportes: pintarReportes })[UI.vista]();
+    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase, tiendas: pintarTiendas, devol: pintarDevol, desv: pintarDesv, promo: pintarPromo, reportes: pintarReportes, fill: pintarFill })[UI.vista]();
   }
   document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
     UI.vista = b.dataset.v;
