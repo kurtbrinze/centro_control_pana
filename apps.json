@@ -51,7 +51,8 @@
       "nombre": "Agenda",
       "corto": "Agenda",
       "descripcion": "Citas, tareas y pendientes de la panadería.",
-      "url": "https://agenda-chi-wheat.vercel.app/",
+      "url": "/apps/agenda/",
+      "original": "https://agenda-chi-wheat.vercel.app/",
       "icono": "agenda",
       "dispositivos": [
         "Laptop",

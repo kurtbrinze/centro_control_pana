@@ -104,6 +104,9 @@
         <h2>Rutas</h2>
         <p class="sub">Las rutas (vendedores) salen del Excel y son las mismas de Resumen Rutas. Marca las que quieres ver <b>aparte</b> en los resúmenes (p. ej. la central de la cadena).</p>
         <div class="chips">${rts.map((x) => `<label class="chip${(t.rutasAparte || []).includes(x) ? ' on' : ''}"><input type="checkbox" data-aparte="${esc(x)}"${(t.rutasAparte || []).includes(x) ? ' checked' : ''}>${esc(x)}</label>`).join('') || '<span class="muted">Sin rutas todavía.</span>'}</div>
+        <h3 class="sub2">Llevar a la Agenda</h3>
+        <p class="sub">Las rutas marcadas aparecen en la Agenda el <b>día de carga</b>, en «Por programar», para que no se te olvide programarlas.</p>
+        <div class="chips">${rts.map((x) => `<label class="chip${(t.agendaRutas || []).includes(x) ? ' on' : ''}"><input type="checkbox" data-agenda="${esc(x)}"${(t.agendaRutas || []).includes(x) ? ' checked' : ''}>${esc(x)}</label>`).join('') || '<span class="muted">Sin rutas todavía.</span>'}</div>
       </div>
       <div class="card"><div class="fila"><button class="btn sec" id="btnBorrar">Borrar esta temporada</button><span class="muted">Borra sus pedidos y su programa en todos los equipos.</span></div></div>`;
     // Importar Excel va dentro de la temporada: arriba si todavía no tiene pedido, al final si ya lo tiene.
@@ -118,6 +121,7 @@
     $('#fActiva').onchange = (e) => cambia((x) => { x.activa = e.target.value === '1'; });
     $$('[data-prog]', el).forEach((i) => { i.onchange = () => { propio = true; try { T.setPlanta((pl) => { const s2 = new Set(pl.programadas || []); if (i.checked) s2.add(i.dataset.prog); else s2.delete(i.dataset.prog); pl.programadas = [...s2]; }); } finally { propio = false; } rzSinSaltos($('#t-temp'), pintarTemp); publicar(); }; });
     $$('[data-p]', el).forEach((i) => { i.onchange = () => cambia((x) => { const k = i.dataset.p, c = i.dataset.c; x.params[k] = x.params[k] || {}; const v = parseFloat(i.value); if (isFinite(v) && v > 0) x.params[k][c] = v; else delete x.params[k][c]; }); });
+    $$('[data-agenda]', el).forEach((i) => { i.onchange = () => cambia((x) => { const s = new Set(x.agendaRutas || []); if (i.checked) s.add(i.dataset.agenda); else s.delete(i.dataset.agenda); x.agendaRutas = [...s]; }); });
     $$('[data-aparte]', el).forEach((i) => { i.onchange = () => cambia((x) => { const s = new Set(x.rutasAparte || []); if (i.checked) s.add(i.dataset.aparte); else s.delete(i.dataset.aparte); x.rutasAparte = [...s]; }); });
     $('#btnBorrar').onclick = () => { if (confirm('¿Borrar la temporada «' + (t.nombre || '') + '» con sus pedidos y su programa?')) { T.borrar(t.id); UI.sel = null; guardaUI(); pintar(); } };
   }

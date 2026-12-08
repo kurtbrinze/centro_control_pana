@@ -90,6 +90,7 @@ svg.i.sm{width:18px;height:18px}
 .c-bd{display:flex;flex-direction:column;gap:9px;font-size:12.5px;color:var(--tx2);min-width:0;min-height:0;flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line2) transparent;padding-right:2px}
 .c-vacio{padding:14px;border:1px dashed var(--line2);border-radius:12px;color:var(--tx3);font-size:12.5px;line-height:1.5}
 .c-vacio b{color:var(--tx2);font-weight:500}
+.aviso-pp{font-size:12px;line-height:1.35;color:var(--rz-warn,#FBBF24);background:color-mix(in srgb,var(--rz-warn,#FBBF24) 10%,transparent);border:1px solid color-mix(in srgb,var(--rz-warn,#FBBF24) 35%,transparent);border-radius:8px;padding:5px 8px;margin:4px 0 8px}
 .ag-nav{display:flex;align-items:center;gap:6px;margin-bottom:8px}.ag-nav span{flex:1;text-align:center;font-size:12px;font-weight:600;color:var(--tx)}.ag-nav button{min-width:30px;height:28px;padding:0 8px;box-sizing:border-box;white-space:nowrap;border-radius:8px;border:1px solid var(--line,#323741);background:transparent;color:var(--tx);font-size:16px;line-height:1;cursor:pointer}.ag-nav button:hover:not(:disabled){background:var(--s2,rgba(255,255,255,.06))}.ag-nav button:disabled{opacity:.35;cursor:default}.ag-nav button.hoy{font-size:12px;padding:0 10px;height:28px!important;min-height:0!important;margin:0!important;align-self:center}
 .dia-lbl{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--tx3);display:flex;align-items:center;gap:8px}
 .dia-lbl .pill{letter-spacing:0;text-transform:none}
@@ -329,14 +330,14 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.66';
+const VERSION = 'V.2026.67';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
   {id:'produccion',nombre:'Control Producción',corto:'Producción',descripcion:'Cálculo y control de la producción diaria.',url:'/apps/produccion/',icono:'produccion',dispositivos:['Laptop','Tablet'],hosting:'Vercel',modo:'embebida'},
   {id:'pedidos',nombre:'Pedidos',corto:'Pedidos',descripcion:'Pedidos y preventa: captura, resumen del día y lo que suma a producción.',url:'/apps/pedidos/',icono:'pedidos',dispositivos:['Laptop','Tablet','Celular'],hosting:'Vercel',modo:'embebida'},
   {id:'entregas',nombre:'Entregas a CEDI',corto:'Entregas',descripcion:'Formularios, órdenes de compra, citas y QR para el CEDI.',url:'/apps/cd/',icono:'entregas',dispositivos:['Laptop'],hosting:'GitHub',modo:'embebida'},
-  {id:'agenda',nombre:'Agenda',corto:'Agenda',descripcion:'Citas, tareas y pendientes de la panadería.',url:'https://agenda-chi-wheat.vercel.app/',icono:'agenda',precargar:true,dispositivos:['Laptop','Celular'],hosting:'Vercel',modo:'embebida'},
+  {id:'agenda',nombre:'Agenda',corto:'Agenda',descripcion:'Citas, tareas y pendientes de la panadería.',url:'/apps/agenda/',original:'https://agenda-chi-wheat.vercel.app/',icono:'agenda',precargar:true,dispositivos:['Laptop','Celular'],hosting:'Vercel',modo:'embebida'},
   {id:'walmart',nombre:'Walmart Análisis',corto:'Walmart',descripcion:'Inventario (OH), venta, promedios, desviaciones (FCST, OC manuales, OC Walmart), devoluciones y tiendas de Walmart en una sola base.',url:'/walmart/',icono:'inventario',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
   {id:'rutas',nombre:'Resumen Rutas Supermercados',corto:'Rutas Súper',descripcion:'Resumen AM/PM de rutas para WhatsApp, cadenas, cambios y verificación.',url:'/apps/rutas/',icono:'rutas',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
   {id:'planillas',nombre:'Planillas y Pagos',corto:'Planillas y Pagos',descripcion:'Planillas: verificación contra el CSV del banco, Excel, PDF firmado y correo. Pagos: firma y guarda los PDF de pagos del banco por empresa.',url:'/planillas/',icono:'nomina',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
@@ -588,7 +589,10 @@ const RESUMENES = {
     const aus = (x) => x.ausencias.map(a => esc(a.nombre) + ' <span style="color:var(--tx3)">(' + esc(a.tipo) + ')</span>').join(', ');
     const bloque = (x, completo) => {
       const cab = `<div class="dia-lbl">${esc(diaTxt(x.fecha))}${x.feriado ? `<span class="pill a">${esc(x.feriado)}</span>` : ''}${x.sinDespacho && !x.rutas.length ? '<span class="pill">Sin despacho</span>' : ''}</div>`;
-      if (x.sinDespacho && !x.rutas.length) return `<div class="lst">${cab}</div>`;
+      if (x.sinDespacho && !x.rutas.length && !(x.porProgramar || []).length) return `<div class="lst">${cab}</div>`;
+      /* Por programar: rutas de Temporadas y pedidos con cheque Agenda que aún no tienen ruta. */
+      const pp = (x.porProgramar || []);
+      const porProg = pp.length ? `<div class="aviso-pp" title="${esc(pp.map(p => p.origen + ': ' + p.titulo + ' — ' + p.sub).join('\n'))}"><b>Por programar: ${pp.length}</b> ${esc(pp.map(p => p.titulo + (p.origen === 'Temporada' ? ' (' + (p.sub.split(' · ')[0] || '') + ')' : '')).join(' · '))}</div>` : '';
       /* Rutas: cliente · camión · equipo · parrillas. */
       const rutas = completo && x.rutas.length ? `<table class="tb"><thead><tr><th>Ruta</th><th>Camión</th><th>Equipo</th>${x.rutas.some(r => r.parrillas) ? '<th class="r">Parr.</th>' : ''}</tr></thead><tbody>
         ${x.rutas.map(r => { const cs = r.camiones || []; const eq = cs.map(c => [c.chofer, ...(c.ayudantes || [])].filter(Boolean).join(' + ')).join(' / ');
@@ -609,7 +613,7 @@ const RESUMENES = {
         completo && x.notas.length ? ['Notas', x.notas.slice(0, 3).map(esc).join(' · ')] : null,
       ].filter(Boolean);
       const datos = `<table class="tb"><tbody>${filas.map(([k, v]) => `<tr><td class="k" style="width:1%;color:var(--tx3);font-weight:500">${k}</td><td>${v}</td></tr>`).join('')}</tbody></table>`;
-      return `<div class="lst">${cab}${rutas}${emp}${datos}</div>`;
+      return `<div class="lst">${cab}${porProg}${rutas}${emp}${datos}</div>`;
     };
     /* Flechas para ver otros días (Agenda V.2026.31+ manda una semana atrás y tres adelante). */
     const serie = d.serie || [];
@@ -990,7 +994,8 @@ addEventListener('message', e => {
   if (!a) return;
   const permitido = e.origin === location.origin || (() => { try { return new URL(a.url, location.href).origin === e.origin; } catch { return false; } })();
   if (!permitido) return;
-  if (new URL(a.url, location.href).origin !== location.origin) guardar('insight.' + d.id, JSON.stringify(d.insight));
+  // Se guarda siempre: las apps del mismo sitio que sólo avisan por mensaje (Agenda) también quedan en la tarjeta.
+  guardar('insight.' + d.id, JSON.stringify(d.insight));
   repintarTarjeta(d.id);
 });
 /* Las apps marcadas con "precargar" se abren escondidas al arrancar, para
@@ -1168,6 +1173,20 @@ function avisarLotes(){
   document.querySelectorAll('iframe').forEach(f => { try { f.contentWindow.postMessage({ tipo: 'cc:lotes', desfases: L.desfases || [], meses: L.meses || {} }, '*'); } catch (_) {} });
 }
 addEventListener('message', e => { if (e.origin === location.origin && e.data && e.data.tipo === 'cc:lotes') avisarLotes(); });
+/* Mudanza de la Agenda a /apps/agenda: la primera vez pide sus datos. El centro abre escondida la Agenda
+   anterior (que dentro del centro guarda su clave y su estado), se los pide y se los pasa a la nueva. */
+addEventListener('message', e => {
+  const d = e.data; if (!d || e.origin !== location.origin || d.tipo !== 'cc:quiero-migracion') return;
+  const nueva = e.source, VIEJA = 'https://agenda-chi-wheat.vercel.app';
+  const f = document.createElement('iframe'); f.src = VIEJA + '/?migrar=1'; f.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;border:0'; f.setAttribute('aria-hidden', 'true');
+  let listo = false;
+  const fin = () => { listo = true; removeEventListener('message', resp); setTimeout(() => f.remove(), 500); };
+  const resp = ev => { if (ev.origin !== VIEJA || !ev.data || ev.data.tipo !== 'cc:datos-migracion') return; try { nueva.postMessage(ev.data, location.origin); } catch {} fin(); };
+  addEventListener('message', resp);
+  f.onload = () => { let n = 0; const pide = () => { if (listo || n++ > 10) return; try { f.contentWindow.postMessage({ tipo: 'cc:pedir-migracion' }, VIEJA); } catch {} setTimeout(pide, 800); }; pide(); };
+  setTimeout(() => { if (!listo) fin(); }, 20000);
+  document.body.appendChild(f);
+});
 addEventListener('storage', e => { if (e.key === 'rz.lotes.desfases') avisarLotes(); });
 
 const cal = { y: new Date().getFullYear(), modo: 'normal', sel: null };

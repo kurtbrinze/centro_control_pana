@@ -57,6 +57,11 @@
       "source": "/apps/pedidos",
       "destination": "/apps/pedidos/",
       "permanent": false
+    },
+    {
+      "source": "/apps/agenda",
+      "destination": "/apps/agenda/",
+      "permanent": false
     }
   ],
   "rewrites": [
@@ -99,6 +104,14 @@
     {
       "source": "/apps/rutas/:path+",
       "destination": "https://rutaspana.vercel.app/:path+"
+    },
+    {
+      "source": "/apps/agenda/",
+      "destination": "https://agenda-chi-wheat.vercel.app/"
+    },
+    {
+      "source": "/apps/agenda/:path+",
+      "destination": "https://agenda-chi-wheat.vercel.app/:path+"
     }
   ]
 }
