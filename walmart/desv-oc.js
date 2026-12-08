@@ -208,7 +208,7 @@ async function fcCache(v) {
 async function fcModelo() {
   try {
     const af = await sub(S.dir, 'Ajuste FCST');
-    if (af) for await (const [n, h] of af.entries()) if (h.kind === 'file' && /^Sugerido_de_ajuste.*\.xlsx$/i.test(n) && !n.startsWith('~$')) { const buf = await (await h.getFile()).arrayBuffer(); await fcCache({ n, buf }); return { n, buf }; }
+    if (af) for await (const [n, h] of af.entries()) if (h.kind === 'file' && /^Sugerido[ _]de[ _]ajuste[ _]GT\.xlsx$/i.test(n) && !n.startsWith('~$')) { const buf = await (await h.getFile()).arrayBuffer(); await fcCache({ n, buf }); return { n, buf }; }
   } catch (e) { }
   const c = await fcCache(); if (c && c.buf) { toast('No encontré la plantilla en Ajuste FCST: uso la copia guardada (' + c.n + ').', 6000); return c; }
   try {
