@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.29';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.30';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Walmart Análisis · Centro de Control</title>
@@ -66,6 +66,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
 .rp-st{font-size:12px;font-weight:500}.rp-st.r{color:var(--rz-crit)}.rp-st.a{color:var(--rz-warn)}
 .rp-mot .chip{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;border:1px solid var(--line2,var(--line));font-size:12px;cursor:pointer}.rp-mot .chip.on{border-color:var(--rz-tx2,#888)}
 .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 6px}
+.kpiBtn{font:inherit;color:inherit;text-align:left;cursor:pointer;transition:border-color .15s,transform .15s}.kpiBtn:hover{border-color:var(--tx3,#888);transform:translateY(-1px)}.kpiBtn:focus-visible{outline:2px solid var(--tx,#fff);outline-offset:2px}
 .msel{position:relative}.msel>summary{list-style:none;cursor:pointer;display:inline-flex;gap:6px;align-items:center;border:1px solid var(--bd,#ddd);border-radius:8px;padding:6px 10px;background:var(--bg2,transparent)}.msel>summary::-webkit-details-marker{display:none}
 .mselL{position:absolute;z-index:30;top:calc(100% + 4px);left:0;min-width:260px;max-height:320px;overflow:auto;background:var(--card,var(--bg,#fff));border:1px solid var(--bd,#ddd);border-radius:10px;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.15)}.mselL label{display:flex;gap:8px;align-items:center;padding:5px 4px;cursor:pointer;white-space:nowrap}.mselB{display:flex;gap:6px;border-top:1px solid var(--bd,#ddd);margin-top:6px;padding-top:8px}
 .tag{font-size:12px;font-weight:600;padding:2px 7px;border-radius:6px;display:inline-block}

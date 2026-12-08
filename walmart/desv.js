@@ -338,9 +338,11 @@ window.DesvWM = function (api) {
         if (ac === 'fcToggle') { const k = a.dataset.k, B = borrador(), e2 = B.fcEdits[k] || (B.fcEdits[k] = {}); e2.incl = e2.incl === false; guardarBorrador(B); pintar(); return; }
       }
       if (S.vista === 'ocwm') {
-        const ot = e.target.closest('[data-owtienda]'); if (ot && !e.target.closest('button,select,input')) { S.ow.tienda = +ot.dataset.owtienda; pintar(); window.scrollTo(0, 0); return; }
+        const ot = e.target.closest('[data-owtienda]'); if (ot && !e.target.closest('button,select,input,[data-det]')) { S.ow.tienda = +ot.dataset.owtienda; pintar(); window.scrollTo(0, 0); return; }
         const oc = e.target.closest('[data-owclave]'); if (oc) { S.ow.clave = oc.dataset.owclave; pintar(); return; }
         const op = e.target.closest('[data-owtipo]'); if (op) { S.ow.tipo = op.dataset.owtipo; pintar(); return; }
+        const ok = e.target.closest('[data-owkpi]'); if (ok) { S.ow.kpi = ok.dataset.owkpi; S.ow.kpiPor = null; S.ow.tienda = null; pintar(); const sec = document.getElementById('owKpiSec'); if (sec) sec.scrollIntoView({ block: 'start' }); return; }
+        const opr = e.target.closest('[data-owpor]'); if (opr) { S.ow.kpiPor = opr.dataset.owpor; pintar(); return; }
       }
       const tk = e.target.closest('[data-track]'); if (tk) { S.trackOpen = S.trackOpen === tk.dataset.track ? null : tk.dataset.track; pintar(); return; }
       const tb = e.target.closest('[data-octab]'); if (tb) { S.ocTab = tb.dataset.octab; pintar(); return; }
@@ -355,6 +357,7 @@ window.DesvWM = function (api) {
         if (act === 'fcMotAll') { S.fcMot = null; pintar(); return; }
         if (act === 'fcMotNone') { S.fcMot = []; pintar(); return; }
         if (act === 'owVolver') { S.ow.tienda = null; pintar(); return; }
+        if (act === 'owKpiFuera') { S.ow.kpi = null; S.ow.kpiPor = null; pintar(); return; }
         if (act === 'owLeer' || act === 'owPermiso') { ocm().owLeer(true); return; }
         if (act === 'owExcel') { exportar('owExcel'); return; }
         const C = car();

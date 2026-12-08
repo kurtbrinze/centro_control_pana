@@ -395,6 +395,7 @@ function vOCwm() {
     ${W.msg ? `<span class="small muted">${esc(W.msg)} <a data-act="owPermiso">Dar acceso</a></span>` : ''}</div>`;
   if (!R.all.length) return cab + `<div class="card pad">No hay OC con entrega en estas fechas. Suelta los PDF de OC de Walmart en <b>Documentos</b> del Centro (tiendas y CEDI) y vuelve a leer.</div>`;
   if (W.tienda != null) return cab + owTienda(R);
+  if (W.kpi) return cab + owKpi(R);
   const tol = S.params.general.ocTolPct != null ? S.params.general.ocTolPct : 30;
   const ts = R.tiendas.slice().sort((a, b) => b.o.sobre - a.o.sobre);
   const mins = R.tipos.find(x => x.t === 'Mínimo de empaque'), sobreP = R.tipos.find(x => x.t === 'Sobre pedido');
@@ -405,18 +406,18 @@ function vOCwm() {
   if (sobreDev > 0) ins.push(`${fmt(sobreDev)} u. del sobre pedido van a tiendas × clave con <b>devolución alta</b> (≥ ${S.params.general.devAltaPct}%): ahí la OC alimenta la devolución.`);
   const top = ts.filter(x => x.o.sobre > 0).slice(0, 3); if (top.length) ins.push('Más sobre pedido: ' + top.map(x => `<a data-owtienda="${x.s}">${x.s} ${esc(x.name || '')}</a> (${fmt(x.o.sobre)} u.)`).join(', ') + '.');
   if (o.rF != null) ins.push(`Las OC traen ${pct(o.rF, 0)} de lo que dice el FCST para esos días${o.rF > 1 + tol / 100 ? ': piden más que su propio pronóstico (inventario de seguridad, mínimos o ajustes).' : '.'}`);
-  const kpi = (l, v, s, c) => `<div class="card kpi"><div class="l">${l}</div><div class="v"${c ? ` style="color:${c}"` : ''}>${v}</div>${s ? `<div class="s small muted">${s}</div>` : ''}</div>`;
+  const kpi = (l, v, s, c, k) => `<button type="button" class="card kpi kpiBtn" data-owkpi="${k}" title="Ver el detalle"><div class="l">${l} ›</div><div class="v"${c ? ` style="color:${c}"` : ''}>${v}</div>${s ? `<div class="s small muted">${s}</div>` : ''}</button>`;
   const fila = x => `<tr class="click" data-owtienda="${x.s}">${tdS(x.s, x.name)}<td class="r">${x.o.nPo}</td><td class="r">${fmt(x.o.oc)}</td><td class="r">${fmt(x.o.venta, 0)}</td><td class="r">${x.o.fcst ? fmt(x.o.fcst, 0) : '—'}</td><td class="r">${pct(x.o.rV, 0)}</td><td class="r">${pct(x.o.rF, 0)}</td><td class="r" style="color:${x.o.sobre ? '#E24B4A' : ''}">${fmt(x.o.sobre)}</td><td class="r">${x.o.qSobre ? fmt(x.o.qSobre) : '—'}</td><td class="r">${x.dev ? pct(x.dev, 1) : '—'}</td></tr>`;
   return cab + `
    <section class="card pad"><h2>Lo que hay que ver</h2><ul class="ins">${ins.map(t => `<li>${t}</li>`).join('')}</ul>
    <p class="small muted" style="margin:6px 0 0">Venta del ciclo = demanda semanal de la combinación (la de Resumen) repartida por día, desde la entrega hasta la siguiente según la frecuencia de la tienda. Sobre pedido: la OC pasa la venta del ciclo en más de ${tol}% y de ${S.params.general.desvMinU} u. (o del empaque). Lo de CrossDock sale de la distribución por tienda de la OC de CEDI.</p></section>
    <div class="kpis">
-    ${kpi('OC', fmt(o.nPo), fmt(R.tiendas.length) + ' tiendas')}
-    ${kpi('Pedido', fmt(o.oc) + ' u.', o.q ? 'Q' + fmt(o.q) + ' a costo' : '')}
-    ${kpi('Venta esperada del ciclo', fmt(o.venta, 0) + ' u.', 'OC ÷ venta: ' + pct(o.rV, 0), o.rV > 1 + tol / 100 ? '#E24B4A' : '')}
-    ${kpi('FCST del ciclo', o.fcst ? fmt(o.fcst, 0) + ' u.' : '—', 'OC ÷ FCST: ' + pct(o.rF, 0))}
-    ${kpi('Sobre pedido', fmt(o.sobre) + ' u.', pct(o.conV ? o.sobre / o.conV : null, 1) + ' de lo pedido' + (o.qSobre ? ' · Q' + fmt(o.qSobre) : ''), o.sobre ? '#E24B4A' : '')}
-    ${kpi('Bajo pedido', fmt(o.falta) + ' u.', 'venta del ciclo que la OC no cubre')}
+    ${kpi('OC', fmt(o.nPo), fmt(R.tiendas.length) + ' tiendas', '', 'oc')}
+    ${kpi('Pedido', fmt(o.oc) + ' u.', o.q ? 'Q' + fmt(o.q) + ' a costo' : '', '', 'pedido')}
+    ${kpi('Venta esperada del ciclo', fmt(o.venta, 0) + ' u.', 'OC ÷ venta: ' + pct(o.rV, 0), o.rV > 1 + tol / 100 ? '#E24B4A' : '', 'venta')}
+    ${kpi('FCST del ciclo', o.fcst ? fmt(o.fcst, 0) + ' u.' : '—', 'OC ÷ FCST: ' + pct(o.rF, 0), '', 'fcst')}
+    ${kpi('Sobre pedido', fmt(o.sobre) + ' u.', pct(o.conV ? o.sobre / o.conV : null, 1) + ' de lo pedido' + (o.qSobre ? ' · Q' + fmt(o.qSobre) : ''), o.sobre ? '#E24B4A' : '', 'sobre')}
+    ${kpi('Bajo pedido', fmt(o.falta) + ' u.', 'venta del ciclo que la OC no cubre', o.falta ? '#378ADD' : '', 'bajo')}
    </div>
    <div class="g2">
     <section class="card"><div class="pad"><h2>Resultado por línea</h2></div><div class="tw"><table><thead><tr><th>Resultado</th><th class="r">Líneas</th><th class="r">Pedido</th><th class="r">Venta ciclo</th><th class="r">Sobre</th></tr></thead><tbody>
@@ -427,6 +428,47 @@ function vOCwm() {
    <section class="card"><div class="between pad" style="align-items:center"><h2>Tiendas · de más a menos sobre pedido</h2><span class="small muted">${ts.length} tiendas · toca una para ver sus OC por clave</span></div>
    <div class="tw"><table><thead><tr><th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th class="r">OC</th><th class="r">Pedido</th><th class="r">Venta ciclo</th><th class="r">FCST ciclo</th><th class="r">OC÷venta</th><th class="r">OC÷FCST</th><th class="r">Sobre u.</th><th class="r">Sobre Q</th><th class="r">Dev. 4 sem</th></tr></thead>
    <tbody>${ts.slice(0, 80).map(fila).join('')}</tbody></table></div>${ts.length > 80 ? `<div class="pager muted">Mostrando 80 de ${ts.length}. Usa los filtros para acotar.</div>` : ''}</section>`;
+}
+/* Detalle de una tarjeta de OC Walmart: las líneas, combinaciones, tiendas u OC que forman ese número. */
+const OW_KPI = {
+  oc: { t: 'OC', d: 'Todas las OC del periodo.', f: () => true, m: (o) => o.oc, por: 'oc' },
+  pedido: { t: 'Pedido', d: 'Todo lo pedido, de mayor a menor.', f: () => true, m: (o) => o.oc, por: 'comb' },
+  venta: { t: 'Venta esperada del ciclo', d: 'Lo pedido frente a la venta esperada del ciclo, de mayor a menor venta.', f: (r) => r.venta != null, m: (o) => o.venta, por: 'comb' },
+  fcst: { t: 'FCST del ciclo', d: 'Lo pedido frente al FCST de Walmart; primero lo que más pasa el FCST.', f: (r) => r.fcst != null, m: (o) => o.oc - o.fcst, por: 'comb' },
+  sobre: { t: 'Sobre pedido', d: 'Lo que la OC trae arriba de la venta esperada del ciclo.', f: (r) => r.sobre > 0, m: (o) => o.sobre, por: 'comb' },
+  bajo: { t: 'Bajo pedido', d: 'Venta del ciclo que la OC no cubre: Walmart está pidiendo menos de lo necesario.', f: (r) => r.falta > 0, m: (o) => o.falta, por: 'comb' },
+};
+function owKpi(R) {
+  const W = S.ow, K = OW_KPI[W.kpi] || OW_KPI.oc, por = W.kpiPor || K.por;
+  const L = R.L.filter(K.f), tot = owSum(L);
+  const grupos = (fk, info) => { const m = new Map(); L.forEach(r => { const k = fk(r); (m.get(k) || m.set(k, []).get(k)).push(r); }); return [...m.values()].map(l => ({ l, o: owSum(l), ...info(l[0], l) })).sort((a, b) => K.m(b.o) - K.m(a.o)); };
+  const num = (o) => `<td class="r">${fmt(o.oc)}</td><td class="r">${fmt(o.venta, 0)}</td><td class="r">${o.fcst ? fmt(o.fcst, 0) : '—'}</td><td class="r">${pct(o.rV, 0)}</td><td class="r">${pct(o.rF, 0)}</td><td class="r" style="color:${o.sobre ? '#E24B4A' : ''}">${fmt(o.sobre)}</td><td class="r" style="color:${o.falta ? '#378ADD' : ''}">${fmt(o.falta)}</td>`;
+  const thN = '<th class="r">Pedido</th><th class="r">Venta ciclo</th><th class="r">FCST ciclo</th><th class="r">OC÷venta</th><th class="r">OC÷FCST</th><th class="r">Sobre u.</th><th class="r">Bajo u.</th>';
+  let head = '', rows = [], n = 0;
+  if (por === 'linea') {
+    const l = L.slice().sort((a, b) => K.m(owSum([b])) - K.m(owSum([a]))); n = l.length;
+    head = `<th>Entrega</th><th>OC</th><th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th>Item Nbr</th><th>Clave</th>${thN}<th class="r">Empaque</th><th class="r">OH hoy</th><th>Resultado</th>`;
+    rows = l.slice(0, 300).map(r => { const o = owSum([r]); return `<tr class="click" data-owtienda="${r.s}"><td data-v="${r.cancel}">${esc(fdate(r.cancel))}</td><td class="small">${esc(r.po)}</td>${tdS(r.s, r.name)}<td>${r.item}</td><td><b>${esc(r.clave)}</b></td>${num(o)}<td class="r">${r.vnpk}</td><td class="r">${r.oh == null ? '—' : fmt(r.oh)}</td><td>${owTag(r.tipo)}</td></tr>`; });
+  } else if (por === 'comb') {
+    const g = grupos(r => r.s + '|' + r.clave, (r) => ({ s: r.s, name: r.name, item: r.item, clave: r.clave })); n = g.length;
+    head = `<th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th>Item Nbr</th><th>Clave</th><th class="r">OC</th>${thN}<th></th>`;
+    rows = g.slice(0, 300).map(x => `<tr class="click" data-owtienda="${x.s}">${tdS(x.s, x.name)}<td>${x.item}</td><td><b>${esc(x.clave)}</b></td><td class="r">${new Set(x.l.map(r => r.po)).size}</td>${num(x.o)}<td>${S.A && S.A.combos.some(c => c.key === x.s + '|' + x.clave) ? `<a data-det="${x.s}|${esc(x.clave)}">Detalle ›</a>` : ''}</td></tr>`);
+  } else if (por === 'tienda') {
+    const g = grupos(r => r.s, (r) => ({ s: r.s, name: r.name })); n = g.length;
+    head = `<th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th class="r">OC</th>${thN}`;
+    rows = g.slice(0, 300).map(x => `<tr class="click" data-owtienda="${x.s}">${tdS(x.s, x.name)}<td class="r">${new Set(x.l.map(r => r.po)).size}</td>${num(x.o)}</tr>`);
+  } else {
+    const g = grupos(r => r.po, (r, l) => ({ po: r.po, s: r.s, name: r.name, cancel: r.cancel, nCl: new Set(l.map(q => q.clave)).size })); n = g.length;
+    head = `<th>OC</th><th>Entrega</th><th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th class="r">Claves</th>${thN}`;
+    rows = g.slice(0, 300).map(x => `<tr class="click" data-owtienda="${x.s}"><td>${esc(x.po)}</td><td data-v="${x.cancel}">${esc(fdate(x.cancel))}</td>${tdS(x.s, x.name)}<td class="r">${x.nCl}</td>${num(x.o)}</tr>`);
+  }
+  const b = (k, t) => `<button class="btn ${por === k ? '' : 'ghost'}" data-owpor="${k}">${t}</button>`;
+  const tarjetas = Object.entries(OW_KPI).map(([k, x]) => `<button class="btn ${W.kpi === k ? '' : 'ghost'}" data-owkpi="${k}">${x.t}</button>`).join('');
+  return `<div class="between" style="margin-top:6px" id="owKpiSec"><div><div class="eyebrow"><a data-act="owKpiFuera">OC Walmart</a> › ${esc(K.t)}</div><h2 style="margin:4px 0">${esc(K.t)} · ${fmt(n)} ${por === 'linea' ? 'líneas' : por === 'comb' ? 'combinaciones' : por === 'tienda' ? 'tiendas' : 'OC'}</h2><div class="small muted">${esc(K.d)}</div></div><button class="btn ghost" data-act="owKpiFuera">Volver</button></div>
+   <div class="chips" style="margin:8px 0">${tarjetas}</div>
+   <div class="kpis"><div class="card kpi"><div class="l">Pedido</div><div class="v">${fmt(tot.oc)} u.</div></div><div class="card kpi"><div class="l">Venta ciclo</div><div class="v">${fmt(tot.venta, 0)} u.</div></div><div class="card kpi"><div class="l">FCST ciclo</div><div class="v">${tot.fcst ? fmt(tot.fcst, 0) + ' u.' : '—'}</div></div><div class="card kpi"><div class="l">Sobre pedido</div><div class="v" style="color:${tot.sobre ? '#E24B4A' : ''}">${fmt(tot.sobre)} u.</div></div><div class="card kpi"><div class="l">Bajo pedido</div><div class="v" style="color:${tot.falta ? '#378ADD' : ''}">${fmt(tot.falta)} u.</div></div></div>
+   <section class="card"><div class="between pad" style="align-items:center"><div class="chips">${b('comb', 'Combinaciones')}${b('tienda', 'Tiendas')}${b('oc', 'OC')}${b('linea', 'Líneas')}</div><span class="small muted">Toca una fila para ver las OC de esa tienda</span></div>
+   <div class="tw"><table><thead><tr>${head}</tr></thead><tbody>${rows.join('') || `<tr><td colspan="20" class="empty">Nada en esta tarjeta con estos filtros.</td></tr>`}</tbody></table></div>${n > 300 ? `<div class="pager muted">Mostrando 300 de ${fmt(n)}. Usa los filtros para acotar; Exportar Excel trae todo.</div>` : ''}</section>`;
 }
 function owTienda(R) {
   const x = R.tiendas.find(t => t.s === S.ow.tienda);
