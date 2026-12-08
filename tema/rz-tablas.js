@@ -3,6 +3,7 @@
    1. Columnas a voluntad: en cualquier tabla con un encabezado de una fila, se arrastra el encabezado
       para mover la columna y se toca para ordenar las filas (▲ / ▼). El orden de columnas queda guardado
       en ese equipo por app y por tabla; doble clic en un encabezado vuelve al orden original.
+   3. Sin saltos: al escribir, cambiar un botón o modificar datos la pantalla no se mueve (ver abajo).
    2. Compartir gráficas: cada gráfica (canvas) lleva un botón pequeño con el ícono de compartir que manda
       la imagen al menú Compartir del sistema (WhatsApp u otra app); si el equipo no lo tiene, la copia.
    Una tabla o gráfica queda fuera con el atributo data-rz-no (en ella o en un contenedor). Las tablas
@@ -151,6 +152,127 @@
     p.appendChild(b);
   }
 
+
+  /* ---------- 3. Sin saltos (para todas las apps) ----------
+     Regla general: al escribir en una tabla, cambiar el estado de un botón o modificar datos, la pantalla
+     NO se mueve. Al tocar o cambiar algo se toma una foto de dónde está todo (la página, las cajas con
+     scroll y el elemento tocado). Si en los dos segundos y medio siguientes la app vuelve a dibujar esa parte, se
+     devuelve todo a su lugar: el elemento tocado queda en el mismo punto de la pantalla, las tablas con su
+     scroll y el foco en el mismo campo. Si la persona se desplaza a propósito, se suelta.
+     Fuera de esto: data-rz-salta en el elemento o en un contenedor. */
+  const SS = { foto: null, hasta: 0, obs: null, minH: false };
+  const selDe = (el) => {
+    if (!el || !el.getAttribute) return null;
+    if (el.id) return '#' + CSS.escape(el.id);
+    const at = [...el.attributes].filter((a) => a.name.startsWith('data-') && !a.name.startsWith('data-rz'));
+    if (at.length) return el.tagName.toLowerCase() + at.map((a) => '[' + a.name + '="' + CSS.escape(a.value) + '"]').join('');
+    if (el.name) return el.tagName.toLowerCase() + '[name="' + CSS.escape(el.name) + '"]';
+    return null;
+  };
+  /* Dirección de un elemento sin id ni data-: su camino desde el ancestro más cercano que sí lo tiene. */
+  function camino(el) {
+    const pasos = [];
+    for (let x = el; x && x !== document.body; x = x.parentElement) {
+      const s = selDe(x); if (s) { pasos.unshift(s); return pasos; }
+      const p = x.parentElement; if (!p) break;
+      pasos.unshift(':scope > ' + x.tagName.toLowerCase() + ':nth-of-type(' + ([...p.children].filter((c) => c.tagName === x.tagName).indexOf(x) + 1) + ')');
+    }
+    pasos.unshift('body'); return pasos;
+  }
+  function buscar(pasos) {
+    try {
+      let el = pasos[0] === 'body' ? document.body : document.querySelector(pasos[0]);
+      for (let i = 1; el && i < pasos.length; i++) el = el.querySelector(pasos[i]);
+      return el || null;
+    } catch (_) { return null; }
+  }
+  const conScroll = (el) => { if (!el || el === document.body || el === document.documentElement) return false; const cs = getComputedStyle(el); return /(auto|scroll)/.test(cs.overflowY + cs.overflowX) && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1); };
+  const pagina = () => document.scrollingElement || document.documentElement;
+  function tomarFoto(t) {
+    if (!t || !t.closest || t.closest('[data-rz-salta]') || t.closest('dialog,[role=dialog],.modal')) return;
+    if (t.matches && t.matches('input[type=file]')) return;
+    let a = t; while (a && a !== document.body && !selDe(a)) a = a.parentElement;
+    if (!a || a === document.body) a = t;
+    const r = a.getBoundingClientRect(); if (!r.width && !r.height) return;
+    const cajas = [];
+    for (let p = t.parentElement; p && p !== document.body; p = p.parentElement) if (conScroll(p)) cajas.push({ el: p, ruta: camino(p), y: p.scrollTop, x: p.scrollLeft });
+    const ae = document.activeElement;
+    let rango = null; try { if (ae && ae !== document.body && 'selectionStart' in ae && ae.selectionStart != null) rango = [ae.selectionStart, ae.selectionEnd]; } catch (_) {}
+    const sc = pagina(), sig = SS.foto && SS.foto.siguiente && SS.foto.ancla === a && Date.now() < SS.hasta ? SS.foto.siguiente : 0;
+    SS.foto = { ancla: a, ruta: camino(a), top: r.top, left: r.left, cajas, py: sc.scrollTop, px: sc.scrollLeft,
+      // En «change» el campo ya perdió el foco: se toma el que cambió (o el de la foto anterior).
+      foco: ae && ae !== document.body ? { el: ae, ruta: camino(ae), rango } : (SS.foto && SS.foto.foco && Date.now() < SS.hasta && SS.foto.ancla === a ? SS.foto.foco : (/input|select|textarea/i.test(t.tagName) ? { el: t, ruta: camino(t), rango: null } : null)), siguiente: sig };
+    SS.hasta = Date.now() + 2500;
+    // Mientras dura, la página no se encoge de golpe (si se encoge, el navegador sube la vista sola).
+    document.body.style.minHeight = document.body.scrollHeight + 'px'; SS.minH = true;
+    vigilar();
+  }
+  function soltarMin() {
+    if (!SS.minH) return;
+    const sc = pagina(), y = sc.scrollTop; document.body.style.minHeight = ''; SS.minH = false;
+    if (sc.scrollHeight - sc.clientHeight < y) { document.body.style.minHeight = (y + sc.clientHeight) + 'px'; SS.minH = true; } // aún hace falta: se suelta al desplazarse
+  }
+  function reponer() {
+    const f = SS.foto; if (!f) return;
+    if (Date.now() > SS.hasta) { SS.foto = null; soltarMin(); return; }
+    const sc = pagina();
+    f.cajas.forEach((c) => {
+      const el = c.el.isConnected ? c.el : buscar(c.ruta);
+      if (el && (Math.abs(el.scrollTop - c.y) > 1 || Math.abs(el.scrollLeft - c.x) > 1)) { el.scrollTop = c.y; el.scrollLeft = c.x; }
+    });
+    const a = f.ancla.isConnected ? f.ancla : buscar(f.ruta);
+    if (a) {
+      const r = a.getBoundingClientRect();
+      if (r.width || r.height) {
+        let dy = r.top - f.top, dx = r.left - f.left;
+        for (let p = a.parentElement; p && p !== document.body && (Math.abs(dy) > 1 || Math.abs(dx) > 1); p = p.parentElement) {
+          if (!conScroll(p)) continue;
+          const y0 = p.scrollTop, x0 = p.scrollLeft; p.scrollTop += dy; p.scrollLeft += dx; dy -= p.scrollTop - y0; dx -= p.scrollLeft - x0;
+        }
+        if (Math.abs(dy) > 1) sc.scrollTop += dy;
+      }
+    } else if (Math.abs(sc.scrollTop - f.py) > 1) sc.scrollTop = f.py;
+    const sinFoco = !document.activeElement || document.activeElement === document.body;
+    if (f.foco && sinFoco) {
+      // Si iba con Tab al siguiente campo, se va al siguiente; si no, vuelve al mismo.
+      let e = f.foco.el.isConnected ? f.foco.el : buscar(f.foco.ruta);
+      if (e && f.siguiente) { const cs = [...document.querySelectorAll('input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled]),button:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter((x) => x.offsetParent !== null); const i = cs.indexOf(e); if (i >= 0 && cs[i + f.siguiente]) e = cs[i + f.siguiente]; }
+      if (e && e.focus) try { e.focus({ preventScroll: true }); if (f.foco.rango && e.setSelectionRange && !f.siguiente) e.setSelectionRange(f.foco.rango[0], f.foco.rango[1]); else if (f.siguiente && e.select && /input/i.test(e.tagName)) e.select(); f.foco = { el: e, ruta: camino(e), rango: null }; f.siguiente = 0; } catch (_) {}
+    }
+  }
+  let ssPend = false;
+  function vigilar() {
+    if (SS.obs) return;
+    SS.obs = new MutationObserver(() => {
+      if (!SS.foto) return;
+      reponer();
+      if (!ssPend) { ssPend = true; requestAnimationFrame(() => { ssPend = false; reponer(); }); setTimeout(reponer, 80); setTimeout(reponer, 250); }
+    });
+    SS.obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+  const soltar = () => { if (SS.foto) SS.foto = null; if (SS.minH) { document.body.style.minHeight = ''; SS.minH = false; } };
+  document.addEventListener('pointerdown', (e) => { if (e.button === 0 || e.pointerType !== 'mouse') tomarFoto(e.target); }, true);
+  document.addEventListener('change', (e) => tomarFoto(e.target), true);
+  document.addEventListener('input', (e) => tomarFoto(e.target), true);
+  document.addEventListener('keydown', (e) => {
+    if (['PageUp', 'PageDown', 'Home', 'End'].includes(e.key) && !/input|textarea|select/i.test(e.target.tagName)) return soltar();
+    if (e.key === 'Enter' || e.key === ' ') tomarFoto(e.target);
+    if (e.key === 'Tab' && /input|select|textarea/i.test(e.target.tagName)) { tomarFoto(e.target); if (SS.foto) SS.foto.siguiente = e.shiftKey ? -1 : 1; }
+  }, true);
+  ['wheel', 'touchmove'].forEach((ev) => document.addEventListener(ev, soltar, { passive: true, capture: true }));
+  /* Si la app se desplaza a propósito (scrollIntoView, scrollTo), manda la app. */
+  ['scrollIntoView'].forEach((m) => { const o = Element.prototype[m]; if (o) Element.prototype[m] = function (...x) { soltar(); return o.apply(this, x); }; });
+  ['scrollTo', 'scroll', 'scrollBy'].forEach((m) => { const o = window[m]; if (typeof o === 'function') window[m] = function (...x) {
+    // Volver al mismo lugar (como hacen algunas apps al repintar) no es desplazarse a propósito.
+    const top = m === 'scrollBy' ? null : (typeof x[0] === 'object' && x[0] ? x[0].top : x[1]);
+    if (!(SS.foto && m !== 'scrollBy' && top != null && Math.abs(top - SS.foto.py) <= 2)) soltar();
+    return o.apply(window, x);
+  }; });
+  /* Si el foco pasa a otro campo (Enter, Tab, flechas), la referencia es ese campo, donde quedó. */
+  document.addEventListener('focusin', (e) => { if (SS.foto && e.target !== SS.foto.ancla && e.target.isConnected && !(SS.foto.foco && e.target === SS.foto.foco.el)) setTimeout(() => { if (SS.foto && document.activeElement === e.target) tomarFoto(e.target); }, 0); }, true);
+  /* Mover con las flechas entre campos sí cambia de lugar a propósito: se suelta. */
+  document.addEventListener('keydown', (e) => { if (/^Arrow/.test(e.key) && SS.foto && /input|select|textarea/i.test(e.target.tagName)) SS.foto = null; }, true);
+
   /* ---------- vigilar la página ---------- */
   let pend = false;
   function revisar() {
@@ -161,5 +283,5 @@
   const pedir = () => { if (!pend) { pend = true; requestAnimationFrame(() => setTimeout(revisar, 30)); } };
   function iniciar() { revisar(); new MutationObserver(pedir).observe(document.body, { childList: true, subtree: true }); setInterval(() => document.querySelectorAll('canvas:not([data-rz-comp])').forEach(botonGrafica), 1500); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
-  window.RZTablas = { icono: ICONO, compartirCanvas: compartir, revisar };
+  window.RZTablas = { icono: ICONO, compartirCanvas: compartir, revisar, sinSaltos: { foto: tomarFoto, soltar, estado: () => SS } };
 })();
