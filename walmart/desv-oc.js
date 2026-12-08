@@ -188,15 +188,40 @@ function dvFcstForzadas() {
   return out;
 }
 async function exportFcst() {
+  /* Lista simple = la tabla de la pantalla tal cual: una fila por combinación y, por semana, FCST → sugerido. */
   if (!S.dir) return toast('Conecta la carpeta del proyecto.');
   const L = fcVisible().L.filter(l => l.incl); if (!L.length) return toast('No hay combinaciones marcadas con esos motivos.');
-  const W = S.A.fcstWeeks.slice(0, 6), rows = [];
-  for (const l of L) { const c = l.c, u = Object.fromEntries(c.uplifts.map(x => [x.L, x.pct]));
-    for (const w of W) { const f = c.fcstW[w] == null ? null : Math.round(c.fcstW[w] * 100) / 100, s = Math.round(l.base * (1 + (u[w] || 0))); rows.push([c.canal, c.s, c.name, c.item, c.clave, c.desc, w, f, s, f == null ? null : Math.round((s - f) * 100) / 100, c.motivo, 'K1_WMT_ST_' + String(c.s).padStart(5, '0')]); } }
-  const buf = await styledXlsx('AJUSTE FCST', ['CANAL', 'STORE NBR', 'NOMBRE', 'ITEM NBR', 'CLAVE', 'DESCRIPCION', 'SEMANA WM', 'FCST ACTUAL', 'FCST SUGERIDO', 'LIFT', 'MOTIVO', 'LLAVE TDA'], rows);
+  const W = S.A.fcstWeeks.slice(0, 6);
+  const F = S.params.formato || {}, hx = v => 'FF' + String(v || '000000').replace('#', '').toUpperCase();
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Walmart Análisis';
+  const ws = wb.addWorksheet('Ajuste FCST');
+  const fijas = ['Tienda', 'Formato', 'Nombre', 'Canal', 'Item Nbr', 'Clave', 'Motivo', 'Detalle', 'FCST prom.', 'Base sugerida'], nf = fijas.length;
+  const h1 = [...fijas], h2 = new Array(nf).fill(null);
+  W.forEach(w => { h1.push(wkTxt(w), null); h2.push('FCST', 'Sugerido'); });
+  ws.addRow(h1); ws.addRow(h2);
+  for (let k = 1; k <= nf; k++) ws.mergeCells(1, k, 2, k);
+  W.forEach((w, i) => ws.mergeCells(1, nf + 1 + i * 2, 1, nf + 2 + i * 2));
+  for (const l of L) {
+    const c = l.c, u = Object.fromEntries(c.uplifts.map(x => [x.L, x.pct]));
+    const r = [c.s, c.formato || api.tienda(c.s).formato || '', c.name || '', canalDe(c), c.item, c.clave, c.motivo, c.sesgoTxt || '', c.fcst4 == null ? null : Math.round(c.fcst4), l.base];
+    W.forEach(w => { const f = c.fcstW[w]; r.push(f == null ? null : Math.round(f), Math.round(l.base * (1 + (u[w] || 0)))); });
+    ws.addRow(r);
+  }
+  const fino = { style: 'thin', color: { argb: 'FFBFBFBF' } }, borde = { top: fino, left: fino, bottom: fino, right: fino };
+  ws.eachRow((row, n) => row.eachCell({ includeEmpty: true }, (cell, col) => {
+    cell.border = borde; cell.font = { name: F.font || 'Calibri', size: 11, bold: n <= 2 || (col > nf && (col - nf) % 2 === 0) };
+    if (n <= 2) { cell.font = { ...cell.font, color: { argb: hx(F.headerFont || 'FFFFFF') } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: hx(F.header || '1F2937') } }; cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; }
+    else if (col > nf && (col - nf) % 2 === 1) cell.font = { ...cell.font, color: { argb: 'FF6B7280' } };
+    if (n > 2 && col >= nf - 1) { cell.numFmt = '#,##0'; cell.alignment = { horizontal: 'right' }; }
+  }));
+  [8, 11, 26, 10, 11, 8, 22, 24, 11, 12].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  W.forEach((w, i) => { ws.getColumn(nf + 1 + i * 2).width = 9; ws.getColumn(nf + 2 + i * 2).width = 10; });
+  ws.views = [{ state: 'frozen', ySplit: 2, xSplit: 3 }];
+  ws.autoFilter = { from: { row: 2, column: 1 }, to: { row: 2, column: nf + W.length * 2 } };
+  const buf = await wb.xlsx.writeBuffer();
   const name = 'Ajuste FCST ' + mdy(Core.ymd(new Date())) + '.xlsx';
-  await writeFile(S.dir, 'Ajuste FCST/Solicitudes/' + name, buf);
-  toast('Guardado en Ajuste FCST\\Solicitudes\\' + name + ' · ' + L.length + ' combinaciones', 6000);
+  const usado = await writeFileSeguro(S.dir, 'Ajuste FCST/Solicitudes/' + name, buf);
+  toast('Guardado en Ajuste FCST\\Solicitudes\\' + usado + ' · ' + L.length + ' combinaciones', 6000);
 }
 /* Sugerido de ajuste en el formato que pide Walmart (Sugerido_de_ajuste_GT.xlsx):
    «Plantilla CARGA» = lifts positivos en unidades (NUMBER); «LIFT NEGATIVO CARGA» = bajas en % (PERCENT,
