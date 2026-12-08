@@ -154,7 +154,7 @@ function vFcst() {
   const up = c => Object.fromEntries(c.uplifts.map(u => [u.L, u.pct]));
   return `
   <div class="between"><div><div class="eyebrow">FCST vigente del ${S.status.fcst && S.status.fcst.length ? new Date(S.status.fcst[S.status.fcst.length - 1]).toLocaleDateString('es-GT') : '—'} · formato Sugerido de ajuste GT de Walmart</div><h1>Ajuste de FCST</h1></div>
-  <div class="chips"><button class="btn ghost" data-act="fcExport" title="Lista simple por semana">Lista simple</button><button class="btn" data-act="fcExportWM">Sugerido de ajuste Walmart · ${act.length} combinaciones</button></div></div>
+  <div class="chips"><label class="f" title="Nombre del resurtidor de Walmart: va en la columna Resurtidor del Sugerido">Resurtidor <input type="text" data-p="vendor.resurtidor" data-txt="1" placeholder="Nombre del resurtidor" value="${esc((S.params.vendor || {}).resurtidor || '')}" style="width:170px"></label><button class="btn ghost" data-act="fcExport" title="Lista simple por semana">Lista simple</button><button class="btn" data-act="fcExportWM">Sugerido de ajuste Walmart · ${act.length} combinaciones</button></div></div>
   ${filterBar(true)}
   <section class="card pad"><div class="between" style="align-items:center"><h2>Motivos a incluir</h2><span class="chips"><button class="btn ghost" data-act="fcMotAll">Todos</button><button class="btn ghost" data-act="fcMotNone">Ninguno</button></span></div>
    <div class="chips" style="margin-top:12px">${mots.map(([m, n]) => `<label class="chip" style="cursor:pointer;${!S.fcMot || S.fcMot.includes(m) ? 'background:var(--s2);color:var(--tx)' : ''}"><input type="checkbox" data-fc-mot="${esc(m)}" ${!S.fcMot || S.fcMot.includes(m) ? 'checked' : ''}> ${esc(m)} · ${n}</label>`).join('') || '<span class="muted small">Sin combinaciones con ajuste sugerido.</span>'}</div>
@@ -201,18 +201,43 @@ function fcCostoQ() {
   const pw = preciosWM(); if (pw && pw.precios) for (const [c, p] of Object.entries(pw.precios)) out['c' + c] = Math.round(p / 1.12 * 10000) / 10000;
   return out;
 }
+const FC_IDB = () => new Promise((ok, mal) => { const r = indexedDB.open('wm_plantillas', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
+async function fcCache(v) {
+  try { const db = await FC_IDB(); return await new Promise(ok => { const t = db.transaction('kv', v ? 'readwrite' : 'readonly'), st = t.objectStore('kv'); const r = v ? st.put(v, 'sugeridoWM') : st.get('sugeridoWM'); r.onsuccess = () => ok(v || r.result || null); r.onerror = () => ok(null); }); } catch (e) { return null; }
+}
+async function fcModelo() {
+  try {
+    const af = await sub(S.dir, 'Ajuste FCST');
+    if (af) for await (const [n, h] of af.entries()) if (h.kind === 'file' && /^Sugerido_de_ajuste.*\.xlsx$/i.test(n) && !n.startsWith('~$')) { const buf = await (await h.getFile()).arrayBuffer(); await fcCache({ n, buf }); return { n, buf }; }
+  } catch (e) { }
+  const c = await fcCache(); if (c && c.buf) { toast('No encontré la plantilla en Ajuste FCST: uso la copia guardada (' + c.n + ').', 6000); return c; }
+  try {
+    const [h] = await showOpenFilePicker({ types: [{ description: 'Sugerido de ajuste GT (Walmart)', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] });
+    const f = await h.getFile(), buf = await f.arrayBuffer(), n = 'Sugerido_de_ajuste_GT.xlsx';
+    await fcCache({ n, buf }); try { await writeFile(S.dir, 'Ajuste FCST/' + n, buf); } catch (e) { }
+    return { n, buf };
+  } catch (e) { return null; }
+}
 async function exportFcstWM() {
   if (!S.dir) return toast('Conecta la carpeta del proyecto.');
   const L = fcVisible().L.filter(l => l.incl); if (!L.length) return toast('No hay combinaciones marcadas con esos motivos.');
-  const V = S.params.vendor || {}, tc = +V.tipoCambio || 7.7, tope = Math.abs(+V.topeNegativo || 20), res = V.resurtidor || '';
+  const V = S.params.vendor || {}, tc = +V.tipoCambio || 7.7, tope = Math.abs(+V.topeNegativo || 20), res = String(V.resurtidor || '').trim();
+  if (!res) { toast('Escribe el nombre del Resurtidor (junto al botón) antes de generar el Sugerido.', 6000); const i = document.querySelector('[data-p="vendor.resurtidor"]'); if (i) i.focus(); return; }
+  try { const d = await sub(S.dir, '_datos', true); await writeJSON(d, 'parametros.json', S.params); } catch (e) { }
   const W = S.A.fcstWeeks.filter(w => w > S.A.week).slice(0, 5); if (!W.length) return toast('El FCST no trae semanas siguientes.');
   const wk = w => 'WK' + String(w % 100).padStart(2, '0');
   const CQ = fcCostoQ(), pos = [], neg = [], calc = [];
   const VN = {}; ((S.data && S.data.dss && S.data.dss.rows) || []).forEach(r => { if (r.vnpk) VN[r.s + '|' + r.i] = r.vnpk; });
-  /* para el libro de Walmart: 18 semanas de venta por tienda × item (de la Venta Semanal cargada) */
-  const HW = (S.A.ventaWeeks || []).slice(0, 18).reverse();
-  const OFF = 18 - HW.length;   // la más reciente siempre en VTA_LW1
-  const VT = {}; HW.forEach((w, i) => { const v = S.data.venta && S.data.venta[w]; if (v) v.rows.forEach(r => { const k = r.s + '|' + r.i; (VT[k] || (VT[k] = new Array(18).fill(null)))[OFF + i] = (VT[k][OFF + i] || 0) + (r.pos || 0); }); });
+  /* para el libro de Walmart: últimas 13 semanas de venta (U–AG, LW13 → LW1) y TEMP = las mismas 5 semanas
+     del FCST pero del año pasado (P–T), de la Venta Semanal cargada. */
+  const ov = (S.data.params && S.data.params.fyOverrides) || {};
+  const HW = (S.A.ventaWeeks || []).slice(0, 13).reverse();
+  const OFF = 13 - HW.length;   // la más reciente siempre en VTA_LW1
+  const HL = new Array(OFF).fill(null).concat(HW);
+  const TW = W.map(w => w - 100);
+  const acum = (semanas, n) => { const o = {}; semanas.forEach((w, i) => { const v = w != null && S.data.venta && S.data.venta[w]; if (v) v.rows.forEach(r => { const k = r.s + '|' + r.i; (o[k] || (o[k] = new Array(n).fill(null)))[i] = (o[k][i] || 0) + (r.pos || 0); }); }); return o; };
+  const VT = acum(HL, 13), VTT = acum(TW, 5);
+  const tipoSem = (lb) => { if (lb == null) return null; try { const x = Core.weekByLabel(lb, ov); let q = false, f = false; for (let i = 0; i < 7; i++) { const d = Core.addDays(x.start, i), m = Core.addDays(d, 1); if (d.getDate() === 15) q = true; if (m.getDate() === 1 || d.getDate() === 1) f = true; } return f ? 'SEM FDM' : q ? 'SEM QUI' : 'SEM NOR'; } catch (e) { return null; } };
   const wmPos = [], wmNeg = [], wmCalc = [];
   for (const l of L) {
     const c = l.c, it = S.params.items[c.clave] || {}, u = Object.fromEntries(c.uplifts.map(x => [x.L, x.pct]));
@@ -231,7 +256,7 @@ async function exportFcstWM() {
     if (P.some(v => v > 0)) wmPos.push({ res, cid: it.cid || '', store: c.s, lifts: P, name: c.name, uxe, costo: cu });
     if (N.some(v => v < 0)) wmNeg.push({ cid: it.cid || '', store: c.s, pct: N, units: NU, name: c.name, uxe, precioCaja: Math.round(cu * uxe * 1000000) / 1000000 });
     wmCalc.push({ res, depto: V.depto || null, categoria: V.categoria || null, formato: c.formato || '', vndr9: (V.base9 || '') + String(c.seq || 0), vendor: c.st === 33 ? V.nombreCedi : V.nombreDirecta,
-      item: c.item, cid: it.cid || '', desc: c.desc, store: c.s, name: c.name, tipo: c.st, whpk: uxe, aprov: c.canal, hist: VT[c.s + '|' + c.item] || new Array(18).fill(null),
+      item: c.item, cid: it.cid || '', desc: c.desc, store: c.s, name: c.name, tipo: c.st, whpk: uxe, aprov: c.canal, hist: VT[c.s + '|' + c.item] || new Array(13).fill(null), temp: VTT[c.s + '|' + c.item] || new Array(5).fill(null),
       oh: c.oh, it: c.it, iw: c.iw, oo: c.oo, doh: c.cov, fcstLW: null, fcstTW: c.fcstW[S.A.week] == null ? null : Math.round(c.fcstW[S.A.week] * 100) / 100,
       fcst: W.map(w => c.fcstW[w] == null ? null : Math.round(c.fcstW[w] * 100) / 100), lifts: P });
     if (P.some(v => v > 0)) {
@@ -244,43 +269,19 @@ async function exportFcstWM() {
     }
     calc.push([res, c.canal, c.s, c.name, c.item, it.cid || '', c.clave, c.desc, uxe, ...c.hist.map(h => h.pos), c.oh, c.it, c.iw, c.oo, ...W.map(w => c.fcstW[w] == null ? null : Math.round(c.fcstW[w] * 100) / 100), l.base, ...fin, c.motivo, cq || null, cu || null]);
   }
-  /* Si en Ajuste FCST está el libro de Walmart (Sugerido_de_ajuste_GT.xlsx), se llena ése sin cambiarle el formato. */
-  let modelo = null;
-  try { const af = await sub(S.dir, 'Ajuste FCST'); if (af) for await (const [n, h] of af.entries()) if (h.kind === 'file' && /^Sugerido_de_ajuste.*\.xlsx$/i.test(n) && !n.startsWith('~$')) { modelo = { n, f: await h.getFile() }; break; } } catch (e) { }
+  /* El Sugerido sale SIEMPRE del libro de Walmart (Sugerido_de_ajuste_GT.xlsx), con sus formatos, colores, tabla
+     dinámica y fórmulas: se toma de la carpeta Ajuste FCST; si no está, de la última copia guardada en este equipo;
+     si tampoco, se pide el archivo y se guarda una copia en Ajuste FCST. */
+  const modelo = await fcModelo();
+  if (!modelo) return toast('Sin la plantilla Sugerido_de_ajuste_GT.xlsx no puedo armar el Sugerido. Vuelve a intentarlo y elige el archivo.', 8000);
   const nameWM = 'Sugerido de ajuste GT ' + mdy(Core.ymd(new Date())) + '.xlsx';
   const sinCostoWM = L.filter(l => !(CQ['i' + l.c.item] || CQ['c' + l.c.clave])).length;
-  if (modelo) {
-    const out = await PlantillaWM.llenar(JSZip, await modelo.f.arrayBuffer(), { weeks: W, histWeeks: new Array(OFF).fill(null).concat(HW), pos: wmPos, neg: wmNeg, calc: wmCalc });
+  {
+    const out = await PlantillaWM.llenar(JSZip, modelo.buf, { weeks: W, histWeeks: HL, tempWeeks: TW, tiposHist: HL.map(tipoSem), tiposFut: W.map(tipoSem), anioTemp: Math.floor(W[0] / 100) - 1, pos: wmPos, neg: wmNeg, calc: wmCalc });
     await writeFile(S.dir, 'Ajuste FCST/Solicitudes/' + nameWM, out);
     toast('Llené el libro de Walmart (' + modelo.n + ') → Ajuste FCST\\Solicitudes\\' + nameWM + ' · ' + wmPos.length + ' con lift positivo, ' + wmNeg.length + ' con baja' + (sinCostoWM ? ' · ' + sinCostoWM + ' sin costo' : '') + '. Al abrirlo, Excel recalcula y actualiza el Resumen.', 9000);
     return;
   }
-  toast('No encontré Sugerido_de_ajuste_GT.xlsx en la carpeta Ajuste FCST: armé el libro con el mismo formato de columnas.', 7000);
-  const F = S.params.formato, hx = v => 'FF' + String(v || '000000').replace('#', '').toUpperCase();
-  const wb = new ExcelJS.Workbook(); wb.creator = 'Análisis Desviaciones';
-  const hoja = (nombre, filasCab, filas) => {
-    const ws = wb.addWorksheet(nombre); filasCab.forEach(r => ws.addRow(r)); filas.forEach(r => ws.addRow(r));
-    const hr = ws.getRow(filasCab.length); hr.font = { bold: true, color: { argb: hx(F.headerFont) }, name: F.font }; hr.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: hx(F.header) } };
-    filasCab[filasCab.length - 1].forEach((h, i) => { ws.getColumn(i + 1).width = Math.max(9, String(h == null ? '' : h).length + 2); });
-    ws.views = [{ state: 'frozen', ySplit: filasCab.length }]; return ws;
-  };
-  hoja('Plantilla CARGA', [['Resurtidor', 'CID', 'GRANULARITY', 'ID', 'PROMOTION_NAME', 'ADJUSTMENT_TYPE', ...W.map(w => 'Lift ' + wk(w)), 'TOTAL LIFT', 'TOTAL CAJAS', 'TIENDA', 'NOMBRE TIENDA', 'UXE', 'Costo US$', ...W.map((w, i) => 'MONTO $ WK ' + String(i + 1).padStart(2, '0')), ...W.map((w, i) => 'Cajas WK ' + String(i + 1).padStart(2, '0')), ...W.map((w, i) => 'Combinaciones WM' + String(i + 1).padStart(2, '0'))]], pos);
-  const nW = W.length, cabN = new Array(5 + nW * 2 + 6).fill(null); cabN[5] = 'LIFT'; cabN[5 + nW] = 'UNIDADES';
-  hoja('LIFT NEGATIVO CARGA', [cabN, ['CID', 'GRANULARITY', 'ID', 'PROMOTION_NAME', 'ADJUSTMENT_TYPE', ...W.map(wk), ...W.map(wk), 'TOTAL LIFT', 'TOTAL CAJAS', 'TIENDA', 'NOMBRE TIENDA', 'PRECIO CAJA $', 'MONTO $']], neg);
-  const resu = W.map((w, i) => {
-    const p = pos.filter(r => r[6 + i] > 0), n = neg.filter(r => r[5 + i] < 0);
-    const off = 6 + nW + 6;   // primera columna de MONTO $ en Plantilla CARGA
-    return ['WK ' + String(w % 100).padStart(2, '0') + ' (' + w + ')', p.length, Math.round(p.reduce((a, r) => a + r[off + nW + i], 0) * 100) / 100, Math.round(p.reduce((a, r) => a + r[off + i], 0) * 100) / 100,
-      n.length, n.reduce((a, r) => a + r[5 + nW + i], 0)];
-  });
-  hoja('Resumen', [['Semana', 'Combinaciones lift +', 'Cajas lift +', 'Monto US$ lift +', 'Combinaciones lift −', 'Unidades lift −']], resu);
-  const nh = L[0] ? L[0].c.hist.length : 0;
-  hoja('CALCULO', [['Resurtidor', 'Canal', 'Tienda', 'Nombre', 'Item', 'CID', 'Clave', 'Descripción', 'UXE', ...(L[0] ? L[0].c.hist.map(h => 'VTA ' + h.label) : []), 'OH', 'IT', 'IW', 'OO', ...W.map(w => 'FCST ' + w), 'Base semanal', ...W.map(w => 'FCST FINAL ' + w), 'Motivo', 'Costo Q', 'Costo US$']], calc);
-  const buf = await wb.xlsx.writeBuffer();
-  const name = 'Sugerido de ajuste GT ' + mdy(Core.ymd(new Date())) + '.xlsx';
-  await writeFile(S.dir, 'Ajuste FCST/Solicitudes/' + name, buf);
-  const sinCosto = L.filter(l => !(CQ['i' + l.c.item] || CQ['c' + l.c.clave])).length;
-  toast('Guardado en Ajuste FCST\\Solicitudes\\' + name + ' · ' + pos.length + ' con lift positivo, ' + neg.length + ' con baja' + (sinCosto ? ' · ' + sinCosto + ' sin costo (sube el crudo semanal de bodega o las OC en Documentos)' : ''), 8000);
 }
 S.ow = S.ow || { desde: null, hasta: null, canal: '', clave: '', tipo: '', q: '', tienda: null, cd: null, dFolder: null, leyendo: false, msg: '' };
 { const h = new Date(); const d1 = new Date(h.getFullYear(), h.getMonth(), h.getDate() - 1), d0 = new Date(h.getFullYear(), h.getMonth(), h.getDate() - 14);

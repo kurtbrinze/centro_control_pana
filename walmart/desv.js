@@ -261,7 +261,7 @@ window.DesvWM = function (api) {
     if (p !== 'granted') throw new Error('Sin permiso para escribir en la carpeta del proyecto de Desviaciones.');
   }
   async function exportar(fn) {
-    try { await cargarJS('exceljs.min.js', 'ExcelJS'); await cargarJS('/apps/desviaciones/src/plantilla-wm.js', 'PlantillaWM'); if (fn !== 'owExcel') await permisoCarpeta(); msg('Armando el archivo…'); await ocm()[fn](); }
+    try { await cargarJS('exceljs.min.js', 'ExcelJS'); await cargarJS('/apps/desviaciones/src/plantilla-wm.js?v=27', 'PlantillaWM'); if (fn !== 'owExcel') await permisoCarpeta(); msg('Armando el archivo…'); await ocm()[fn](); }
     catch (e) { msg('No se pudo: ' + (e.message || e), true); }
   }
 
