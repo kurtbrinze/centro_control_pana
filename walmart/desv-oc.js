@@ -438,37 +438,75 @@ const OW_KPI = {
   sobre: { t: 'Sobre pedido', d: 'Lo que la OC trae arriba de la venta esperada del ciclo.', f: (r) => r.sobre > 0, m: (o) => o.sobre, por: 'comb' },
   bajo: { t: 'Bajo pedido', d: 'Venta del ciclo que la OC no cubre: Walmart está pidiendo menos de lo necesario.', f: (r) => r.falta > 0, m: (o) => o.falta, por: 'comb' },
 };
-function owKpi(R) {
-  const W = S.ow, K = OW_KPI[W.kpi] || OW_KPI.oc, por = W.kpiPor || K.por;
+/* Tablas de la tarjeta (las mismas para la pantalla y para Excel). Columnas: [encabezado, valor, tipo]
+   tipo: t = texto, n = número, p = porcentaje, d = fecha, b = clave en negrita. */
+function owKpiTablas(R) {
+  const W = S.ow, K = OW_KPI[W.kpi] || OW_KPI.oc;
   const L = R.L.filter(K.f), tot = owSum(L);
   const grupos = (fk, info) => { const m = new Map(); L.forEach(r => { const k = fk(r); (m.get(k) || m.set(k, []).get(k)).push(r); }); return [...m.values()].map(l => ({ l, o: owSum(l), ...info(l[0], l) })).sort((a, b) => K.m(b.o) - K.m(a.o)); };
-  const num = (o) => `<td class="r">${fmt(o.oc)}</td><td class="r">${fmt(o.venta, 0)}</td><td class="r">${o.fcst ? fmt(o.fcst, 0) : '—'}</td><td class="r">${pct(o.rV, 0)}</td><td class="r">${pct(o.rF, 0)}</td><td class="r" style="color:${o.sobre ? '#E24B4A' : ''}">${fmt(o.sobre)}</td><td class="r" style="color:${o.falta ? '#378ADD' : ''}">${fmt(o.falta)}</td>`;
-  const thN = '<th class="r">Pedido</th><th class="r">Venta ciclo</th><th class="r">FCST ciclo</th><th class="r">OC÷venta</th><th class="r">OC÷FCST</th><th class="r">Sobre u.</th><th class="r">Bajo u.</th>';
-  let head = '', rows = [], n = 0;
-  if (por === 'linea') {
-    const l = L.slice().sort((a, b) => K.m(owSum([b])) - K.m(owSum([a]))); n = l.length;
-    head = `<th>Entrega</th><th>OC</th><th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th>Item Nbr</th><th>Clave</th>${thN}<th class="r">Empaque</th><th class="r">OH hoy</th><th>Resultado</th>`;
-    rows = l.slice(0, 300).map(r => { const o = owSum([r]); return `<tr class="click" data-owtienda="${r.s}"><td data-v="${r.cancel}">${esc(fdate(r.cancel))}</td><td class="small">${esc(r.po)}</td>${tdS(r.s, r.name)}<td>${r.item}</td><td><b>${esc(r.clave)}</b></td>${num(o)}<td class="r">${r.vnpk}</td><td class="r">${r.oh == null ? '—' : fmt(r.oh)}</td><td>${owTag(r.tipo)}</td></tr>`; });
-  } else if (por === 'comb') {
-    const g = grupos(r => r.s + '|' + r.clave, (r) => ({ s: r.s, name: r.name, item: r.item, clave: r.clave })); n = g.length;
-    head = `<th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th>Item Nbr</th><th>Clave</th><th class="r">OC</th>${thN}<th></th>`;
-    rows = g.slice(0, 300).map(x => `<tr class="click" data-owtienda="${x.s}">${tdS(x.s, x.name)}<td>${x.item}</td><td><b>${esc(x.clave)}</b></td><td class="r">${new Set(x.l.map(r => r.po)).size}</td>${num(x.o)}<td>${S.A && S.A.combos.some(c => c.key === x.s + '|' + x.clave) ? `<a data-det="${x.s}|${esc(x.clave)}">Detalle ›</a>` : ''}</td></tr>`);
-  } else if (por === 'tienda') {
-    const g = grupos(r => r.s, (r) => ({ s: r.s, name: r.name })); n = g.length;
-    head = `<th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th class="r">OC</th>${thN}`;
-    rows = g.slice(0, 300).map(x => `<tr class="click" data-owtienda="${x.s}">${tdS(x.s, x.name)}<td class="r">${new Set(x.l.map(r => r.po)).size}</td>${num(x.o)}</tr>`);
-  } else {
-    const g = grupos(r => r.po, (r, l) => ({ po: r.po, s: r.s, name: r.name, cancel: r.cancel, nCl: new Set(l.map(q => q.clave)).size })); n = g.length;
-    head = `<th>OC</th><th>Entrega</th><th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th class="r">Claves</th>${thN}`;
-    rows = g.slice(0, 300).map(x => `<tr class="click" data-owtienda="${x.s}"><td>${esc(x.po)}</td><td data-v="${x.cancel}">${esc(fdate(x.cancel))}</td>${tdS(x.s, x.name)}<td class="r">${x.nCl}</td>${num(x.o)}</tr>`);
-  }
+  const tienda = [['Tienda', x => x.s, 'n'], ['Formato', x => api.tienda(x.s).formato || x.formato || '', 't'], ['Nombre', x => x.name || api.tienda(x.s).nombre || '', 't'], ['Canal', x => api.tienda(x.s).canal || x.canal || '', 't']];
+  const nums = [['Pedido', x => x.o.oc, 'n'], ['Venta ciclo', x => x.o.venta, 'n'], ['FCST ciclo', x => x.o.fcst || null, 'n'], ['OC÷venta', x => x.o.rV, 'p'], ['OC÷FCST', x => x.o.rF, 'p'], ['Sobre u.', x => x.o.sobre, 'n'], ['Bajo u.', x => x.o.falta, 'n']];
+  const lineas = L.map(r => ({ ...r, o: owSum([r]) })).sort((a, b) => K.m(b.o) - K.m(a.o));
+  return { K, L, tot, t: {
+    comb: { nom: 'Combinaciones', u: 'combinaciones', cols: [...tienda, ['Item Nbr', x => x.item, 'n'], ['Clave', x => x.clave, 'b'], ['OC', x => new Set(x.l.map(r => r.po)).size, 'n'], ...nums], filas: grupos(r => r.s + '|' + r.clave, r => ({ s: r.s, name: r.name, formato: r.formato, canal: r.canal, item: r.item, clave: r.clave })) },
+    tienda: { nom: 'Tiendas', u: 'tiendas', cols: [...tienda, ['OC', x => new Set(x.l.map(r => r.po)).size, 'n'], ...nums], filas: grupos(r => r.s, r => ({ s: r.s, name: r.name, formato: r.formato, canal: r.canal })) },
+    oc: { nom: 'OC', u: 'OC', cols: [['OC', x => x.po, 't'], ['Entrega', x => x.cancel, 'd'], ...tienda, ['Claves', x => new Set(x.l.map(q => q.clave)).size, 'n'], ...nums], filas: grupos(r => r.po, r => ({ po: r.po, s: r.s, name: r.name, formato: r.formato, canal: r.canal, cancel: r.cancel })) },
+    linea: { nom: 'Líneas', u: 'líneas', cols: [['Entrega', x => x.cancel, 'd'], ['OC', x => x.po, 't'], ...tienda, ['Item Nbr', x => x.item, 'n'], ['Clave', x => x.clave, 'b'], ...nums, ['Empaque', x => x.vnpk, 'n'], ['OH hoy', x => x.oh, 'n'], ['Resultado', x => x.tipo, 'r']], filas: lineas },
+  } };
+}
+function owKpi(R) {
+  const W = S.ow, D = owKpiTablas(R), K = D.K, tot = D.tot, por = W.kpiPor || K.por, T = D.t[por] || D.t.comb, n = T.filas.length;
+  const td = (c, x) => { const v = c[1](x), t = c[2];
+    if (t === 'n') return `<td class="r"${c[0] === 'Sobre u.' && v ? ' style="color:#E24B4A"' : c[0] === 'Bajo u.' && v ? ' style="color:#378ADD"' : ''}>${v == null ? '—' : fmt(v, 0)}</td>`;
+    if (t === 'p') return `<td class="r">${pct(v, 0)}</td>`;
+    if (t === 'd') return `<td data-v="${esc(v || '')}">${esc(fdate(v))}</td>`;
+    if (t === 'b') return `<td><b>${esc(v)}</b></td>`;
+    if (t === 'r') return `<td>${owTag(v)}</td>`;
+    return `<td${c[0] === 'OC' ? ' class="small"' : ''}>${esc(v == null ? '' : v)}</td>`; };
+  const head = T.cols.map(c => `<th${c[2] === 'n' || c[2] === 'p' ? ' class="r"' : ''}>${esc(c[0])}</th>`).join('') + (por === 'comb' ? '<th></th>' : '');
+  const rows = T.filas.slice(0, 300).map(x => `<tr class="click" data-owtienda="${x.s}">${T.cols.map(c => td(c, x)).join('')}${por === 'comb' ? `<td>${S.A && S.A.combos.some(c => c.key === x.s + '|' + x.clave) ? `<a data-det="${x.s}|${esc(x.clave)}">Detalle ›</a>` : ''}</td>` : ''}</tr>`);
   const b = (k, t) => `<button class="btn ${por === k ? '' : 'ghost'}" data-owpor="${k}">${t}</button>`;
   const tarjetas = Object.entries(OW_KPI).map(([k, x]) => `<button class="btn ${W.kpi === k ? '' : 'ghost'}" data-owkpi="${k}">${x.t}</button>`).join('');
-  return `<div class="between" style="margin-top:6px" id="owKpiSec"><div><div class="eyebrow"><a data-act="owKpiFuera">OC Walmart</a> › ${esc(K.t)}</div><h2 style="margin:4px 0">${esc(K.t)} · ${fmt(n)} ${por === 'linea' ? 'líneas' : por === 'comb' ? 'combinaciones' : por === 'tienda' ? 'tiendas' : 'OC'}</h2><div class="small muted">${esc(K.d)}</div></div><button class="btn ghost" data-act="owKpiFuera">Volver</button></div>
+  return `<div class="between" style="margin-top:6px" id="owKpiSec"><div><div class="eyebrow"><a data-act="owKpiFuera">OC Walmart</a> › ${esc(K.t)}</div><h2 style="margin:4px 0">${esc(K.t)} · ${fmt(n)} ${T.u}</h2><div class="small muted">${esc(K.d)}</div></div><div class="chips"><button class="btn" data-act="owKpiExcel"${D.L.length ? '' : ' disabled'}>Exportar a Excel</button><button class="btn ghost" data-act="owKpiFuera">Volver</button></div></div>
    <div class="chips" style="margin:8px 0">${tarjetas}</div>
    <div class="kpis"><div class="card kpi"><div class="l">Pedido</div><div class="v">${fmt(tot.oc)} u.</div></div><div class="card kpi"><div class="l">Venta ciclo</div><div class="v">${fmt(tot.venta, 0)} u.</div></div><div class="card kpi"><div class="l">FCST ciclo</div><div class="v">${tot.fcst ? fmt(tot.fcst, 0) + ' u.' : '—'}</div></div><div class="card kpi"><div class="l">Sobre pedido</div><div class="v" style="color:${tot.sobre ? '#E24B4A' : ''}">${fmt(tot.sobre)} u.</div></div><div class="card kpi"><div class="l">Bajo pedido</div><div class="v" style="color:${tot.falta ? '#378ADD' : ''}">${fmt(tot.falta)} u.</div></div></div>
    <section class="card"><div class="between pad" style="align-items:center"><div class="chips">${b('comb', 'Combinaciones')}${b('tienda', 'Tiendas')}${b('oc', 'OC')}${b('linea', 'Líneas')}</div><span class="small muted">Toca una fila para ver las OC de esa tienda</span></div>
-   <div class="tw"><table><thead><tr>${head}</tr></thead><tbody>${rows.join('') || `<tr><td colspan="20" class="empty">Nada en esta tarjeta con estos filtros.</td></tr>`}</tbody></table></div>${n > 300 ? `<div class="pager muted">Mostrando 300 de ${fmt(n)}. Usa los filtros para acotar; Exportar Excel trae todo.</div>` : ''}</section>`;
+   <div class="tw"><table><thead><tr>${head}</tr></thead><tbody>${rows.join('') || `<tr><td colspan="20" class="empty">Nada en esta tarjeta con estos filtros.</td></tr>`}</tbody></table></div>${n > 300 ? `<div class="pager muted">Mostrando 300 de ${fmt(n)}. Usa los filtros para acotar; Exportar a Excel trae todo.</div>` : ''}</section>`;
+}
+/* Excel de la tarjeta: hoja Resumen (totales y filtros) + una hoja por vista (Combinaciones, Tiendas, OC, Líneas),
+   con las mismas columnas y orden que la pantalla; la vista abierta queda primero. */
+async function owKpiExcel() {
+  const W = S.ow, R = owDatos(), D = owKpiTablas(R), K = D.K, por = W.kpiPor || K.por, o = D.tot;
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Walmart Análisis';
+  const F = S.params.formato || {}, hx = v => 'FF' + String(v || '1F2937').replace('#', '').toUpperCase();
+  const cab = (row) => { row.eachCell(c => { c.font = { bold: true, color: { argb: hx(F.headerFont || 'FFFFFF') } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: hx(F.header) } }; c.alignment = { vertical: 'middle', wrapText: true }; }); row.height = 30; };
+  const rs = wb.addWorksheet('Resumen');
+  rs.addRow(['OC Walmart · ' + K.t]).font = { bold: true, size: 14 };
+  rs.addRow([K.d]);
+  rs.addRow(['Entrega del ' + fdate(W.desde) + ' al ' + fdate(W.hasta) + (W.canal ? ' · Canal ' + W.canal : '') + (W.clave ? ' · Clave ' + W.clave : '') + (W.tipo ? ' · ' + W.tipo : '') + (W.q ? ' · Tienda ' + W.q : '')]);
+  rs.addRow([]);
+  cab(rs.addRow(['Indicador', 'Valor']));
+  [['OC', o.nPo], ['Líneas', D.L.length], ['Pedido (u.)', o.oc], ['Venta ciclo (u.)', Math.round(o.venta)], ['FCST ciclo (u.)', o.fcst ? Math.round(o.fcst) : null], ['OC ÷ venta', o.rV], ['OC ÷ FCST', o.rF], ['Sobre pedido (u.)', o.sobre], ['Bajo pedido (u.)', o.falta], ['Sobre pedido (Q a costo)', Math.round(o.qSobre * 100) / 100]]
+    .forEach(([l, v]) => { const r = rs.addRow([l, v]); r.getCell(2).numFmt = /÷/.test(l) ? '0%' : /Q a costo/.test(l) ? '#,##0.00' : '#,##0'; });
+  rs.getColumn(1).width = 28; rs.getColumn(2).width = 16;
+  const orden = [por, ...['comb', 'tienda', 'oc', 'linea'].filter(k => k !== por)];
+  for (const k of orden) {
+    const T = D.t[k], ws = wb.addWorksheet(T.nom);
+    cab(ws.addRow(T.cols.map(c => c[0])));
+    T.filas.forEach(x => { const r = ws.addRow(T.cols.map(c => { const v = c[1](x); if (c[2] === 'd') return v ? utcDate(v) : null; if (c[2] === 'n' && v != null) return Math.round(v * 100) / 100; return v == null ? null : v; }));
+      T.cols.forEach((c, i) => { const cell = r.getCell(i + 1); if (c[2] === 'n') cell.numFmt = '#,##0'; else if (c[2] === 'p') cell.numFmt = '0%'; else if (c[2] === 'd') cell.numFmt = 'dd/mm/yyyy'; else if (c[2] === 'b') cell.font = { bold: true };
+        if (c[0] === 'Sobre u.' && cell.value) cell.font = { color: { argb: 'FFE24B4A' }, bold: true }; if (c[0] === 'Bajo u.' && cell.value) cell.font = { color: { argb: 'FF378ADD' }, bold: true };
+        if (c[2] === 'r' && OW_COL[cell.value]) cell.font = { color: { argb: 'FF' + OW_COL[cell.value].slice(1) }, bold: true }; }); });
+    if (T.filas.length) { const t = ws.addRow(T.cols.map((c, i) => i === 0 ? 'Total' : null)); t.font = { bold: true };
+      T.cols.forEach((c, i) => { if (c[2] === 'n' && /Pedido|Venta|FCST|Sobre|Bajo/.test(c[0])) { const L = ws.getColumn(i + 1).letter; t.getCell(i + 1).value = { formula: `SUBTOTAL(9,${L}2:${L}${T.filas.length + 1})` }; t.getCell(i + 1).numFmt = '#,##0'; } }); }
+    T.cols.forEach((c, i) => { ws.getColumn(i + 1).width = c[0] === 'Nombre' ? 26 : c[0] === 'OC' && c[2] === 't' ? 14 : c[0] === 'Resultado' ? 18 : Math.max(9, c[0].length + 3); });
+    ws.views = [{ state: 'frozen', ySplit: 1 }];
+    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: T.cols.length } };
+  }
+  const buf = await wb.xlsx.writeBuffer();
+  const nom = 'OC Walmart ' + K.t + ' ' + mdy(Core.ymd(new Date())) + '.xlsx';
+  try { const h = await showSaveFilePicker({ suggestedName: nom, types: [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] }); const w = await h.createWritable(); await w.write(buf); await w.close(); toast('Guardado: ' + nom); }
+  catch (e) { if (e && e.name === 'AbortError') return; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf])); a.download = nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 }
 function owTienda(R) {
   const x = R.tiendas.find(t => t.s === S.ow.tienda);
@@ -493,5 +531,5 @@ async function owExcel() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf])); a.download = 'OC Walmart ' + S.ow.desde + ' al ' + S.ow.hasta + '.xlsx'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 
-  return { vOC, vFcst, vOCwm, exportOC, exportFcst, exportFcstWM, owLeer, owExcel, fcLines, saveDraft };
+  return { vOC, vFcst, vOCwm, exportOC, exportFcst, exportFcstWM, owLeer, owExcel, owKpiExcel, fcLines, saveDraft };
 };

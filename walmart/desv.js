@@ -261,7 +261,7 @@ window.DesvWM = function (api) {
     if (p !== 'granted') throw new Error('Sin permiso para escribir en la carpeta del proyecto de Desviaciones.');
   }
   async function exportar(fn) {
-    try { await cargarJS('exceljs.min.js', 'ExcelJS'); await cargarJS('/apps/desviaciones/src/plantilla-wm.js?v=27', 'PlantillaWM'); if (fn !== 'owExcel') await permisoCarpeta(); msg('Armando el archivo…'); await ocm()[fn](); }
+    try { await cargarJS('exceljs.min.js', 'ExcelJS'); await cargarJS('/apps/desviaciones/src/plantilla-wm.js?v=27', 'PlantillaWM'); if (!/^ow/.test(fn)) await permisoCarpeta(); msg('Armando el archivo…'); await ocm()[fn](); }
     catch (e) { msg('No se pudo: ' + (e.message || e), true); }
   }
 
@@ -360,6 +360,7 @@ window.DesvWM = function (api) {
         if (act === 'owKpiFuera') { S.ow.kpi = null; S.ow.kpiPor = null; pintar(); return; }
         if (act === 'owLeer' || act === 'owPermiso') { ocm().owLeer(true); return; }
         if (act === 'owExcel') { exportar('owExcel'); return; }
+        if (act === 'owKpiExcel') { exportar('owKpiExcel'); return; }
         const C = car();
         const corre = async (f) => { try { await f(); } catch (er) { msg('Error: ' + (er.message || er), true); } };
         if (act === 'connect') { corre(() => C.connectProject()); return; }
