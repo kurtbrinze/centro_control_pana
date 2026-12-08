@@ -11,7 +11,7 @@ window.DesvWM = function (api) {
   const fmt = (n, d = 0) => (n == null || isNaN(n) ? '—' : Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }));
   const pct = (n, d = 0) => (n == null || isNaN(n) ? '—' : fmt(n * 100, d) + '%');
   const ESTADO_TXT = { rojo: '● Rojo', amarillo: '▲ Amarillo', verde: '✓ Verde' };
-  const S = { log: [], status: {}, frDir: null, paramTab: 'general', cmpFreq: [], itemsFuente: '', params: null, ocTab: '37', fcMot: null, trackOpen: null, ocEdits: {}, ocExtra: [], fcEdits: {}, solicitudes: [], track: [], dir: null, vista: 'resumen', filt: { canal: '', estado: '', motivo: '', vendedor: '', formato: '', clave: '', q: '', mant: false }, page: 1, detKey: null, detItem: '', snapAt: 0, A: null, data: null, chart: null };
+  const S = { log: [], status: {}, frDir: null, paramTab: 'general', cmpFreq: [], itemsFuente: '', params: null, ocTab: '37', fcMot: null, trackOpen: null, ocEdits: {}, ocExtra: [], fcEdits: {}, solicitudes: [], track: [], dir: null, vista: 'resumen', filt: { canal: '', estado: '', motivo: [], vendedor: '', formato: '', clave: '', q: '', mant: false }, page: 1, detKey: null, detItem: '', snapAt: 0, A: null, data: null, chart: null };
   const el = () => document.getElementById('desvCont');
   const Core = () => window.Core;
   const fdate = (s) => { if (!s) return '—'; const d = Core().parseISO(s); return Core().DIA[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
@@ -91,9 +91,9 @@ window.DesvWM = function (api) {
   const uniq = (arr) => Array.from(new Set(arr.filter(Boolean))).sort();
   function filtered(sinMotivo) {
     if (!S.A) return [];
-    const f = sinMotivo ? Object.assign({}, S.filt, { motivo: '' }) : S.filt, q = f.q.trim().toLowerCase();
+    const f = sinMotivo ? Object.assign({}, S.filt, { motivo: [] }) : S.filt, mots = new Set(f.motivo || []), q = f.q.trim().toLowerCase();
     return S.A.combos.filter((c) => (!f.canal || String(c.st) === f.canal) && (!f.vendedor || c.vendedor === f.vendedor) && (!f.formato || c.formato === f.formato)
-      && (!f.clave || c.clave === f.clave) && (!f.estado || c.estado === f.estado) && (!f.motivo || c.motivo === f.motivo) && (!f.mant || c.mant)
+      && (!f.clave || c.clave === f.clave) && (!f.estado || c.estado === f.estado) && (!mots.size || mots.has(c.motivo)) && (!f.mant || c.mant)
       && (!q || String(c.s).includes(q) || (c.name || '').toLowerCase().includes(q) || String(c.item).includes(q) || c.clave.toLowerCase().includes(q)));
   }
   function filterBar(sinMotivo) {
@@ -102,13 +102,21 @@ window.DesvWM = function (api) {
     return `<div class="filters">
       ${sel('canal', 'Canal', [['37', 'Directas'], ['33', 'CEDI']], 'Todos')}
       ${sel('estado', 'Estado', [['rojo', 'Rojo'], ['amarillo', 'Amarillo'], ['verde', 'Verde']], 'Todos')}
-      ${sinMotivo ? '' : sel('motivo', 'Motivo', uniq(C.map((c) => c.motivo)).map((m) => [m, m]), 'Todos')}
+      ${sinMotivo ? '' : selMot(uniq(C.map((c) => c.motivo)))}
       ${sel('vendedor', 'Vendedor', uniq(C.map((c) => c.vendedor)).map((m) => [m, m]), 'Todos')}
       ${sel('formato', 'Formato', uniq(C.map((c) => c.formato)).map((m) => [m, m]), 'Todos')}
       ${sel('clave', 'Clave', uniq(C.map((c) => c.clave)).map((m) => [m, m]), 'Todas')}
       <input type="search" data-filt="q" aria-label="Buscar tienda o item" placeholder="Buscar tienda o item…" value="${esc(f.q)}" style="min-width:190px">
       <label class="f"><input type="checkbox" data-filt="mant" ${f.mant ? 'checked' : ''}> Solo mantenimiento Walmart</label>
-      ${Object.values(f).some(Boolean) ? '<button class="btn sec" data-a="limpiar">Quitar filtros</button>' : ''}</div>`;
+      ${Object.values(f).some((v) => (Array.isArray(v) ? v.length : v)) ? '<button class="btn sec" data-a="limpiar">Quitar filtros</button>' : ''}</div>`;
+  }
+  /* Motivo: selección múltiple (lista con casillas). */
+  function selMot(opts) {
+    const sel = new Set(S.filt.motivo || []), n = sel.size;
+    const txt = !n ? 'Todos' : n === 1 ? [...sel][0] : n + ' motivos';
+    return `<details class="msel" data-msel ${S.motOpen ? 'open' : ''}><summary class="f">Motivo <b>${esc(txt)}</b> ▾</summary><div class="mselL">
+      ${opts.map((m) => `<label><input type="checkbox" data-mot="${esc(m)}" ${sel.has(m) ? 'checked' : ''}> ${esc(m)}</label>`).join('')}
+      <div class="mselB"><button class="btn sec" data-a="motTodos">Todos</button><button class="btn sec" data-a="motNinguno">Quitar</button></div></div></details>`;
   }
   function chips() {
     const st = S.status || {}, A = S.A, ov = S.data.params.fyOverrides, out = [];
@@ -131,7 +139,7 @@ window.DesvWM = function (api) {
     const n = (e) => L.filter((c) => c.estado === e).length, tot = L.length || 1;
     const fr = (t) => { const x = (S.frSum || []).find((o) => o.t === t && o.cls === 'auto'); return x && x.ord ? x.rec / x.ord : null; };
     const frm = (t, cls) => { const x = (S.frSum || []).find((o) => o.t === t && o.cls === cls); return x && x.ord ? x.rec / x.ord : null; };
-    const mot = {}; L.filter((c) => c.estado !== 'verde').forEach((c) => { mot[c.motivo] = (mot[c.motivo] || 0) + 1; });
+    const mot = {}; filtered(true).filter((c) => c.estado !== 'verde').forEach((c) => { mot[c.motivo] = (mot[c.motivo] || 0) + 1; });
     const motArr = Object.entries(mot).sort((a, b) => b[1] - a[1]), motMax = motArr.length ? motArr[0][1] : 1;
     const alert = L.filter((c) => c.estado !== 'verde');
     const per = 50, pages = Math.max(1, Math.ceil(alert.length / per)); S.page = Math.min(S.page, pages);
@@ -153,7 +161,7 @@ window.DesvWM = function (api) {
         <span>OC manuales solicitadas: Directas ${pct(frm(37, 'manualPropia'))} · CEDI ${pct(frm(33, 'manualPropia'))}</span><span>OC manuales Walmart: Directas ${pct(frm(37, 'manualWalmart'))} · CEDI ${pct(frm(33, 'manualWalmart'))}</span></div>
       </div></div>
     <div class="tres">
-      <div class="card"><h2>Motivo de las alertas</h2>${motArr.map(([m, v]) => `<div style="margin-top:10px"><a data-a="fmot" data-m="${esc(m)}" style="display:flex;justify-content:space-between;cursor:pointer"><span>${esc(m)}</span><b>${v}</b></a>${barra(v, motMax)}</div>`).join('') || '<p class="muted">Sin alertas</p>'}</div>
+      <div class="card"><h2>Motivo de las alertas</h2><p class="muted" style="font-size:12px;margin:2px 0 0">Marca uno o varios motivos para ver su resumen.</p>${motArr.map(([m, v]) => { const on = (S.filt.motivo || []).includes(m); return `<div style="margin-top:10px"><label style="display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer"><span><input type="checkbox" data-mot="${esc(m)}" ${on ? 'checked' : ''}> ${on ? '<b>' + esc(m) + '</b>' : esc(m)}</span><b>${v}</b></label>${barra(v, motMax, on ? 'var(--rz-act-ind, var(--tx))' : null)}</div>`; }).join('') || '<p class="muted">Sin alertas</p>'}</div>
       <div class="card"><h2>Venta vs FCST · ${lw ? wkTxt(lw) : '—'}</h2><div style="display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:10px"><span class="muted">Venta real</span><b>${fmt(vt)}</b><span class="muted">FCST de esa semana</span><b>${ft ? fmt(ft) : 'sin dato'}</b><span class="muted">Diferencia</span><b>${ft ? pct((vt - ft) / ft, 1) : '—'}</b></div><p class="muted" style="font-size:12px;margin:8px 0 0">Todas las combinaciones, sin filtros.</p></div>
       <div class="card"><h2>Próximos eventos</h2>${evs.length ? evs.map(([Lb, u]) => `<div style="display:flex;justify-content:space-between;margin-top:10px"><span>${wkTxt(Lb)} · ${esc(u.nombres.join(', '))}</span><b>+${Math.round(u.pct * 100)}%</b></div>`).join('') : '<p class="muted">Sin eventos en las próximas 8 semanas.</p>'}
       ${mant ? `<h2 style="margin-top:16px">Mantenimiento Walmart</h2><p class="sub" style="margin:4px 0">${mant} combinaciones con Item Type distinto al de la tienda.</p><a data-a="fmant" style="cursor:pointer;text-decoration:underline">Ver listado ›</a>` : ''}</div>
@@ -308,6 +316,8 @@ window.DesvWM = function (api) {
     if (S.vista === 'detalle') drawChart();
   }
   function enlazar(root) {
+    root.addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('[data-msel]')) S.motOpen = e.target.open; }, true);
+    document.addEventListener('click', (e) => { if (!e.target.isConnected) return; const d = root.querySelector('[data-msel][open]'); if (d && !d.contains(e.target)) { d.open = false; S.motOpen = false; } });
     root.addEventListener('click', (e) => {
       const a = e.target.closest('[data-a]');
       if (a) {
@@ -315,9 +325,10 @@ window.DesvWM = function (api) {
         if (ac === 'vista') { S.vista = a.dataset.v; pintar(); return; }
         if (ac === 'app') { S.vista = 'carga'; pintar(); return; }
         if (ac === 'resumen') { S.vista = 'resumen'; pintar(); return; }
-        if (ac === 'limpiar') { Object.assign(S.filt, { canal: '', estado: '', motivo: '', vendedor: '', formato: '', clave: '', q: '', mant: false }); S.page = 1; pintar(); return; }
+        if (ac === 'limpiar') { Object.assign(S.filt, { canal: '', estado: '', motivo: [], vendedor: '', formato: '', clave: '', q: '', mant: false }); S.page = 1; pintar(); return; }
         if (ac === 'pg') { S.page += +a.dataset.d; pintar(); return; }
-        if (ac === 'fmot') { S.filt.motivo = a.dataset.m; S.page = 1; pintar(); return; }
+        if (ac === 'fmot') { S.filt.motivo = [a.dataset.m]; S.page = 1; pintar(); return; }
+        if (ac === 'motTodos' || ac === 'motNinguno') { e.preventDefault(); S.motOpen = true; S.filt.motivo = ac === 'motTodos' ? uniq(S.A.combos.map((c) => c.motivo)) : []; S.page = 1; pintar(); return; }
         if (ac === 'fmant') { S.filt.mant = true; S.filt.estado = ''; S.page = 1; pintar(); return; }
         if (ac === 'nav') { const { c, L } = curDet(); const i = L.findIndex((x) => x.key === c.key) + +a.dataset.d; if (L[i]) { S.detKey = L[i].key; pintar(); } return; }
         if (ac === 'ocToggle') { const k = a.dataset.k, c = S.A.combos.find((x) => x.key === k), B = borrador();
@@ -365,6 +376,7 @@ window.DesvWM = function (api) {
     });
     root.addEventListener('change', (e) => {
       const t = e.target;
+      if (t.dataset.mot != null) { const m = t.dataset.mot, cur = new Set(S.filt.motivo || []); if (t.checked) cur.add(m); else cur.delete(m); S.filt.motivo = [...cur]; S.motOpen = !!t.closest('[data-msel]'); S.page = 1; pintar(); return; }
       if (t.dataset.filt && t.dataset.filt !== 'q') { S.filt[t.dataset.filt] = t.type === 'checkbox' ? t.checked : t.value; S.page = 1; pintar(); return; }
       if (t.dataset.sel === 'detItem') { S.detItem = t.value; S.detKey = null; pintar(); return; }
       if (t.dataset.sel === 'goto') { S.detKey = t.value; pintar(); return; }
