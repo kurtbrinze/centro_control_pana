@@ -1236,6 +1236,22 @@
     $('#bBorrar').onclick = async () => { if (!confirm('¿Vaciar toda la base de Walmart Análisis? (Los crudos y la historia siguen en tus carpetas y se pueden volver a cargar.)')) return; await tx('dias', 'readwrite', (s) => s.clear()); await metaSet('procesados', {}); DIAS.clear(); cambio(); UI.dia = null; pintarTodo(); };
   }
 
+  /* El navegador pide de nuevo el permiso de la carpeta Crudos en cada sesión: sin él, los OH nuevos no
+     entran y el último cierre se queda atrás. Se avisa arriba con un botón para darlo. */
+  async function avisoPermisoCrudos() {
+    try {
+      const db = await new Promise((ok, mal) => { const r = indexedDB.open('centro_docs', 1); r.onupgradeneeded = () => r.transaction.abort(); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
+      if (!db.objectStoreNames.contains('carpetas')) { db.close(); return; }
+      const h = await new Promise((ok) => { const r = db.transaction('carpetas').objectStore('carpetas').get('crudos'); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); });
+      db.close(); if (!h) return;
+      if ((await h.queryPermission({ mode: 'read' })) === 'granted') return;
+      const eb = $('#estadoBase'); if (!eb || document.getElementById('avisoCrudos')) return;
+      const d = document.createElement('div'); d.id = 'avisoCrudos'; d.className = 'aviso-crudos';
+      d.innerHTML = '<span>Para traer los OH nuevos de la carpeta Crudos, el navegador necesita tu permiso otra vez.</span><button class="btn" type="button">Dar acceso y actualizar</button>';
+      d.querySelector('button').onclick = async () => { d.remove(); await actualizarDesdeCrudos(true); };
+      eb.after(d);
+    } catch (_) {}
+  }
   function estado() {
     const fo = conOH();
     $('#estadoBase').textContent = fo.length ? `Base: ${n0(fo.length)} días con OH · último cierre ${corta(fo[fo.length - 1])}/${fo[fo.length - 1].slice(0, 4)} (semana WM ${semWM(deIso(fo[fo.length - 1]))})` : 'La base está vacía: ve a «Base de datos».';
@@ -1294,6 +1310,7 @@
     pintarTodo();
     /* Al abrir, si ya hay permiso sobre Crudos, se procesan los crudos nuevos sin preguntar. */
     if (await carpetaCrudos(false)) await actualizarDesdeCrudos(false);
+    else avisoPermisoCrudos();
     publicarInsight();
     /* Desviaciones en segundo plano: reportes nuevos y resumen para el Centro. */
     setTimeout(() => { if (!DESV) DESV = window.DesvWM({ esc, tienda, devol: getDevol, onResumen: () => publicarInsight() }); DESV.fondo(); }, 1500);

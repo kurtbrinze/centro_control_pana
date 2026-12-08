@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.23';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.24';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Walmart Análisis · Centro de Control</title>
@@ -59,6 +59,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
 .dvH{font-size:20px;margin:0}
 .chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 /* Reportes */
+.aviso-crudos{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 4px;padding:8px 12px;border:1px solid var(--rz-warn-borde,#a16207);background:var(--rz-warn-bg,rgba(251,191,36,.1));color:var(--rz-warn,#fbbf24);border-radius:10px;font-size:13px}
 .rp-h{font-size:17px;font-weight:600;margin:22px 0 10px}.rp-nota{font-size:13px;font-weight:400;color:var(--rz-tx2,var(--tx2))}
 .rp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:14px}.rp-grid>.card{margin:0}
 .rp-c{position:relative;height:240px}.rp-ley{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--rz-tx2,var(--tx2));margin:2px 0 8px}.rp-ley span{display:inline-flex;align-items:center;gap:6px}.rp-ley i{display:inline-block}
