@@ -22,6 +22,13 @@ async function writeFile(dir, path, data) {
   const parts = path.split('/'); const name = parts.pop(); const d = await subPath(dir, parts.join('/'), true);
   const fh = await d.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(data); await w.close();
 }
+/* Escribe reintentando (OneDrive puede estar sincronizando); si el archivo sigue ocupado (abierto en Excel),
+   lo guarda con la hora al final del nombre. Devuelve el nombre usado. */
+async function writeFileSeguro(dir, path, data) {
+  for (let k = 0; k < 3; k++) { try { await writeFile(dir, path, data); return path.split('/').pop(); } catch (e) { await new Promise(r => setTimeout(r, 500 * (k + 1))); } }
+  const h = new Date(), alt = path.replace(/\.xlsx$/i, ' ' + String(h.getHours()).padStart(2, '0') + 'h' + String(h.getMinutes()).padStart(2, '0') + '.xlsx');
+  await writeFile(dir, alt, data); return alt.split('/').pop();
+}
 const writeJSON = (dir, path, obj) => writeFile(dir, path, JSON.stringify(obj));
 async function entries(dir) { const out = []; if (!dir) return out; for await (const [n, h] of dir.entries()) out.push([n, h]); return out; }
 async function xlsxFiles(dir) { return (await entries(dir)).filter(([n, h]) => h.kind === 'file' && /\.xls[xm]?$/i.test(n) && !n.startsWith('~$')).map(x => x[1]); }
@@ -208,7 +215,14 @@ async function fcCache(v) {
 async function fcModelo() {
   try {
     const af = await sub(S.dir, 'Ajuste FCST');
-    if (af) for await (const [n, h] of af.entries()) if (h.kind === 'file' && /^Sugerido[ _]de[ _]ajuste[ _]GT\.xlsx$/i.test(n) && !n.startsWith('~$')) { const buf = await (await h.getFile()).arrayBuffer(); await fcCache({ n, buf }); return { n, buf }; }
+    if (af) for await (const [n, h] of af.entries()) if (h.kind === 'file' && /^Sugerido[ _]de[ _]ajuste[ _]GT\.xlsx$/i.test(n) && !n.startsWith('~$')) {
+      /* OneDrive o Excel pueden estar tocando el archivo: se reintenta con un manejador nuevo y se lee completo de una vez. */
+      for (let k = 0; k < 4; k++) {
+        try { const hh = k ? await af.getFileHandle(n) : h; const f = await hh.getFile(); const buf = await new Response(f).arrayBuffer(); if (buf.byteLength) { await fcCache({ n, buf }); return { n, buf }; } } catch (e) { }
+        await new Promise(r => setTimeout(r, 400 * (k + 1)));
+      }
+      break;
+    }
   } catch (e) { }
   const c = await fcCache(); if (c && c.buf) { toast('No encontré la plantilla en Ajuste FCST: uso la copia guardada (' + c.n + ').', 6000); return c; }
   try {
@@ -278,8 +292,8 @@ async function exportFcstWM() {
   const sinCostoWM = L.filter(l => !(CQ['i' + l.c.item] || CQ['c' + l.c.clave])).length;
   {
     const out = await PlantillaWM.llenar(JSZip, modelo.buf, { weeks: W, histWeeks: HL, tempWeeks: TW, tiposHist: HL.map(tipoSem), tiposFut: W.map(tipoSem), anioTemp: Math.floor(W[0] / 100) - 1, pos: wmPos, neg: wmNeg, calc: wmCalc });
-    await writeFile(S.dir, 'Ajuste FCST/Solicitudes/' + nameWM, out);
-    toast('Llené el libro de Walmart (' + modelo.n + ') → Ajuste FCST\\Solicitudes\\' + nameWM + ' · ' + wmPos.length + ' con lift positivo, ' + wmNeg.length + ' con baja' + (sinCostoWM ? ' · ' + sinCostoWM + ' sin costo' : '') + '. Al abrirlo, Excel recalcula y actualiza el Resumen.', 9000);
+    const usado = await writeFileSeguro(S.dir, 'Ajuste FCST/Solicitudes/' + nameWM, out);
+    toast((usado !== nameWM ? 'El archivo de hoy está abierto u ocupado: lo guardé con otro nombre. ' : '') + 'Llené el libro de Walmart (' + modelo.n + ') → Ajuste FCST\\Solicitudes\\' + usado + ' · ' + wmPos.length + ' con lift positivo, ' + wmNeg.length + ' con baja' + (sinCostoWM ? ' · ' + sinCostoWM + ' sin costo' : '') + '. Al abrirlo, Excel recalcula y actualiza el Resumen.', 9000);
     return;
   }
 }
