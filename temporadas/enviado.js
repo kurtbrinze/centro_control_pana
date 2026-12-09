@@ -1,7 +1,8 @@
 /* Temporadas › Programado vs enviado.
    Compara lo programado de cada temporada (líneas por tienda y día de entrega) contra lo que el
    sistema despachó según el crudo de bodega (mensual, semanal del sábado o PM del día: misma estructura).
-   - La fecha del crudo es la de entrega: se compara contra la entrega del pedido (ya con los despachos movidos).
+   - Rutas PM (cargan en la tarde): la fecha del crudo se compara con la fecha de carga de la temporada.
+     Rutas AM: con la fecha de entrega. Siempre con los despachos ya movidos.
    - Se cuentan solo los "- Normal -": los Cambios no son envío de temporada.
    - Por defecto se comparan las claves con programa propio de planta (MG4, MGN…): el crudo las trae
      como MG4D/MGND. Las demás claves de la temporada van junto con el pedido normal de la tienda.
@@ -44,17 +45,19 @@
   function cargarLibro(wb, archivo, T) {
     const claves = clavesTodas(T);
     if (!claves.length) throw new Error('No hay temporadas con claves para comparar.');
-    const nuevos = {}, cli = {}; let lineas = 0, usadas = 0, cambios = 0;
+    const nuevos = {}, cli = {}, rt = {}; let lineas = 0, usadas = 0, cambios = 0;
     wb.SheetNames.forEach((nom) => {
       const aoa = XLSX.utils.sheet_to_json(wb.Sheets[nom], { header: 1, raw: true, defval: '' });
       let h = -1; for (let i = 0; i < Math.min(15, aoa.length); i++) { const r = aoa[i].map((x) => String(x).trim().toLowerCase()); if (r.includes('cliente') && r.includes('fecha') && r.includes('codigo qsystems')) { h = i; break; } }
       if (h < 0) return;
       const H = aoa[h].map((x) => String(x).trim().toLowerCase()), ix = (n) => H.indexOf(n);
-      const iF = ix('fecha'), iC = ix('cliente'), iN = ix('cliente nombre'), iR = ix('ruta'), iRN = ix('ruta nombre'), iQ = ix('codigo qsystems'), iK = ix('cantidad'), iT = ix('tipo requerimiento');
+      const iV = ix('verificado fecha'), iF = ix('fecha'), iC = ix('cliente'), iN = ix('cliente nombre'), iR = ix('ruta'), iRN = ix('ruta nombre'), iQ = ix('codigo qsystems'), iK = ix('cantidad'), iT = ix('tipo requerimiento');
       for (let i = h + 1; i < aoa.length; i++) {
         const r = aoa[i], c = String(r[iC] ?? '').trim().toUpperCase(), f = fISO(r[iF]); if (!c || !f) continue;
         lineas++;
         if (!nuevos[f]) nuevos[f] = {};
+        const fv = iV >= 0 ? fISO(r[iV]) : '', ru = +r[iR] || null;
+        if (fv && ru) { const x = rt[ru] || (rt[ru] = [0, 0]); x[fv < f ? 0 : 1]++; }
         if (/cambio/i.test(String(r[iT] ?? ''))) { cambios++; continue; }
         const cod = String(r[iQ] ?? '').trim().toUpperCase(); if (!cod || !claves.some((k) => mismaClave(k, cod))) continue;
         const q = +r[iK] || 0; if (!q) continue;
@@ -68,6 +71,8 @@
     const D = datos();
     fechas.forEach((f) => { D.dias[f] = nuevos[f]; });
     Object.assign(D.cli, cli);
+    /* Turno por ruta: lo del último crudo que trae verificación de esa ruta. */
+    D.rutasT = D.rutasT || {}; Object.entries(rt).forEach(([r, x]) => { D.rutasT[r] = x; });
     D.cargas = (D.cargas || []).concat([{ archivo, cuando: new Date().toISOString(), desde: fechas[0], hasta: fechas[fechas.length - 1], lineas, usadas }]).slice(-30);
     if (!pon(KEY, D)) throw new Error('No hay espacio para guardar el crudo en este equipo.');
     return { fechas, lineas, usadas, cambios };
@@ -134,6 +139,22 @@
     return { mapa: out, cands };
   }
 
+  /* ---------- turnos de ruta ----------
+     Rutas PM (cargan en la tarde): la fecha del crudo es el día de carga de la temporada.
+     Rutas AM: la fecha del crudo es el día de entrega. El turno se detecta del crudo (líneas verificadas
+     antes de su fecha = carga de la tarde) y se puede corregir a mano. */
+  const MAN_T = 'tp.env.turnos';
+  function turnoRuta(r, D) {
+    if (r == null || r === '') return 'AM';
+    const man = lee(MAN_T, {}); if (man[r]) return man[r];
+    const x = (D.rutasT || {})[r]; if (!x) return 'AM';
+    return x[0] > x[1] ? 'PM' : 'AM';
+  }
+  /** Fecha del crudo que corresponde a una línea programada. */
+  const fechaCrudo = (l, turno) => (turno === 'PM' ? l.carga || window.RZTemp.sumar(l.entrega, -1) : l.entrega);
+  /** Entrega de la temporada que corresponde a una fecha del crudo. */
+  const entregaDe = (f, turno) => (turno === 'PM' ? window.RZTemp.sumar(f, 1) : f);
+
   /* ---------- comparación ---------- */
   function comparar(t, T) {
     const D = datos(), fechasCr = Object.keys(D.dias).sort();
@@ -141,33 +162,46 @@
     const claves = UI.todas || !prs.some((c) => (t.claves || []).includes(c)) ? (t.claves || []).slice() : (t.claves || []).filter((c) => prs.includes(c));
     const { mapa, cands } = casar(t, D, T);
     const env = (f, cod) => { const x = (D.dias[f] || {})[cod] || {}, o = {}; Object.entries(x).forEach(([k, q]) => { const c = claves.find((cl) => mismaClave(cl, k)); if (c) o[c] = (o[c] || 0) + q; }); return o; };
-    const dias = {};
+    const rutaCli = (c) => { const m = window.RZClientes && window.RZClientes.fila(c); return m && m.ruta ? m.ruta : (D.cli[c] || {}).r; };
+    const dias = {}, nuevoDia = (f) => dias[f] || (dias[f] = { fecha: f, filas: [], sinProg: [] });
     (t.lineas || []).forEach((l) => {
       const f = l.entrega; if (!f) return;
-      const d = dias[f] || (dias[f] = { fecha: f, conCrudo: !!D.dias[f], filas: [], sinProg: [] });
+      const d = nuevoDia(f);
       const m = mapa[l.suc] || {};
-      const fila = d.filas.find((x) => x.suc === l.suc);
       const prog = {}; claves.forEach((c) => { prog[c] = +((l.q || {})[c]) || 0; });
-      if (fila) claves.forEach((c) => { fila.prog[c] += prog[c]; });
-      else d.filas.push({ suc: l.suc, ruta: l.ruta, codigo: m.codigo || '', cliente: m.nombre || '', rutaSis: m.ruta ? m.ruta + ' ' + (m.rutaNombre || '') : '', prog, env: d.conCrudo && m.codigo ? env(f, m.codigo) : {} });
+      const fila = d.filas.find((x) => x.suc === l.suc);
+      if (fila) { claves.forEach((c) => { fila.prog[c] += prog[c]; }); return; }
+      const ruta = m.codigo ? rutaCli(m.codigo) || m.ruta : null, turno = turnoRuta(ruta, D), fc = fechaCrudo(l, turno);
+      const hay = !!(m.codigo && D.dias[fc]);
+      d.filas.push({ suc: l.suc, ruta: l.ruta, codigo: m.codigo || '', cliente: m.nombre || '', rutaSis: m.ruta ? m.ruta + ' ' + (m.rutaNombre || '') : '', turno, fCrudo: fc, hay, prog, env: hay ? env(fc, m.codigo) : {} });
     });
-    /* Envíos de la cadena en días de la temporada sin línea programada para esa tienda. También los
-       días con crudo de la semana antes de la primera entrega (envíos adelantados). */
+    /* Envíos de la cadena sin línea programada para esa tienda y entrega, incluidos los de la semana
+       antes de la primera entrega (envíos adelantados). */
     const codsCad = new Set(cands.map((c) => c.codigo));
     const ents = Object.keys(dias).sort();
-    if (ents.length) fechasCr.filter((f) => f >= T.sumar(ents[0], -7) && f <= ents[ents.length - 1] && !dias[f]).forEach((f) => { dias[f] = { fecha: f, conCrudo: true, filas: [], sinProg: [], fuera: true }; });
-    Object.values(dias).forEach((d) => {
-      if (!d.conCrudo) return;
-      const progCods = new Set(d.filas.map((x) => x.codigo).filter(Boolean));
-      Object.keys(D.dias[d.fecha] || {}).forEach((c) => {
-        if (progCods.has(c) || !codsCad.has(c)) return;
-        const e = env(d.fecha, c); if (!claves.some((k) => e[k])) return;
-        const x = D.cli[c] || {}; d.sinProg.push({ codigo: c, cliente: x.n || c, rutaSis: x.r ? x.r + ' ' + (x.rn || '') : '', env: e });
+    if (ents.length) {
+      const ini = T.sumar(ents[0], -7), fin = ents[ents.length - 1];
+      fechasCr.forEach((f) => Object.keys(D.dias[f] || {}).forEach((c) => {
+        if (!codsCad.has(c)) return;
+        const ruta = rutaCli(c), turno = turnoRuta(ruta, D), e = entregaDe(f, turno);
+        if (e < ini || e > fin) return;
+        if (dias[e] && dias[e].filas.some((x) => x.codigo === c)) return;
+        const q = env(f, c); if (!claves.some((k) => q[k])) return;
+        const x = D.cli[c] || {}, d = nuevoDia(e); if (!d.filas.length) d.fuera = true;
+        d.sinProg.push({ codigo: c, cliente: x.n || c, rutaSis: x.r ? x.r + ' ' + (x.rn || '') : '', turno, fCrudo: f, env: q });
+      }));
+    }
+    const lista = Object.values(dias).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    lista.forEach((d) => {
+      d.conCrudo = d.filas.some((x) => x.hay) || d.sinProg.length > 0;
+      d.parcial = d.conCrudo && d.filas.some((x) => !x.hay && x.codigo);
+      d.prog = {}; d.progC = {}; d.env = {};
+      claves.forEach((k) => {
+        d.prog[k] = d.filas.reduce((a, x) => a + (x.prog[k] || 0), 0);
+        d.progC[k] = d.filas.filter((x) => x.hay).reduce((a, x) => a + (x.prog[k] || 0), 0);
+        d.env[k] = d.filas.reduce((a, x) => a + (x.env[k] || 0), 0) + d.sinProg.reduce((a, x) => a + (x.env[k] || 0), 0);
       });
     });
-    const tot = (arr, k, campo) => arr.reduce((a, x) => a + (+x[campo][k] || 0), 0);
-    const lista = Object.values(dias).filter((d) => !d.fuera || d.sinProg.length).sort((a, b) => a.fecha.localeCompare(b.fecha));
-    lista.forEach((d) => { d.prog = {}; d.env = {}; claves.forEach((k) => { d.prog[k] = tot(d.filas, k, 'prog'); d.env[k] = tot(d.filas, k, 'env') + tot(d.sinProg, k, 'env'); }); });
     return { claves, dias: lista, mapa, cands, D, desde: fechasCr[0] || null, corte: fechasCr[fechasCr.length - 1] || null };
   }
 
@@ -177,34 +211,36 @@
     const d = e - p; if (!p && !e) return '<td class="r"></td>';
     return `<td class="r" style="font-weight:600;color:${d === 0 ? 'var(--rz-ok)' : d < 0 ? 'var(--rz-crit)' : 'var(--rz-warn)'}">${d === 0 ? '✓' : (d > 0 ? '+' : '') + n0(d) || d}</td>`;
   };
-  const trio = (p, e, hay) => `<td class="r">${n0(p)}</td><td class="r">${hay ? n0(e) : '<span class="gr">—</span>'}</td>${difCel(p, e, hay)}`;
+  /* pc: lo programado que ya tiene crudo (contra eso se saca la diferencia del día). */
+  const trio = (p, e, hay, pc) => `<td class="r">${n0(p)}</td><td class="r">${hay ? n0(e) : '<span class="gr">—</span>'}</td>${difCel(pc == null ? p : pc, e, hay)}`;
   const cab3 = (claves) => claves.map((k) => `<th class="r">${esc(k)} prog.</th><th class="r">enviado</th><th class="r">dif.</th>`).join('');
 
   function kpis(R) {
     const hay = R.dias.filter((d) => d.conCrudo);
     let p = 0, e = 0, faltan = 0, sinProg = 0;
-    hay.forEach((d) => { R.claves.forEach((k) => { p += d.prog[k]; e += d.env[k]; });
-      d.filas.forEach((x) => { if (R.claves.some((k) => x.prog[k]) && !R.claves.some((k) => x.env[k])) faltan++; }); sinProg += d.sinProg.length; });
+    hay.forEach((d) => { R.claves.forEach((k) => { p += d.progC[k]; e += d.env[k]; });
+      d.filas.forEach((x) => { if (x.hay && R.claves.some((k) => x.prog[k]) && !R.claves.some((k) => x.env[k])) faltan++; }); sinProg += d.sinProg.length; });
     const pct = p ? Math.round((Math.min(e, p) / p) * 1000) / 10 : null;
     const k = (t, v, cls) => `<div class="kpi"><small>${t}</small><b${cls ? ` style="color:var(--rz-${cls})"` : ''}>${v}</b></div>`;
     return `<div class="kpis">${k('Días comparados', hay.length + ' de ' + R.dias.length)}${k('Programado', n0(p) || '0')}${k('Enviado', n0(e) || '0')}${k('Diferencia', (e - p > 0 ? '+' : '') + (n0(e - p) || '0'), e === p ? 'ok' : e < p ? 'crit' : 'warn')}${k('Cumplimiento', pct == null ? '—' : pct + '%')}${k('Tiendas-día sin envío', faltan, faltan ? 'crit' : '')}${k('Envíos sin programa', sinProg, sinProg ? 'warn' : '')}</div>`;
   }
 
+  const turnoTxt = (x) => `<span class="pill${x.turno === 'PM' ? ' a' : ''}" title="${x.turno === 'PM' ? 'Ruta PM: se compara contra el crudo del día de carga' : 'Ruta AM: se compara contra el crudo del día de entrega'}">${x.turno}</span> <span class="gr">${esc(window.RZTemp.corta(x.fCrudo))}</span>`;
   function detalleDia(d, R) {
-    const filas = d.filas.map((x) => `<tr><td>${esc(x.suc)}</td><td>${x.codigo ? `<span class="mono">${esc(x.codigo)}</span> ${esc(x.cliente)}` : '<span class="pill a">sin cliente</span>'}</td><td>${esc(x.ruta || '')}</td><td>${esc(x.rutaSis)}</td>${R.claves.map((k) => trio(x.prog[k], x.env[k] || 0, d.conCrudo && !!x.codigo)).join('')}</tr>`).join('');
-    const extra = d.sinProg.map((x) => `<tr><td class="gr">— no programada —</td><td><span class="mono">${esc(x.codigo)}</span> ${esc(x.cliente)}</td><td></td><td>${esc(x.rutaSis)}</td>${R.claves.map((k) => trio(0, x.env[k] || 0, true)).join('')}</tr>`).join('');
-    return `<div class="tbox" style="max-height:420px;margin:6px 0 10px"><table class="tb"><thead><tr><th>Tienda (pedido)</th><th>Cliente CROM</th><th>Vendedor</th><th>Ruta sistema</th>${cab3(R.claves)}</tr></thead><tbody>${filas}${extra}</tbody></table></div>`;
+    const filas = d.filas.map((x) => `<tr><td>${esc(x.suc)}</td><td>${x.codigo ? `<span class="mono">${esc(x.codigo)}</span> ${esc(x.cliente)}` : '<span class="pill a">sin cliente</span>'}</td><td>${esc(x.ruta || '')}</td><td>${esc(x.rutaSis)}</td><td>${x.codigo ? turnoTxt(x) : ''}</td>${R.claves.map((k) => trio(x.prog[k], x.env[k] || 0, x.hay)).join('')}</tr>`).join('');
+    const extra = d.sinProg.map((x) => `<tr><td class="gr">— no programada —</td><td><span class="mono">${esc(x.codigo)}</span> ${esc(x.cliente)}</td><td></td><td>${esc(x.rutaSis)}</td><td>${turnoTxt(x)}</td>${R.claves.map((k) => trio(0, x.env[k] || 0, true)).join('')}</tr>`).join('');
+    return `<div class="tbox" style="max-height:420px;margin:6px 0 10px"><table class="tb"><thead><tr><th>Tienda (pedido)</th><th>Cliente CROM</th><th>Vendedor</th><th>Ruta sistema</th><th>Crudo</th>${cab3(R.claves)}</tr></thead><tbody>${filas}${extra}</tbody></table></div>`;
   }
 
   function vistaDia(R) {
     const rows = R.dias.map((d) => {
-      const ok = d.conCrudo && R.claves.every((k) => d.prog[k] === d.env[k]);
+      const ok = d.conCrudo && R.claves.every((k) => d.progC[k] === d.env[k]);
       const est = !d.conCrudo ? '<span class="pill">sin crudo</span>' : ok ? '<span class="pill g">cuadra</span>' : '<span class="pill r">no cuadra</span>';
       const ab = UI.ab.includes(d.fecha);
-      return `<tr data-envdia="${d.fecha}" style="cursor:pointer"><td><b>${ab ? '▾' : '▸'} ${esc(window.RZTemp.corta(d.fecha))}</b></td><td class="r">${d.filas.length}</td>${R.claves.map((k) => trio(d.prog[k], d.env[k], d.conCrudo)).join('')}<td>${d.fuera ? '<span class="pill a">sin programa ese día</span>' : est}${d.sinProg.length ? ` <span class="pill a">${d.sinProg.length} sin programa</span>` : ''}</td></tr>`
+      return `<tr data-envdia="${d.fecha}" style="cursor:pointer"><td><b>${ab ? '▾' : '▸'} ${esc(window.RZTemp.corta(d.fecha))}</b></td><td class="r">${d.filas.length}</td>${R.claves.map((k) => trio(d.prog[k], d.env[k], d.conCrudo, d.progC[k])).join('')}<td>${d.fuera ? '<span class="pill a">sin programa ese día</span>' : est}${d.parcial ? ' <span class="pill" title="Parte de las tiendas aún no tienen su crudo: la diferencia es solo de las que ya lo tienen">parcial</span>' : ''}${d.sinProg.length ? ` <span class="pill a">${d.sinProg.length} sin programa</span>` : ''}</td></tr>`
         + (ab ? `<tr><td colspan="${3 + R.claves.length * 3}" style="padding:0 8px;background:var(--s2)">${detalleDia(d, R)}</td></tr>` : '');
     }).join('');
-    const tp = {}, te = {}; R.claves.forEach((k) => { tp[k] = 0; te[k] = 0; R.dias.filter((d) => d.conCrudo).forEach((d) => { tp[k] += d.prog[k]; te[k] += d.env[k]; }); });
+    const tp = {}, te = {}; R.claves.forEach((k) => { tp[k] = 0; te[k] = 0; R.dias.filter((d) => d.conCrudo).forEach((d) => { tp[k] += d.progC[k]; te[k] += d.env[k]; }); });
     return `<div class="tbox" style="max-height:70vh"><table class="tb" data-rz-no><thead><tr><th>Entrega</th><th class="r">Tiendas</th>${cab3(R.claves)}<th>Estado</th></tr></thead><tbody>${rows}
       <tr class="tot"><td>Total días con crudo</td><td></td>${R.claves.map((k) => trio(tp[k], te[k], true)).join('')}<td></td></tr></tbody></table></div>`;
   }
@@ -212,7 +248,7 @@
   function vistaTienda(R) {
     const por = {};
     R.dias.filter((d) => d.conCrudo).forEach((d) => {
-      d.filas.forEach((x) => { const o = por[x.suc] || (por[x.suc] = { suc: x.suc, codigo: x.codigo, cliente: x.cliente, ruta: x.ruta, rutaSis: x.rutaSis, prog: {}, env: {}, dias: 0, faltan: 0 });
+      d.filas.filter((x) => x.hay).forEach((x) => { const o = por[x.suc] || (por[x.suc] = { suc: x.suc, codigo: x.codigo, cliente: x.cliente, ruta: x.ruta, rutaSis: x.rutaSis, prog: {}, env: {}, dias: 0, faltan: 0 });
         o.dias++; if (R.claves.some((k) => x.prog[k]) && !R.claves.some((k) => x.env[k])) o.faltan++;
         R.claves.forEach((k) => { o.prog[k] = (o.prog[k] || 0) + x.prog[k]; o.env[k] = (o.env[k] || 0) + (x.env[k] || 0); }); });
       d.sinProg.forEach((x) => { const s = '— ' + x.cliente; const o = por[s] || (por[s] = { suc: '— no programada —', codigo: x.codigo, cliente: x.cliente, ruta: '', rutaSis: x.rutaSis, prog: {}, env: {}, dias: 0, faltan: 0, extra: true });
@@ -234,6 +270,17 @@
       </tbody></table></div>`;
   }
 
+  function vistaTurnos(R) {
+    const D = R.D, man = lee(MAN_T, {}), nom = {};
+    Object.values(D.cli || {}).forEach((x) => { if (x.r && x.rn) nom[x.r] = x.rn; });
+    const usadas = new Set(R.cands.map((c) => String(c.ruta || '')).filter(Boolean));
+    const rutas = [...new Set([...Object.keys(D.rutasT || {}), ...usadas, ...Object.keys(man)])].sort((a, b) => (usadas.has(b) ? 1 : 0) - (usadas.has(a) ? 1 : 0) || (+a) - (+b));
+    return `<p class="sub"><b>PM</b>: carga en la tarde y sale al día siguiente; se compara el crudo de la <b>fecha de carga</b> de la temporada. <b>AM</b>: carga y entrega el mismo día; se compara el crudo de la <b>fecha de entrega</b>. Se detecta del crudo (líneas verificadas antes de su fecha); corrígelo si hace falta.</p>
+      <div class="tbox" style="max-height:70vh"><table class="tb"><thead><tr><th class="r">Ruta</th><th>Nombre</th><th class="r">Líneas carga tarde</th><th class="r">Líneas mismo día</th><th>Detectado</th><th>Turno</th></tr></thead><tbody>
+      ${rutas.map((r) => { const x = (D.rutasT || {})[r], det = x ? (x[0] > x[1] ? 'PM' : 'AM') : '—'; return `<tr${usadas.has(r) ? '' : ' class="gr"'}><td class="r"><b>${esc(r)}</b></td><td>${esc(nom[r] || '')}${usadas.has(r) ? '' : ' <span class="gr">(sin tiendas de la cadena)</span>'}</td><td class="r">${x ? n0(x[0]) : ''}</td><td class="r">${x ? n0(x[1]) : ''}</td><td>${det}</td><td><select data-envturno="${esc(r)}" style="min-width:150px"><option value="">Automático (${det === '—' ? 'AM' : det})</option><option${man[r] === 'AM' ? ' selected' : ''}>AM</option><option${man[r] === 'PM' ? ' selected' : ''}>PM</option></select></td></tr>`; }).join('')}
+      </tbody></table></div>`;
+  }
+
   let ctx = null;
   function pintar(box, t, c) {
     ctx = c || ctx;
@@ -246,16 +293,16 @@
     box.innerHTML = `<div class="card">
       <div class="fila" style="margin-bottom:10px">
         <button class="btn" data-enva="cargar">Cargar crudo</button>
-        <div class="tabs" style="margin:0">${[['dia', 'Por día'], ['tienda', 'Por tienda'], ['mapa', 'Tiendas ↔ clientes' + (sinMapa ? ' (' + sinMapa + ')' : '')]].map(([v, n]) => `<button data-envv="${v}" aria-selected="${UI.vista === v}">${esc(n)}</button>`).join('')}</div>
+        <div class="tabs" style="margin:0">${[['dia', 'Por día'], ['tienda', 'Por tienda'], ['mapa', 'Tiendas ↔ clientes' + (sinMapa ? ' (' + sinMapa + ')' : '')], ['turnos', 'Rutas AM / PM']].map(([v, n]) => `<button data-envv="${v}" aria-selected="${UI.vista === v}">${esc(n)}</button>`).join('')}</div>
         <label class="muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-envtodas${UI.todas ? ' checked' : ''}> Todas las claves</label>
         <button class="btn sec" data-enva="excel"${R.corte ? '' : ' disabled'}>Descargar Excel</button>
         <span class="muted" style="margin-left:auto">${R.corte ? `Crudo del ${esc(T.corta(R.desde))} al ${esc(T.corta(R.corte))}${ult ? ' · último: ' + esc(ult.archivo) : ''}` : 'Sin crudo cargado'}</span>
         <input type="file" id="envArchivo" accept=".xlsx,.xls,.xlsm,.xlsb,.csv" multiple class="oculto">
       </div>
       ${sinMaestro ? '<div class="aviso">El maestro de clientes (Centro › DB › Clientes) no está cargado en este equipo: las tiendas se casan solo con los nombres del crudo.</div>' : ''}
-      <p class="sub">El crudo mensual, el semanal del sábado o el PM del día: un crudo nuevo reemplaza los días que trae. La fecha del crudo es la de entrega. Solo cuentan los pedidos "Normal" (no los Cambios). ${UI.todas ? 'Se comparan todas las claves de la temporada: las que no tienen programa propio también traen el pedido normal de la tienda, así que el enviado sale mayor.' : 'Se comparan las claves con programa propio de planta: <b>' + esc(R.claves.join(', ') || '—') + '</b> (MG4D cuenta como MG4).'}</p>
+      <p class="sub">El crudo mensual, el semanal del sábado o el PM del día: un crudo nuevo reemplaza los días que trae. Rutas PM: el crudo se compara con la <b>fecha de carga</b> de la temporada; rutas AM: con la <b>fecha de entrega</b> (ver Rutas AM / PM). Solo cuentan los pedidos "Normal" (no los Cambios). ${UI.todas ? 'Se comparan todas las claves de la temporada: las que no tienen programa propio también traen el pedido normal de la tienda, así que el enviado sale mayor.' : 'Se comparan las claves con programa propio de planta: <b>' + esc(R.claves.join(', ') || '—') + '</b> (MG4D cuenta como MG4).'}</p>
       ${R.corte ? kpis(R) : ''}
-      ${UI.vista === 'mapa' ? vistaMapa(R, t) : !R.corte ? '<div class="zona" data-enva="cargar"><b>Carga el crudo de despachos</b><br>Con las mismas columnas del crudo de bodega (Fecha, Cliente, Codigo Qsystems, Cantidad…).</div>' : UI.vista === 'tienda' ? vistaTienda(R) : vistaDia(R)}
+      ${UI.vista === 'turnos' ? vistaTurnos(R) : UI.vista === 'mapa' ? vistaMapa(R, t) : !R.corte ? '<div class="zona" data-enva="cargar"><b>Carga el crudo de despachos</b><br>Con las mismas columnas del crudo de bodega (Fecha, Cliente, Codigo Qsystems, Cantidad…).</div>' : UI.vista === 'tienda' ? vistaTienda(R) : vistaDia(R)}
     </div>`;
   }
 
@@ -263,11 +310,11 @@
     const T = window.RZTemp, R = comparar(t, T), wb = XLSX.utils.book_new();
     const cab = (pre) => pre.concat(R.claves.flatMap((k) => [k + ' PROG', k + ' ENVIADO', k + ' DIF']));
     const tri = (p, e, hay) => [p || 0, hay ? e || 0 : '', hay ? (e || 0) - (p || 0) : ''];
-    const a1 = [cab(['ENTREGA', 'TIENDAS'])].concat(R.dias.map((d) => [d.fecha, d.filas.length].concat(R.claves.flatMap((k) => tri(d.prog[k], d.env[k], d.conCrudo)))));
-    const a2 = [cab(['ENTREGA', 'TIENDA PEDIDO', 'CODIGO CROM', 'CLIENTE', 'VENDEDOR', 'RUTA SISTEMA'])];
+    const a1 = [cab(['ENTREGA', 'TIENDAS'])].concat(R.dias.map((d) => [d.fecha, d.filas.length].concat(R.claves.flatMap((k) => tri(d.progC[k], d.env[k], d.conCrudo)))));
+    const a2 = [cab(['ENTREGA', 'TIENDA PEDIDO', 'CODIGO CROM', 'CLIENTE', 'VENDEDOR', 'RUTA SISTEMA', 'TURNO', 'FECHA CRUDO'])];
     R.dias.forEach((d) => {
-      d.filas.forEach((x) => a2.push([d.fecha, x.suc, x.codigo, x.cliente, x.ruta, x.rutaSis].concat(R.claves.flatMap((k) => tri(x.prog[k], x.env[k], d.conCrudo && !!x.codigo)))));
-      d.sinProg.forEach((x) => a2.push([d.fecha, '— no programada —', x.codigo, x.cliente, '', x.rutaSis].concat(R.claves.flatMap((k) => tri(0, x.env[k], true)))));
+      d.filas.forEach((x) => a2.push([d.fecha, x.suc, x.codigo, x.cliente, x.ruta, x.rutaSis, x.codigo ? x.turno : '', x.codigo ? x.fCrudo : ''].concat(R.claves.flatMap((k) => tri(x.prog[k], x.env[k], x.hay)))));
+      d.sinProg.forEach((x) => a2.push([d.fecha, '— no programada —', x.codigo, x.cliente, '', x.rutaSis, x.turno, x.fCrudo].concat(R.claves.flatMap((k) => tri(0, x.env[k], true)))));
     });
     [[a1, 'Por día'], [a2, 'Por tienda y día']].forEach(([a, n]) => { const ws = XLSX.utils.aoa_to_sheet(a); ws['!cols'] = a[0].map((h) => ({ wch: Math.max(10, String(h).length + 2) })); XLSX.utils.book_append_sheet(wb, ws, n); });
     const h = new Date(), p = (n) => String(n).padStart(2, '0');
@@ -298,6 +345,7 @@
       }
       repintar(); return;
     }
+    if (t.dataset.envturno != null) { const m = lee(MAN_T, {}); if (t.value) m[t.dataset.envturno] = t.value; else delete m[t.dataset.envturno]; pon(MAN_T, m); repintar(); return; }
     if (t.matches('[data-envtodas]')) { UI.todas = t.checked; guardaUI(); repintar(); return; }
     if (t.dataset.envmapa != null) {
       const x = JSON.parse(JSON.stringify(ctx.temp())); x.params = x.params || {}; x.params.mapaCli = x.params.mapaCli || {};
