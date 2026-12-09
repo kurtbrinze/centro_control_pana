@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.4';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.5';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Rendimientos y capacidades · Centro de Control</title>
+<title>DB · Centro de Control</title>
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
 <script>(function(){var h=document.documentElement,t='oscuro';try{if(top!==self)h.classList.add('rz-en-centro')}catch(_){h.classList.add('rz-en-centro')}try{t=localStorage.getItem('rz.tema')||t}catch(_){}try{if(top!==self)t=top.localStorage.getItem('rz.tema')||t}catch(_){}function ap(x){h.setAttribute('data-tema',x)}window.rzTema=ap;ap(t);addEventListener('message',function(e){if(e.data&&e.data.tipo==='cc:tema'&&(e.data.tema==='claro'||e.data.tema==='oscuro')){try{localStorage.setItem('rz.tema',e.data.tema)}catch(_){}ap(e.data.tema)}})})();</script>
 <link rel="stylesheet" href="/tema/rinze-tema.css">
@@ -58,6 +58,14 @@ select{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border
 @media (max-width:820px){.dos{grid-template-columns:1fr}}
 .oculto{display:none}
 .muted{color:var(--tx3)}
+.mods{display:flex;gap:0;margin:4px 0 14px;border-bottom:1px solid var(--line)}
+.mods button{background:none;border:0;border-bottom:2px solid transparent;color:var(--tx2);padding:8px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;margin-bottom:-1px}
+.mods button[aria-selected=true]{color:var(--tx);border-bottom-color:var(--rz-act-ind,#E5E7EB)}
+button.kpi.kb{font:inherit;color:var(--tx);text-align:left;cursor:pointer;min-width:120px}
+button.kpi.kb:hover{border-color:var(--line2)}
+button.kpi.kb.on{border-color:var(--rz-act-ind,#E5E7EB);background:var(--rz-act,#262A32)}
+.tb select{min-width:110px}
+details summary{cursor:pointer}
 
 .btn.sec:hover:not(:disabled){background:var(--line2);color:var(--tx)}
 .wrap{max-width:none}
@@ -83,17 +91,41 @@ textarea.tx{width:100%;min-height:120px;background:var(--s2);color:var(--tx);bor
 </head>
 <body>
 <div class="wrap">
-  <h1>Rendimientos y capacidades</h1>
-  <p class="sub">Tabla madre de la panadería. Las apps del Centro de Control leen de aquí: se edita solo en este lugar.</p>
-  <div class="tabs" role="tablist">
-    <button data-tab="tabla" aria-selected="true">Tabla</button>
-    <button data-tab="prod" aria-selected="false">Comparar con Producción</button>
+  <h1>DB</h1>
+  <p class="sub">Maestros del Centro de Control. Todas las apps leen de aquí: cada maestro se edita solo en este lugar.</p>
+  <div class="mods" role="tablist">
+    <button data-mod="rend" aria-selected="true">Rendimientos y capacidades</button>
+    <button data-mod="clientes" aria-selected="false">Clientes</button>
   </div>
-  <section id="t-tabla"></section>
-  <section id="t-prod" class="oculto"></section>
+  <div id="m-rend">
+    <div class="tabs" role="tablist">
+      <button data-tab="tabla" aria-selected="true">Tabla</button>
+      <button data-tab="prod" aria-selected="false">Comparar con Producción</button>
+    </div>
+    <section id="t-tabla"></section>
+    <section id="t-prod" class="oculto"></section>
+  </div>
+  <div id="m-clientes" class="oculto"><section id="t-clientes"></section></div>
 </div>
 <script src="/documentos/xlsx.full.min.js"></script>
 <script src="/tema/rz-rend.js"></script>
+<script src="/tema/rz-clientes.js"></script>
 <script src="app.js"></script>
+<script src="clientes.js"></script>
+<script>
+(function(){
+  var pintado=false;
+  function ir(m){
+    document.querySelectorAll('[data-mod]').forEach(function(b){b.setAttribute('aria-selected',b.dataset.mod===m?'true':'false')});
+    document.getElementById('m-rend').classList.toggle('oculto',m!=='rend');
+    document.getElementById('m-clientes').classList.toggle('oculto',m!=='clientes');
+    if(m==='clientes'&&!pintado){pintado=true;window.DBClientes.pintar()}
+    try{localStorage.setItem('db.mod',m)}catch(_){}
+  }
+  document.addEventListener('click',function(e){var b=e.target.closest('[data-mod]');if(b)ir(b.dataset.mod)});
+  var m=(location.hash||'').replace('#','');if(m!=='clientes'&&m!=='rend'){try{m=localStorage.getItem('db.mod')||'rend'}catch(_){m='rend'}}
+  ir(m==='clientes'?'clientes':'rend');
+})();
+</script>
 </body>
 </html>

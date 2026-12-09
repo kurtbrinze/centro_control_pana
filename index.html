@@ -344,7 +344,7 @@ const RESPALDO = [
   {id:'unisuper',nombre:'UniSuper CD',corto:'UniSuper',descripcion:'Envío centralizado La Torre / UniSuper: crudo de la entrega, tiendas por clave y PDF de control de salida.',url:'/unisuper/',icono:'caja',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
   {id:'temporadas',nombre:'Temporadas',corto:'Temporadas',descripcion:'Pedidos especiales de temporada por cadena: importa el Excel, programa la producción, resúmenes por día y ruta y PDF del CEDI de la cadena.',url:'/temporadas/',icono:'temporada',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
   {id:'tendencias',nombre:'Tendencias',corto:'Tendencias',descripcion:'Historial de ventas desde 2021: fechas especiales y cuánto mueven la venta de cada código; ajusta el cálculo de Control Producción.',url:'/tendencias/',icono:'tendencia',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
-  {id:'rendimientos',nombre:'Rendimientos y capacidades',corto:'Rendimientos',descripcion:'Tabla madre de rendimientos por QQ y bolsas por parrilla que usan todas las apps.',url:'/rendimientos/',icono:'tabla',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
+  {id:'rendimientos',nombre:'DB',corto:'DB',descripcion:'Maestros del Centro de Control: rendimientos y capacidades, y clientes por cadena (código CROM, STR, formato, GLN, ruta).',url:'/rendimientos/',icono:'tabla',dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'},
   {id:'lotes',nombre:'Lotes y Vencimientos',corto:'Lotes',descripcion:'Lotes y fechas de vencimiento del mes, con sus impresiones.',url:'/lotes/',icono:'lotes',tarjeta:false,dispositivos:['Laptop'],hosting:'Vercel',modo:'embebida'}
 ];
 
@@ -494,7 +494,7 @@ const RESUMENES = {
   rendimientos(d){
     const st = (t, v) => `<div><small>${t}</small><b>${v}</b></div>`;
     const sin = d.sinCapacidad || [];
-    return `<div class="lst"><div class="sts">${st('Claves', num(d.claves, 0))}${st('Sin capacidad', num(sin.length, 0))}${st('Distintas a Producción', d.difProd == null ? '—' : num(d.difProd, 0))}</div>${sin.length ? `<div class="mini"><span>Sin bolsas x parrilla: ${esc(sin.join(', '))}</span></div>` : ''}</div>`;
+    return `<div class="lst"><div class="sts">${st('Claves', num(d.claves, 0))}${st('Sin capacidad', num(sin.length, 0))}${st('Distintas a Producción', d.difProd == null ? '—' : num(d.difProd, 0))}${st('Clientes', d.clientes ? num(d.clientes, 0) : '—')}</div>${d.cadenas && Object.keys(d.cadenas).length ? `<table class="tb"><thead><tr><th>Cadena</th><th class="r">Clientes</th></tr></thead><tbody>${Object.entries(d.cadenas).sort((a, b) => b[1] - a[1]).map(([c, n]) => `<tr><td class="k">${esc(c)}</td><td class="r">${num(n, 0)}</td></tr>`).join('')}</tbody></table>` : ''}${sin.length ? `<div class="mini"><span>Sin bolsas x parrilla: ${esc(sin.join(', '))}</span></div>` : ''}</div>`;
   },
   planillas(d){
     const L = d.ultimas || [];

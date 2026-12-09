@@ -23,10 +23,15 @@
     });
     R.guardar(limpio); publicar(); if (msg) toast(msg);
   }
+  function cliResumen() {
+    const C = window.RZClientes; if (!C) return {};
+    const cd = C.datos(), por = {}; cd.filas.forEach((f) => { por[f.cadena || 'Otros'] = (por[f.cadena || 'Otros'] || 0) + 1; });
+    return { clientes: cd.filas.length, cadenas: por, clientesEditado: cd.actualizado };
+  }
   function publicar() {
     const d = R.datos(), dif = comparar().filter((x) => x.estado !== 'ok').length;
     try { localStorage.setItem('cc.insight.rendimientos', JSON.stringify({ v: 1, app: 'rendimientos', actualizado: d.actualizado || new Date().toISOString(),
-      datos: { claves: d.filas.length, sinCapacidad: d.filas.filter((f) => !+f.bxp).map((f) => f.clave), editado: d.actualizado, difProd: dif } })); } catch (_) {}
+      datos: { claves: d.filas.length, sinCapacidad: d.filas.filter((f) => !+f.bxp).map((f) => f.clave), editado: d.actualizado, difProd: dif, ...cliResumen() } })); } catch (_) {}
   }
 
   /* ---------- Tabla ---------- */
