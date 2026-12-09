@@ -735,12 +735,57 @@
       return `<tr class="click" data-rruta="${esc(id)}" data-r="${esc(r)}"><td><span class="rs-car">${abierta ? '▾' : '▸'}</span> ${esc(r)} ${(tagsRuta(r) || []).map((t) => `<span class="pill a">${esc(t)}</span>`).join(' ')}</td><td class="r">${nTiendas(pr[r])}</td>${cs.map((c) => `<td class="r">${n0(q[c])}</td>`).join('')}<td class="r b">${n0(cs.reduce((a, c) => a + (q[c] || 0), 0))}</td></tr>${det}`;
     }).join('');
     return `<div class="card rsc"><div class="rs-h"><div class="tdh" style="margin:0">${color ? `<span class="sw" style="background:${color}"></span>` : ''}<div><h2 style="margin:0">${esc(titulo)}</h2>${sub ? `<p class="sub" style="margin:2px 0 0">${esc(sub)}</p>` : ''}</div></div>
-        <div class="fila" style="gap:4px"><button type="button" class="btn ghost mini" data-rnav="${esc(id)}" data-k="-1" aria-label="Día anterior"${d === '__todo' || iD <= 0 ? ' disabled' : ''}>‹</button><span class="rs-dia">${d === '__todo' ? 'Toda la temporada' : fLarga(d)}</span><button type="button" class="btn ghost mini" data-rnav="${esc(id)}" data-k="1" aria-label="Día siguiente"${d === '__todo' || iD >= dias.length - 1 ? ' disabled' : ''}>›</button></div></div>
+        <div class="fila" style="gap:4px"><button type="button" class="btn sec mini" data-rpdf="${esc(id)}" title="PDF para imprimir: rutas y ${esc(o.apLbl || 'rutas aparte')} por separado">Imprimir</button><button type="button" class="btn ghost mini" data-rnav="${esc(id)}" data-k="-1" aria-label="Día anterior"${d === '__todo' || iD <= 0 ? ' disabled' : ''}>‹</button><span class="rs-dia">${d === '__todo' ? 'Toda la temporada' : fLarga(d)}</span><button type="button" class="btn ghost mini" data-rnav="${esc(id)}" data-k="1" aria-label="Día siguiente"${d === '__todo' || iD >= dias.length - 1 ? ' disabled' : ''}>›</button></div></div>
       <div class="rs-dias">${dias.map(chip).join('')}${chip('__todo')}</div>
       <div class="kpis kp-mini">${cs.filter((c) => tot[c]).map((c) => `<div class="kpi"><small>${esc(c)}</small><b>${fmt(tot[c], 0)} u</b></div>`).join('')}<div class="kpi"><small>Total</small><b>${fmt(totU, 0)} u</b></div></div>
       ${rutas.length ? `<div class="tbox"><table class="tb"><thead><tr><th>Ruta</th><th class="r">Tiendas</th>${cs.map((c) => `<th class="r">${esc(c)}</th>`).join('')}<th class="r">Total u</th></tr></thead><tbody>${filas}
         <tr class="tot"><td>Total · ${rutas.length} rutas</td><td class="r">${nTiendas(L)}</td>${cs.map((c) => `<td class="r">${n0(tot[c])}</td>`).join('')}<td class="r">${fmt(totU, 0)}</td></tr></tbody></table></div>` : '<p class="muted">Sin carga ese día.</p>'}
       <p class="sub" style="margin:8px 0 0">Toca una ruta para ver sus tiendas${prodTxt && d !== '__todo' ? ' · ' + prodTxt(d) : ''}</p></div>`;
+  }
+  /* PDF para imprimir la carga de un día (o de cada día): primero las rutas sin las «aparte» (CEDI de la cadena,
+     p. ej. PARRAMOS) y en otra hoja las aparte; por ruta, sus tiendas con unidades por clave y el total. */
+  function pdfCarga(o) {
+    const { jsPDF } = window.jspdf, cs = o.cs.filter((c) => o.L0.some((l) => +(l.q || {})[c]));
+    const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: cs.length > 7 ? 'landscape' : 'portrait' });
+    const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), m = 36, rh = 15;
+    const wNum = Math.min(58, Math.max(42, (W - 2 * m - 230) / (cs.length + 1))), wTienda = W - 2 * m - wNum * (cs.length + 2);
+    const cw = [wTienda, wNum, ...cs.map(() => wNum), wNum];
+    let y = 0, primera = true;
+    const head = (tit, sub) => { if (!primera) doc.addPage(); primera = false; y = m + 6;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(20); doc.text(tit, m, y);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(90); doc.text(sub, m, y + 14); y += 28; enc(); };
+    const fila = (vals, op) => {
+      if (y + rh > H - m) { doc.addPage(); y = m; enc(); }
+      if (op.fondo) { doc.setFillColor(...op.fondo); doc.rect(m, y, cw.reduce((a, b) => a + b, 0), rh, 'F'); }
+      doc.setFont('helvetica', op.bold ? 'bold' : 'normal'); doc.setFontSize(op.fs || 9); doc.setTextColor(...(op.tx || [20, 20, 20]));
+      let x = m; vals.forEach((v, j) => { const s = v == null ? '' : String(v); if (j === 0) doc.text(doc.splitTextToSize(s, cw[0] - 6)[0] || '', x + (op.ind || 3), y + 10.5); else doc.text(s, x + cw[j] - 3, y + 10.5, { align: 'right' }); x += cw[j]; });
+      doc.setDrawColor(225); doc.line(m, y + rh, m + cw.reduce((a, b) => a + b, 0), y + rh); y += rh; };
+    const enc = () => fila(['Ruta / tienda', 'Tiendas', ...cs, 'Total'], { bold: true, fondo: [31, 41, 55], tx: [255, 255, 255] });
+    const n0 = (n) => (n ? Math.round(n).toLocaleString('en-US') : '');
+    const suma = (ls) => { const q = {}; ls.forEach((l) => cs.forEach((c) => { q[c] = (q[c] || 0) + (+(l.q || {})[c] || 0); })); return q; };
+    const tot = (q) => cs.reduce((a, c) => a + (q[c] || 0), 0);
+    const seccion = (ls) => {
+      const pr = {}; ls.forEach((l) => { (pr[l.ruta || '(sin ruta)'] = pr[l.ruta || '(sin ruta)'] || []).push(l); });
+      Object.keys(pr).sort((a, b) => a.localeCompare(b, 'es')).forEach((r) => {
+        const q = suma(pr[r]);
+        fila([r, new Set(pr[r].map((l) => l.suc)).size, ...cs.map((c) => n0(q[c])), n0(tot(q))], { bold: true, fondo: [232, 236, 241] });
+        const ps = {}; pr[r].forEach((l) => { const k = (l._tn ? l._tn + ' · ' : '') + l.suc; (ps[k] = ps[k] || []).push(l); });
+        Object.keys(ps).sort((a, b) => a.localeCompare(b, 'es')).forEach((k) => { const qq = suma(ps[k]); fila([k, '', ...cs.map((c) => n0(qq[c])), n0(tot(qq))], { ind: 14, fs: 8.5 }); });
+      });
+      const q = suma(ls); fila(['TOTAL · ' + Object.keys(pr).length + ' ruta' + (Object.keys(pr).length === 1 ? '' : 's'), new Set(ls.map((l) => l.suc)).size, ...cs.map((c) => n0(q[c])), n0(tot(q))], { bold: true, fondo: [255, 229, 153] });
+    };
+    const apN = [...o.ap].join(', ') || 'rutas aparte';
+    o.dias.forEach((f) => {
+      const L = o.L0.filter((l) => l.carga === f && cs.some((c) => +(l.q || {})[c]));
+      if (!L.length) return;
+      const sub = 'Carga ' + fLarga(f) + ' · entrega ' + T.corta(T.sumar(f, 1));
+      const norm = L.filter((l) => !o.ap.has(l.ruta)), ap = L.filter((l) => o.ap.has(l.ruta));
+      if (norm.length) { head(o.titulo + ' · Rutas' + (o.ap.size ? ' (sin ' + apN + ')' : ''), sub); seccion(norm); }
+      if (ap.length) { head(o.titulo + ' · ' + apN, sub); seccion(ap); }
+    });
+    if (primera) return toast('No hay carga ese día.');
+    const nombre = 'Carga ' + o.titulo.replace(/[\\/:*?"<>|]/g, '') + ' ' + (o.dias.length === 1 ? o.dias[0] : o.dias[0] + ' a ' + o.dias[o.dias.length - 1]) + '.pdf';
+    doc.save(nombre);
   }
   function pintarResumen() {
     const el = $('#t-resumen');
@@ -749,18 +794,29 @@
     act.forEach((t) => colorDe(t.id));
     const tags = (t) => (r) => [r === t.rutaCedi ? 'CEDI' : null, (t.rutasAparte || []).includes(r) ? 'aparte' : null].filter(Boolean);
     const sub = (t) => { const r = T.rango(t); return (t.cadena && t.nombre !== t.cadena ? t.nombre + ' · ' : '') + (r ? 'carga ' + T.corta(r.desde) + ' al ' + T.corta(r.hasta) + ' · ' : '') + new Set((t.lineas || []).map((l) => l.suc)).size + ' tiendas'; };
-    const cards = act.map((t) => tarjetaResumen({ id: t.id, titulo: t.cadena || t.nombre, sub: sub(t), color: colorDe(t.id), L0: t.lineas || [], cs: t.claves || [], tagsRuta: tags(t),
+    const apDe = (t) => new Set([...(t.rutasAparte || []), t.rutaCedi].filter(Boolean));
+    const cards = act.map((t) => tarjetaResumen({ apLbl: [...apDe(t)].join(', '), id: t.id, titulo: t.cadena || t.nombre, sub: sub(t), color: colorDe(t.id), L0: t.lineas || [], cs: t.claves || [], tagsRuta: tags(t),
       prodTxt: (f) => 'se produce ' + (T.desfase(t) === 1 ? 'el día anterior' : T.desfase(t) + ' días antes') + ' (' + T.corta(T.sumar(f, -T.desfase(t))) + ')' }));
     let total = '';
     if (act.length > 1) {
       const L0 = act.flatMap((t) => (t.lineas || []).map((l) => ({ ...l, _tn: t.cadena || t.nombre })));
       const cs = [...new Set(act.flatMap((t) => t.claves || []))];
-      total = tarjetaResumen({ id: '__total', titulo: 'Total de las ' + act.length + ' temporadas', sub: 'Suma lo que carga cada ruta en todas las temporadas', color: null, L0, cs,
+      total = tarjetaResumen({ apLbl: [...new Set(act.flatMap((t) => [...apDe(t)]))].join(', '), id: '__total', titulo: 'Total de las ' + act.length + ' temporadas', sub: 'Suma lo que carga cada ruta en todas las temporadas', color: null, L0, cs,
         tagsRuta: (r) => [...new Set(act.flatMap((t) => tags(t)(r)))] });
     }
     el.innerHTML = `<div class="rscards">${total}${cards.join('')}</div>`;
     const re = () => rzSinSaltos($('#t-resumen'), pintarResumen);
     el.onclick = (e) => {
+      const pd = e.target.closest('[data-rpdf]');
+      if (pd) {
+        const id = pd.dataset.rpdf, ts = id === '__total' ? act : act.filter((t) => t.id === id);
+        const L0 = ts.flatMap((t) => (t.lineas || []).map((l) => ({ ...l, _tn: id === '__total' ? (t.cadena || t.nombre) : '' })));
+        const dias = [...new Set(L0.map((l) => l.carga).filter(Boolean))].sort();
+        const d = dias.includes((UI.rDia || {})[id]) || (UI.rDia || {})[id] === '__todo' ? UI.rDia[id] : diaInicial(dias);
+        const ap = new Set(ts.flatMap((t) => [...apDe(t)]));
+        pdfCarga({ titulo: id === '__total' ? 'Total de las temporadas' : ((ts[0].cadena || ts[0].nombre) + (ts[0].cadena && ts[0].nombre !== ts[0].cadena ? ' · ' + ts[0].nombre : '')), L0, cs: [...new Set(ts.flatMap((t) => t.claves || []))], dias: d === '__todo' ? dias : [d], ap });
+        return;
+      }
       const a = e.target.closest('[data-rd],[data-rnav],[data-rruta]'); if (!a) return;
       UI.rDia = UI.rDia || {}; UI.rAb = UI.rAb || {};
       if (a.dataset.rd) { UI.rDia[a.dataset.rd] = a.dataset.f; }
