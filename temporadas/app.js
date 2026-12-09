@@ -458,7 +458,10 @@
      el inventario es uno (el producto es el mismo) y la capacidad es de la planta, por clave: una para lunes
      a viernes y otra para sábado y domingo, y si se marca, menos la producción normal de ese día.
      Dos productos lado a lado; al escribir solo se actualizan los números, nada brinca. */
-  const COLS_P = [['qq', 'QQ'], ['sug', 'Sug.'], ['libre', 'Cap. libre'], ['prod', 'Producido'], ['pedido', 'Carga'], ['oh', 'OH cierre'], ['falta', 'Falta'], ['edad', 'Edad'], ['venc', 'Vencido']];
+  const COLS_P = [['qq', 'QQ'], ['sug', 'Sug.'], ['libre', 'Cap. libre'], ['prod', 'Producido'], ['pedido', 'Carga'], ['oh', 'OH teórico'], ['real', 'OH real'], ['falta', 'Falta'], ['edad', 'Edad']];
+  /* OH real: el conteo de cierre del día. Lo escrito aquí (planta.ohReal) manda; si no, el INV PM que guardó
+     Control Producción ese día ('rz.prodHist', mismo origen dentro del Centro), que se ve en gris. */
+  const conteoProd = (c, f) => { try { const H = JSON.parse(localStorage.getItem('rz.prodHist') || 'null'); const x = H && H.dias && H.dias[f] && H.dias[f][c]; return x && x[5] != null ? +x[5] : null; } catch (_) { return null; } };
   const PT = () => T.planta();
   function panelesProg(t) {
     const prs = t.programadas || [], ops = [...prs, '__otras'];
@@ -602,7 +605,7 @@
   }
   function paneHTML(t, c, i, ops) {
     if (c === '__otras') return `<div class="card"><div class="fila" style="justify-content:space-between;margin-bottom:8px"><h2>Sin programa propio</h2>${selectorPane(c, i, ops)}</div>${otras(t)}</div>`;
-    const r = T.rango(t), em = T.edadMax(t, c), h = T.hoy(), prog = (t.prog || {})[c] || {};
+    const r = T.rango(t), em = T.edadMax(t, c), h = T.hoy(), prog = (t.prog || {})[c] || {}, ohR = (T.plantaCfg().ohReal || {})[c] || {};
     /* Mismas fechas en las dos mitades, para leerlas fila con fila. */
     const prs = t.programadas || [];
     const desde = [r ? T.sumar(r.desde, -Math.max(em, ...prs.map((x) => T.edadMax(t, x)))) : h, ...prs.flatMap((x) => Object.keys((t.prog || {})[x] || {}))].sort()[0], hasta = r ? r.hasta : desde;
@@ -618,8 +621,8 @@
       <div class="fila" style="margin:0 0 8px"><button class="btn sec mini" data-acc="sugH">Sugerido desde hoy</button><button class="btn sec mini" data-acc="sug">Sugerido completo</button><button class="btn sec mini" data-acc="limpiar">Limpiar</button></div>
       <div class="tbox tabla-dias" style="max-height:calc(100vh - 330px)"><table class="tb"><thead><tr><th>Día</th>${COLS_P.map(([, n]) => `<th class="r">${n}</th>`).join('')}</tr></thead><tbody>
         ${fs.map((f) => `<tr data-f="${f}" class="${f === h ? 'hoy' : ''}${T.produce(t, f) ? '' : ' sinp'}"><td title="${fLarga(f)}${T.produce(t, f) ? '' : ' · no se produce'}">${corta(f)}</td>
-          <td class="r"><input class="num" data-qq="${f}" inputmode="decimal" autocomplete="off" value="${prog[f] ? prog[f] : ''}"></td>${COLS_P.slice(1).map(([kk]) => `<td class="r" data-k="${kk}"></td>`).join('')}</tr>`).join('')}
-        <tr class="tot" data-tot><td>Total</td><td class="r" data-t="qq"></td><td class="r" data-t="sug"></td><td></td><td class="r" data-t="prod"></td><td class="r" data-t="pedido"></td><td class="r" data-t="sobra"></td><td class="r" data-t="falta"></td><td></td><td class="r" data-t="venc"></td></tr>
+          <td class="r"><input class="num" data-qq="${f}" inputmode="decimal" autocomplete="off" value="${prog[f] ? prog[f] : ''}"></td>${COLS_P.slice(1).map(([kk]) => kk === 'real' ? `<td class="r" data-k="real"><input class="num" data-ohr="${f}" inputmode="numeric" autocomplete="off" value="${ohR[f] != null ? ohR[f] : ''}"></td>` : `<td class="r" data-k="${kk}"></td>`).join('')}</tr>`).join('')}
+        <tr class="tot" data-tot><td>Total</td><td class="r" data-t="qq"></td><td class="r" data-t="sug"></td><td></td><td class="r" data-t="prod"></td><td class="r" data-t="pedido"></td><td class="r" data-t="sobra"></td><td></td><td class="r" data-t="falta"></td><td></td></tr>
       </tbody></table></div></div>`;
   }
   /* Recalcula y escribe solo los números del panel (no toca las casillas). */
@@ -650,11 +653,20 @@
       const inp = tr.querySelector('[data-qq]'), sobre = isFinite(cd.cap) && qq > cd.cap + 1e-9;
       if (inp) { inp.classList.toggle('sobreCap', sobre); inp.title = sobre ? 'Pasa la capacidad libre de ' + fmt(cd.cap, 1) + ' QQ' : ''; }
       pon(q('edad'), d.edad != null ? d.edad + ' d' : '', d.viejo ? 'warn b' : '');
-      pon(q('venc'), d.vencido ? fmt(d.vencido, 0) : '', d.vencido ? 'neg' : '');
+      const ir = tr.querySelector('[data-ohr]');
+      if (ir) {
+        const man = ((T.plantaCfg().ohReal || {})[c] || {})[f], cp = conteoProd(c, f), real = man != null ? man : cp;
+        if (document.activeElement !== ir) ir.value = man != null ? man : '';
+        ir.placeholder = cp != null ? fmt(cp, 0) : '';
+        const dif = real != null && d.oh != null ? real - d.oh : null;
+        ir.classList.toggle('difNeg', dif != null && dif < 0); ir.classList.toggle('difPos', dif != null && dif > 0);
+        ir.title = real == null ? 'Conteo de cierre del día (se llena solo con el INV PM de Control Producción)'
+          : `${man != null ? 'Escrito aquí' : 'Conteo de cierre de Control Producción'}: ${fmt(real, 0)}${cp != null && man != null ? ' · Producción contó ' + fmt(cp, 0) : ''} · OH teórico ${fmt(d.oh || 0, 0)} · diferencia ${dif > 0 ? '+' : ''}${fmt(dif, 0)}`;
+      }
     });
     const tt = (k) => box.querySelector(`[data-t="${k}"]`);
     pon(tt('qq'), fmt(S.tot.qq, 1)); pon(tt('sug'), fmt(Ss.tot.qq, 1)); pon(tt('prod'), fmt(S.tot.prod, 0)); pon(tt('pedido'), fmt(S.tot.pedido, 0));
-    pon(tt('falta'), fmt(S.tot.falta, 0), S.tot.falta ? 'neg' : ''); pon(tt('sobra'), fmt(S.tot.sobra, 0)); pon(tt('venc'), fmt(S.tot.vencido, 0));
+    pon(tt('falta'), fmt(S.tot.falta, 0), S.tot.falta ? 'neg' : ''); pon(tt('sobra'), fmt(S.tot.sobra, 0));
     const kpi = (k, v, cl) => `<div class="kpi"><small>${k}</small><b class="${cl || ''}">${v}</b></div>`;
     box.querySelector('[data-kpis]').innerHTML = kpi('QQ', fmt(S.tot.qq, 1)) + kpi('Pedido', fmt(S.tot.pedido, 0)) + kpi('Faltante', fmt(S.tot.falta, 0), S.tot.falta ? 'neg' : '') + kpi(S.minOH ? 'Sobrante (mín. ' + fmt(S.minOH, 0) + ')' : 'Sobrante', fmt(S.tot.sobra, 0), S.tot.sobra > (S.minOH || 0) + S.u * 3 ? 'warn' : '') + kpi('Vencido', fmt(S.tot.vencido, 0), S.tot.vencido ? 'neg' : '');
     const sf = Object.values(sug.falta).reduce((a, b) => a + b, 0);
@@ -686,6 +698,11 @@
       if (repintar) box.querySelectorAll('[data-qq]').forEach((inp) => { const v = m[inp.dataset.qq]; inp.value = v ? v : ''; });
       actualizarPane(box, c);
     };
+    box.querySelectorAll('[data-ohr]').forEach((inp) => { inp.onchange = () => {
+      propio = true;
+      try { T.setPlanta((pl) => { pl.ohReal = pl.ohReal || {}; const m = pl.ohReal[c] = pl.ohReal[c] || {}; const v = parseFloat(String(inp.value).replace(/,/g, '')); if (String(inp.value).trim() !== '' && isFinite(v)) m[inp.dataset.ohr] = v; else delete m[inp.dataset.ohr]; }); } finally { propio = false; }
+      actualizarPane(box, c);
+    }; });
     box.querySelectorAll('[data-qq]').forEach((inp) => { inp.onchange = () => setProg((m) => { const v = parseFloat(String(inp.value).replace(',', '.')); if (isFinite(v) && v > 0) m[inp.dataset.qq] = v; else delete m[inp.dataset.qq]; }); });
     const h = T.hoy();
     box.querySelector('[data-acc="sug"]').onclick = () => { const p = (T.plantaCfg().prog || {})[c] || {}; if (Object.keys(p).length && !confirm('¿Reemplazar todo el programa de ' + c + ' por el sugerido?')) return; const g = T.sugerir(PT(), c, null); setProg((m) => { Object.keys(m).forEach((k) => delete m[k]); Object.assign(m, g.prog); }, true); };
