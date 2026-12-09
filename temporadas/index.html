@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.16';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.17';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Temporadas · Centro de Control</title>
@@ -66,7 +66,7 @@ select{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border
 .tb td.c,.tb th.c{text-align:center}
 .tb td.b{font-weight:700}
 .tb tr.tot td{font-weight:700;background:var(--s2)}
-.tb td.gr{color:var(--tx3)}
+.tb td.gr,.gr{color:var(--tx3)}
 .aviso{border:1px solid var(--rz-warn-borde);background:var(--rz-warn-bg);color:var(--rz-warn);border-radius:10px;padding:8px 12px;font-size:13px;margin:0 0 10px}
 .aviso.r{border-color:var(--rz-crit-borde);background:var(--rz-crit-bg);color:var(--rz-crit)}
 input.num,input.tx{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border-radius:6px;padding:5px 8px;font:inherit;font-size:13px}
@@ -147,12 +147,14 @@ details.dia .in{padding:0 12px 12px}
     <button data-tab="todas" aria-selected="false">Todas las temporadas</button>
     <button data-tab="resumen" aria-selected="false">Resumen</button>
     <button data-tab="cedi" aria-selected="false">CEDI de la cadena</button>
+    <button data-tab="env" aria-selected="false">Programado vs enviado</button>
   </div>
   <section id="t-temp"></section>
   <section id="t-prog" class="oculto"></section>
   <section id="t-todas" class="oculto"></section>
   <section id="t-resumen" class="oculto"></section>
   <section id="t-cedi" class="oculto"></section>
+  <section id="t-env" class="oculto"></section>
 </div>
 <script src="/documentos/xlsx.full.min.js"></script>
 <script src="/lotes/jspdf.umd.min.js"></script>
@@ -161,6 +163,8 @@ details.dia .in{padding:0 12px 12px}
 <script src="/tema/rz-sinsaltos.js"></script>
 <script src="/tema/rz-flechas.js"></script>
 <script src="/unisuper/calc.js"></script>
+<script src="/tema/rz-clientes.js"></script>
+<script src="enviado.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

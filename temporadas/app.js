@@ -1039,7 +1039,8 @@
   }
 
   /* ---------- general ---------- */
-  const PINTA = { temp: pintarTemp, prog: pintarProg, todas: pintarTodas, resumen: pintarResumen, cedi: pintarCedi };
+  function pintarEnv() { window.TempEnviado.pintar($('#t-env'), temp(), { temp, toast, guardar, repintar: () => rzSinSaltos($('#t-env'), pintarEnv) }); }
+  const PINTA = { temp: pintarTemp, prog: pintarProg, todas: pintarTodas, resumen: pintarResumen, cedi: pintarCedi, env: pintarEnv };
   if (UI.tab === 'importar') UI.tab = 'temp';
   function pintar() {
     pintarSel();
@@ -1052,7 +1053,7 @@
   }
   $$('.tabs[role=tablist] button').forEach((b) => { b.onclick = () => { UI.tab = b.dataset.tab; guardaUI(); pintar(); }; });
   /* Cambios que llegan de otra pestaña o de la nube: se redibuja sin brincar. Los propios ya se pintaron. */
-  window.addEventListener('rz-temp-cambio', () => { if (propio) return; if (document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.closest('#t-prog,#t-temp')) return; pintar(); });
+  window.addEventListener('rz-temp-cambio', () => { if (propio) return; if (document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName) && document.activeElement.closest('#t-prog,#t-temp')) return; pintar(); });
   window.addEventListener('rz-temp', () => pintarSel());
   window.addEventListener('rz-rend-cambio', () => pintar());
   pintar();
