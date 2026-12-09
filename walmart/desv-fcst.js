@@ -268,34 +268,33 @@ window.DesvFcstWM = function (ctx) {
       S_.map((r) => [r.x.s, r.x.name, r.x.clave, r.x.i, ...r.ped, r.tot, r.cam, r.est]));
     await bajarLibro(wb, 'Analisis FCST catalogo vs app ' + W[0] + '-' + W[3] + '.xlsx');
   }
+  /* Sugerido en la plantilla del reporte (plantilla-catalogo-fcst.xlsx): CatalogoTAHONA con las columnas del
+     catálogo de Walmart (1W–3W con el sugerido), Ajuste FCST y Resumen por clave, tal cual su diseño. */
   async function xlsSug() {
     const D = datos(), R = F._sug || sugerido(D); if (!R || R.falta) return toast('Falta la historia del año pasado.');
-    const wb = new ExcelJS.Workbook(), head = F.cat.head;
-    const ws = wb.addWorksheet((F.cat.nombre.replace(/\.xlsx?$/i, '').replace(/^Sugerido_/i, '') || 'Catalogo').slice(0, 31));
-    ws.addRow(head).font = { bold: true };
-    const jw = ['_FCST_1W', '_FCST_2W', '_FCST_3W'].map((n) => head.findIndex((h) => h.toUpperCase() === n));
-    R.out.forEach((r) => { const v = r.x.raw.slice(); jw.forEach((j, k) => { if (j >= 0) v[j] = r.sug[k]; }); ws.addRow(v); });
-    jw.forEach((j) => { if (j < 0) return; ws.getColumn(j + 1).eachCell((c, n) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: n === 1 ? 'FFF9C98C' : 'FFFFF4E5' } }; if (n > 1) c.numFmt = '0.00'; }); });
-    ws.views = [{ state: 'frozen', ySplit: 1 }]; ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: head.length } };
-    const W = R.sem, fx = (h) => (/Sugerido|Ajuste|Venta prom/.test(h) ? '#,##0.00' : '#,##0');
-    hoja(wb, 'Ajuste FCST', 'Ajuste al FCST de Walmart · ' + W.join(', '), 'Ajuste = Sugerido − FCST del catálogo. Verde = subir; rojo = bajar.',
-      ['Tienda', 'Nombre', 'Item', 'Clave', 'Descripción', 'VNPK', 'Venta prom 5 sem', ...W.map((w) => 'Venta ' + (w - 100) + ' (año pasado)'), ...W.map((w) => 'FCST app ' + w), ...W.map((w) => 'FCST catálogo ' + w), ...W.map((w) => 'Sugerido ' + w), ...W.map((w) => 'Ajuste ' + w), 'Ajuste total', 'Ajuste cajas', 'Criterio'],
-      R.out.slice().sort((a, b) => String(a.x.clave).localeCompare(String(b.x.clave)) || a.x.s - b.x.s).map((r) => { const at = sum(r.aj, (v) => v); return [r.x.s, r.x.name, r.x.i, r.x.clave, r.x.desc, r.x.vnpk, r.x.v5, ...r.ly, ...[0, 1, 2].map((k) => r.x.a[k]), ...[0, 1, 2].map((k) => r.x.c[k]), ...r.sug, ...r.aj, at, Math.round(at / (r.x.vnpk || 1) * 10) / 10, r.crit]; }), fx);
-    const g = {}; R.out.forEach((r) => { const o = g[r.x.clave] || (g[r.x.clave] = { d: r.x.desc, n: 0, v5: 0, ly: [0, 0, 0], c: [0, 0, 0], s: [0, 0, 0] }); o.n++; o.v5 += r.x.v5; for (let j = 0; j < 3; j++) { o.ly[j] += r.ly[j]; o.c[j] += r.x.c[j]; o.s[j] += r.sug[j]; } });
-    const rows = Object.entries(g).map(([k, o]) => [k, o.d, o.n, o.v5, ...o.ly, ...o.c, ...o.s, ...[0, 1, 2].map((j) => o.s[j] - o.c[j]), sum(o.s, (v) => v) - sum(o.c, (v) => v)]).sort((a, b) => Math.abs(b[b.length - 1]) - Math.abs(a[a.length - 1]));
-    rows.push(['TOTAL', '', R.out.length, ...Array.from({ length: rows[0].length - 3 }, (_, j) => sum(rows, (r) => r[j + 3]))]);
-    const rs = hoja(wb, 'Resumen por clave', 'Resumen del ajuste por clave', 'La última fila es el total.', ['Clave', 'Descripción', 'Tiendas', 'Venta prom 5 sem', ...W.map((w) => 'Venta ' + (w - 100)), ...W.map((w) => 'Catálogo ' + w), ...W.map((w) => 'Sugerido ' + w), ...W.map((w) => 'Ajuste ' + w), 'Ajuste total'], rows);
-    rs.lastRow.font = { bold: true };
-    const P = F.par, cr = wb.addWorksheet('Criterio');
-    cr.addRow(['Cómo se calculó el sugerido']).font = { bold: true, size: 14 }; cr.addRow([]);
-    [['Venta esperada', 'Venta promedio de 5 semanas × índice de temporada del año pasado: venta de la semana ' + W.map((w) => w - 100).join(', ') + ' ÷ promedio de ' + R.baseW[0] + '–' + R.baseW[R.baseW.length - 1] + '.'],
-      ['Índice', P.mezcla + ' % el de la propia tienda×item (si vendió ≥ 3 u. por semana) y el resto el del item en todas las tiendas.'],
-      [String(W[0]), '× ' + P.f1 + ' + ' + P.pre + ' % del alza de la semana siguiente' + (P.piso1 ? '; nunca menos que el catálogo.' : '.')],
-      [String(W[1]), '× ' + P.f2 + '.'], [String(W[2]), '× ' + P.f3 + '.'],
-      ['Sin historia', 'Sin venta este año ni el pasado: se deja el catálogo.'], ['Sin cambio', 'TW y las semanas 4W y 5W quedan como el catálogo.']]
-      .forEach(([a, b]) => { const r = cr.addRow([a, b]); r.getCell(1).font = { bold: true }; r.getCell(2).alignment = { wrapText: true }; });
-    cr.getColumn(1).width = 18; cr.getColumn(2).width = 100;
-    await bajarLibro(wb, 'Sugerido_' + F.cat.nombre.replace(/^Sugerido_/i, '').replace(/\.xls$/i, '.xlsx'));
+    if (!window.JSZip) await ctx.cargarJS('jszip.min.js', 'JSZip');
+    await ctx.cargarJS('plantilla-catfc.js', 'PlantillaCatFC');
+    const resp = await fetch('plantilla-catalogo-fcst.xlsx', { cache: 'no-cache' }); if (!resp.ok) throw new Error('No encontré la plantilla del reporte.');
+    const W = R.sem, r2 = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100), sumA = (a) => a.reduce((t, v) => t + (v || 0), 0);
+    const it = (S.params && S.params.items) || {}, cidDe = (clave) => { const k = String(clave || '').replace(/ CD$/, ''); return (it[k] && it[k].cid) || null; };
+    const cHead = F.cat.head.map((h) => h.toUpperCase());
+    const tplHead = ['ITEM', 'DESCRIPCION_COMPLETA', 'TIENDA', 'NOMBRE', 'VNPK_QTY', '_VTA_LW5_UNI', '_VTA_LW4_UNI', '_VTA_LW3_UNI', '_VTA_LW2_UNI', '_VTA_LW1_UNI', '_OH', '_IT', '_IW', '_OO', '_GRSO', '_FCST_TW', '_FCST_1W', '_FCST_2W', '_FCST_3W', '_FCST_4W', '_FCST_5W'];
+    const sugIx = { _FCST_1W: 0, _FCST_2W: 1, _FCST_3W: 2 };
+    const cat = R.out.map((r) => tplHead.map((h) => (h in sugIx ? r.sug[sugIx[h]] : (() => { const j = cHead.indexOf(h); const v = j >= 0 ? r.x.raw[j] : null; return typeof v === 'number' ? r2(v) : v; })())));
+    const aj = R.out.slice().sort((a, b) => String(a.x.clave).localeCompare(String(b.x.clave)) || a.x.s - b.x.s).map((r) => { const at = sumA(r.aj);
+      return [r.x.s, r.x.name, r.x.i, r.x.clave, cidDe(r.x.clave), r.x.desc, r.x.vnpk, r2(r.x.v5), ...r.ly.map(r2), ...[0, 1, 2].map((k) => r2(r.x.a[k])), ...[0, 1, 2].map((k) => r2(r.x.c[k])), ...r.sug.map(r2), ...r.aj.map(r2), r2(at), Math.round(at / (r.x.vnpk || 1)), r.crit]; });
+    const g = {}; R.out.forEach((r) => { const o = g[r.x.clave] || (g[r.x.clave] = { d: r.x.desc, n: 0, v5: 0, ly: [0, 0, 0], a: [0, 0, 0], c: [0, 0, 0], s: [0, 0, 0] }); o.n++; o.v5 += r.x.v5; for (let j = 0; j < 3; j++) { o.ly[j] += r.ly[j]; o.a[j] += r.x.a[j] || 0; o.c[j] += r.x.c[j]; o.s[j] += r.sug[j]; } });
+    const res = Object.entries(g).map(([k, o]) => [k, o.d, o.n, o.v5, ...o.ly, ...o.a, ...o.c, ...o.s, ...[0, 1, 2].map((j) => o.s[j] - o.c[j]), sumA(o.s) - sumA(o.c)]).sort((a, b) => Math.abs(b[b.length - 1]) - Math.abs(a[a.length - 1]));
+    res.push(['TOTAL', '', R.out.length, ...Array.from({ length: res[0].length - 3 }, (_, j) => res.reduce((t, r) => t + (r[j + 3] || 0), 0))]);
+    const resR = res.map((r) => r.map((v) => (typeof v === 'number' ? Math.round(v) : v)));
+    const ly = W.map((w) => `Venta ${w - 100} (${String(w - 100).slice(0, 4)})`), sem = (t) => W.map((w) => t + ' ' + w);
+    const titulo = 'Ajuste al FCST de Walmart · semanas ' + W[0] + ', ' + W[1] + ' y ' + W[2] + ' (tienda × item)';
+    const blob = await PlantillaCatFC.llenar(JSZip, await resp.arrayBuffer(), [
+      { nombre: 'CatalogoTAHONA', filaEnc: 1, enc: null, filas: cat },
+      { nombre: 'Ajuste FCST', filaEnc: 3, titulo, enc: ['Tienda', 'Nombre', 'Item', 'Clave', 'CID', 'Descripción', 'VNPK', 'Venta prom 5 sem', ...ly, ...sem('FCST RL'), ...sem('FCST catálogo'), ...sem('Sugerido'), ...sem('Ajuste'), 'Ajuste total', 'Ajuste cajas total', 'Criterio'], filas: aj },
+      { nombre: 'Resumen por clave', filaEnc: 3, enc: ['Clave', 'Descripción', 'Tiendas', 'Venta prom 5 sem', ...ly, ...sem('FCST app'), ...sem('FCST catálogo'), ...sem('Sugerido'), ...sem('Ajuste'), 'Ajuste total'], filas: resR },
+    ]);
+    descargar(blob, 'Sugerido_' + F.cat.nombre.replace(/^Sugerido_/i, '').replace(/\.xls$/i, '.xlsx'));
   }
 
   /* ---------- eventos (los llama desv.js) ---------- */
@@ -306,7 +305,8 @@ window.DesvFcstWM = function (ctx) {
     try {
       if (a === 'leerSol') await leerSolicitud();
       else if (a === 'pngZip') await pngZip();
-      else { await ctx.cargarJS('exceljs.min.js', 'ExcelJS'); if (a === 'xlsAnalisis') await xlsAnalisis(); else if (a === 'xlsSug') await xlsSug(); }
+      else if (a === 'xlsSug') await xlsSug();
+      else { await ctx.cargarJS('exceljs.min.js', 'ExcelJS'); if (a === 'xlsAnalisis') await xlsAnalisis(); }
     } catch (err) { busy(false); toast('No se pudo: ' + (err.message || err)); }
     return true;
   }
