@@ -108,6 +108,7 @@
         <p class="sub">Las rutas marcadas aparecen en la Agenda el <b>día de carga</b>, en «Por programar», para que no se te olvide programarlas.</p>
         <div class="chips">${rts.map((x) => `<label class="chip${(t.agendaRutas || []).includes(x) ? ' on' : ''}"><input type="checkbox" data-agenda="${esc(x)}"${(t.agendaRutas || []).includes(x) ? ' checked' : ''}>${esc(x)}</label>`).join('') || '<span class="muted">Sin rutas todavía.</span>'}</div>
       </div>
+      ${tarjetaDespachos(t)}
       <div class="card"><div class="fila"><button class="btn sec" id="btnBorrar">Borrar esta temporada</button><span class="muted">Borra sus pedidos y su programa en todos los equipos.</span></div></div>`;
     // Importar Excel va dentro de la temporada: arriba si todavía no tiene pedido, al final si ya lo tiene.
     const ib = document.createElement('div'); ib.id = 'impBox';
@@ -123,7 +124,98 @@
     $$('[data-p]', el).forEach((i) => { i.onchange = () => cambia((x) => { const k = i.dataset.p, c = i.dataset.c; x.params[k] = x.params[k] || {}; const v = parseFloat(i.value); if (isFinite(v) && v > 0) x.params[k][c] = v; else delete x.params[k][c]; }); });
     $$('[data-agenda]', el).forEach((i) => { i.onchange = () => cambia((x) => { const s = new Set(x.agendaRutas || []); if (i.checked) s.add(i.dataset.agenda); else s.delete(i.dataset.agenda); x.agendaRutas = [...s]; }); });
     $$('[data-aparte]', el).forEach((i) => { i.onchange = () => cambia((x) => { const s = new Set(x.rutasAparte || []); if (i.checked) s.add(i.dataset.aparte); else s.delete(i.dataset.aparte); x.rutasAparte = [...s]; }); });
+    enlazarDespachos(el);
     $('#btnBorrar').onclick = () => { if (confirm('¿Borrar la temporada «' + (t.nombre || '') + '» con sus pedidos y su programa?')) { T.borrar(t.id); UI.sel = null; guardaUI(); pintar(); } };
+  }
+
+  /* ---------- Despachos: mover fechas y editar cantidades en el app ----------
+     Cada línea (tienda × entrega) guarda su valor original del Excel en `orig` la primera vez que se cambia,
+     con `movido` y/o `editado`. La carga siempre queda un día antes de la entrega (sigue la producción).
+     Al actualizar con un Excel nuevo se pueden conservar estos cambios. */
+  const lkey = (l) => normH(l.suc) + '|' + (l.orig ? l.orig.entrega : l.entrega);
+  function tarjetaDespachos(t) {
+    const L = t.lineas || [], cs = t.claves || [];
+    if (!L.length) return '';
+    UI.dAb = UI.dAb || {};
+    const porE = {}; L.forEach((l, i) => { (porE[l.entrega] = porE[l.entrega] || []).push(i); });
+    const sumQ = (ix) => { const q = {}; ix.forEach((i) => Object.entries(L[i].q || {}).forEach(([c, n]) => { q[c] = (q[c] || 0) + (+n || 0); })); return q; };
+    const cambios = L.filter((l) => l.orig).length, hoy = T.hoy();
+    const fechas = Object.keys(porE).sort();
+    const cuerpo = fechas.map((f) => {
+      const ix = porE[f], abiertaF = UI.dAb['f|' + f] ?? (f >= hoy && f <= T.sumar(hoy, 7));
+      const porR = {}; ix.forEach((i) => { (porR[L[i].ruta || '(sin ruta)'] = porR[L[i].ruta || '(sin ruta)'] || []).push(i); });
+      const qF = sumQ(ix);
+      const rutas = Object.keys(porR).sort((a, b) => a.localeCompare(b, 'es')).map((r) => {
+        const ir = porR[r], q = sumQ(ir), ab = !!UI.dAb['r|' + f + '|' + r], ed = ir.some((i) => L[i].orig);
+        const tiendas = ab ? ir.slice().sort((a, b) => String(L[a].suc).localeCompare(String(L[b].suc), 'es')).map((i) => { const l = L[i];
+          const marca = l.orig ? `<span class="pill a" title="Original: entrega ${T.corta(l.orig.entrega)}${Object.keys(l.orig.q || {}).length ? ' · ' + cs.filter((c) => (l.orig.q || {})[c]).map((c) => c + ' ' + fmt(l.orig.q[c], 0)).join(', ') : ''}">${l.movido ? 'movido del ' + T.corta(l.orig.entrega) : 'editado'}</span>` : '';
+          return `<tr class="dsp-t"><td>${esc(l.suc)} ${marca}</td><td></td>${cs.map((c) => `<td class="r"><input class="num dsp-q" inputmode="numeric" data-dq="${i}" data-c="${esc(c)}" value="${(l.q || {})[c] ? +l.q[c] : ''}" aria-label="${esc(c)} ${esc(l.suc)}"></td>`).join('')}<td class="r b">${fmt(cs.reduce((a, c) => a + (+(l.q || {})[c] || 0), 0), 0)}</td>
+            <td class="r nowrap"><button class="btn sec mini" data-dmov="t" data-i="${i}">Mover</button>${l.orig ? ` <button class="btn sec mini" data-dund="${i}" title="Volver a lo del Excel">↺</button>` : ''}</td></tr>`; }).join('') : '';
+        return `<tr class="dsp-r"><td><button class="lnk" data-dab="r|${esc(f)}|${esc(r)}">${ab ? '▾' : '▸'} ${esc(r)}</button>${ed ? ' <span class="pill a">con cambios</span>' : ''}</td><td class="r">${ir.length}</td>${cs.map((c) => `<td class="r">${q[c] ? fmt(q[c], 0) : ''}</td>`).join('')}<td class="r b">${fmt(cs.reduce((a, c) => a + (q[c] || 0), 0), 0)}</td>
+          <td class="r"><button class="btn sec mini" data-dmov="r" data-f="${esc(f)}" data-r="${esc(r)}">Mover ruta</button></td></tr>${tiendas}`;
+      }).join('');
+      return `<details class="dsp-dia" ${abiertaF ? 'open' : ''} data-dabf="${esc(f)}"><summary><b>Entrega ${T.corta(f)}</b> <span class="muted">· carga ${T.corta(T.sumar(f, -1))} · ${Object.keys(porR).length} ruta${Object.keys(porR).length === 1 ? '' : 's'} · ${ix.length} tienda${ix.length === 1 ? '' : 's'} · ${cs.filter((c) => qF[c]).map((c) => c + ' ' + fmt(qF[c], 0)).join(' · ')}</span></summary>
+        <div class="tbox" style="margin-top:8px"><table class="tb"><thead><tr><th>Ruta / tienda</th><th class="r">Tiendas</th>${cs.map((c) => `<th class="r">${esc(c)}</th>`).join('')}<th class="r">Total</th><th></th></tr></thead><tbody>${rutas}</tbody></table></div></details>`;
+    }).join('');
+    return `<div class="card" id="dspCard"><h2>Despachos</h2>
+      <p class="sub">Para adelantar o atrasar un despacho usa <b>Mover</b> (toda la ruta de un día o una tienda): eliges la nueva entrega y la carga queda un día antes. Las cantidades se editan en la tabla de cada ruta. Lo cambiado queda marcado y con ↺ vuelve a lo del Excel.${cambios ? ` <b>${cambios} línea${cambios === 1 ? '' : 's'} con cambios hechos en el app.</b>` : ''}</p>${cuerpo}</div>`;
+  }
+  function editarLineas(fn) { const x = JSON.parse(JSON.stringify(temp())); fn(x); guardar(x); rzSinSaltos($('#t-temp'), pintarTemp); publicar(); }
+  const guardaOrig = (l) => { if (!l.orig) l.orig = { entrega: l.entrega, carga: l.carga, q: { ...(l.q || {}) } }; };
+  function enlazarDespachos(el) {
+    el.addEventListener('toggle', (e) => { const d = e.target; if (d.matches && d.matches('[data-dabf]')) { UI.dAb = UI.dAb || {}; UI.dAb['f|' + d.dataset.dabf] = d.open; guardaUI(); } }, true);
+    $$('[data-dab]', el).forEach((b) => { b.onclick = () => { UI.dAb = UI.dAb || {}; UI.dAb[b.dataset.dab] = !UI.dAb[b.dataset.dab]; guardaUI(); rzSinSaltos($('#t-temp'), pintarTemp); }; });
+    $$('[data-dq]', el).forEach((i) => { i.onchange = () => { const n = Math.max(0, Math.round(parseFloat(String(i.value).replace(/,/g, '')) || 0));
+      editarLineas((x) => { const l = x.lineas[+i.dataset.dq]; guardaOrig(l); l.q = { ...(l.q || {}) }; if (n) l.q[i.dataset.c] = n; else delete l.q[i.dataset.c];
+        l.editado = JSON.stringify(Object.entries(l.q).filter(([, v]) => v).sort()) !== JSON.stringify(Object.entries(l.orig.q || {}).filter(([, v]) => v).sort());
+        if (!l.editado && !l.movido) { delete l.orig; delete l.editado; } }); }; });
+    $$('[data-dund]', el).forEach((b) => { b.onclick = () => editarLineas((x) => { const l = x.lineas[+b.dataset.dund]; if (!l.orig) return; l.entrega = l.orig.entrega; l.carga = l.orig.carga; l.q = { ...l.orig.q }; delete l.orig; delete l.movido; delete l.editado; }); });
+    $$('[data-dmov]', el).forEach((b) => { b.onclick = () => {
+      const t = temp(), L = t.lineas || [];
+      const ix = b.dataset.dmov === 't' ? [+b.dataset.i] : L.map((l, i) => i).filter((i) => L[i].entrega === b.dataset.f && (L[i].ruta || '(sin ruta)') === b.dataset.r);
+      moverDialogo(t, ix, b.dataset.dmov === 't' ? L[ix[0]].suc : (/^ruta\b/i.test(b.dataset.r) ? b.dataset.r : 'Ruta ' + b.dataset.r));
+    }; });
+  }
+  function moverDialogo(t, ix, titulo) {
+    const L = t.lineas, cs = t.claves || [], ent0 = L[ix[0]].entrega;
+    const q = {}; ix.forEach((i) => Object.entries(L[i].q || {}).forEach(([c, n]) => { q[c] = (q[c] || 0) + (+n || 0); }));
+    const v = document.createElement('div'); v.className = 'tp-modal';
+    v.innerHTML = `<div class="tp-caja" role="dialog" aria-modal="true" aria-labelledby="tpMT"><h2 id="tpMT">Mover ${esc(titulo)}</h2>
+      <p class="sub" style="margin:0">${ix.length} tienda${ix.length === 1 ? '' : 's'} · entrega ${T.corta(ent0)} (carga ${T.corta(T.sumar(ent0, -1))}) · ${cs.filter((c) => q[c]).map((c) => c + ' ' + fmt(q[c], 0)).join(' · ')}</p>
+      <label class="campo" style="margin-top:12px">Nueva fecha de entrega<input type="date" id="tpMF" value="${ent0}"></label>
+      <div id="tpMI" class="sub" style="min-height:44px;margin-top:8px"></div>
+      <div class="fila" style="justify-content:flex-end"><button class="btn sec" id="tpMNo">Cancelar</button><button class="btn" id="tpMSi" disabled>Mover</button></div></div>`;
+    document.body.appendChild(v);
+    const info = () => {
+      const f = $('#tpMF', v).value, ok = /^\d{4}-\d{2}-\d{2}$/.test(f) && f !== ent0; $('#tpMSi', v).disabled = !ok;
+      if (!ok) { $('#tpMI', v).innerHTML = f === ent0 ? 'Elige una fecha distinta.' : ''; return; }
+      const carga = T.sumar(f, -1), prod = T.sumar(carga, -(T.desfase ? +T.desfase(t) || 1 : 1));
+      const otras = (T.todas ? T.todas() : [t]).flatMap((x) => (x.lineas || [])).filter((l) => l.carga === carga);
+      const ya = {}; otras.forEach((l) => Object.entries(l.q || {}).forEach(([c, n]) => { ya[c] = (ya[c] || 0) + (+n || 0); }));
+      $('#tpMI', v).innerHTML = `Entrega <b>${T.corta(f)}</b> · carga <b>${T.corta(carga)}</b> · se produce el ${T.corta(prod)}.<br>Carga de ese día con el cambio: ${cs.filter((c) => q[c]).map((c) => `${esc(c)} ${fmt(ya[c] || 0, 0)} → <b>${fmt((ya[c] || 0) + q[c], 0)}</b>`).join(' · ')}`
+        + (prod < T.hoy() ? `<div class="aviso" style="margin-top:6px">El día de producción (${T.corta(prod)}) ya pasó: sale del inventario o hay que producirlo antes.</div>` : '');
+    };
+    const cerrar = () => { v.remove(); document.removeEventListener('keydown', tecla); };
+    const tecla = (e) => { if (e.key === 'Escape') cerrar(); };
+    document.addEventListener('keydown', tecla);
+    $('#tpMF', v).oninput = info; $('#tpMF', v).onchange = info; info();
+    $('#tpMNo', v).onclick = cerrar; v.onclick = (e) => { if (e.target === v) cerrar(); };
+    $('#tpMSi', v).onclick = () => { const f = $('#tpMF', v).value; cerrar();
+      UI.dAb = UI.dAb || {}; UI.dAb['f|' + f] = true; guardaUI();
+      editarLineas((x) => ix.forEach((i) => { const l = x.lineas[i]; guardaOrig(l); l.entrega = f; l.carga = T.sumar(f, -1); l.movido = l.entrega !== l.orig.entrega; if (!l.movido && !l.editado) { delete l.orig; delete l.movido; } }));
+      toast(titulo + ': entrega ' + T.corta(f) + ', carga ' + T.corta(T.sumar(f, -1)) + '. El programa de planta ya toma la fecha nueva.'); };
+    setTimeout(() => $('#tpMF', v).focus({ preventScroll: true }), 0);
+  }
+  /* Al actualizar con un Excel nuevo: aplica sobre él los cambios hechos en el app (por tienda y entrega original). */
+  function conservarCambios(viejas, nuevas) {
+    const man = new Map(); (viejas || []).filter((l) => l.orig).forEach((l) => man.set(lkey(l), l));
+    let n = 0;
+    const out = nuevas.map((l) => { const m = man.get(normH(l.suc) + '|' + l.entrega); if (!m) return l; n++;
+      const x = { ...l, orig: { entrega: l.entrega, carga: l.carga, q: { ...(l.q || {}) } } };
+      if (m.movido) { x.entrega = m.entrega; x.carga = m.carga; x.movido = true; }
+      if (m.editado) { x.q = { ...m.q }; x.editado = true; }
+      return x; });
+    return { out, n };
   }
 
   /* ---------- pestaña Importar ---------- */
@@ -282,7 +374,7 @@
         return;
       }
       const t = JSON.parse(JSON.stringify(T.porId(d)));
-      if ((t.lineas || []).length) { verDiferencias(t, L, () => guardarImport(t, true)); return; }
+      if ((t.lineas || []).length) { verDiferencias(t, L, (keep) => { if (keep) { const r = conservarCambios(t.lineas, L); L.splice(0, L.length, ...r.out); } guardarImport(t, true); }); return; }
       guardarImport(t);
     };
     function guardarImport(t, actualiza) {
@@ -341,13 +433,14 @@
         ${D.porDia.map((x) => `<tr><td>${T.corta(x.f)}</td><td>${esc(x.c)}</td><td class="r">${fmt(x.a, 0)}</td><td class="r">${fmt(x.b, 0)}</td><td class="r">${sg(x.b - x.a)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
       ${D.filas.length ? `<details${D.filas.length <= 15 ? ' open' : ''}><summary>Tiendas con cambios (${D.filas.length})</summary><div class="tbox" style="max-height:260px;margin-top:6px"><table class="tb"><thead><tr><th>Tienda</th><th>Entrega</th><th></th><th>Qué cambia</th></tr></thead><tbody>
         ${D.filas.map((x) => `<tr><td>${esc(x.o.suc)}</td><td>${T.corta(x.o.entrega)}</td><td><span class="pill ${ETQ[x.tipo][0]}">${ETQ[x.tipo][1]}</span></td><td>${esc(x.det)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+      ${(t.lineas || []).some((l) => l.orig) ? `<label class="aviso" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="tpDKeep" checked> Conservar los ${(t.lineas || []).filter((l) => l.orig).length} cambios hechos en el app (fechas movidas y cantidades editadas) sobre el Excel nuevo</label>` : ''}
       <div class="fila" style="justify-content:flex-end"><button class="btn sec" id="tpDNo">Cancelar</button><button class="btn" id="tpDSi">Aplicar actualización</button></div></div>`;
     document.body.appendChild(v);
     const cerrar = () => { v.remove(); document.removeEventListener('keydown', tecla); };
     const tecla = (e) => { if (e.key === 'Escape') cerrar(); };
     document.addEventListener('keydown', tecla);
     $('#tpDNo', v).onclick = cerrar;
-    $('#tpDSi', v).onclick = () => { cerrar(); aplicar(); };
+    $('#tpDSi', v).onclick = () => { const keep = $('#tpDKeep', v) ? $('#tpDKeep', v).checked : false; cerrar(); aplicar(keep); };
     v.onclick = (e) => { if (e.target === v) cerrar(); };
     setTimeout(() => $('#tpDSi', v).focus({ preventScroll: true }), 0);
   }
