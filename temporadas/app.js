@@ -794,12 +794,12 @@
       return `<tr class="click" data-rruta="${esc(id)}" data-r="${esc(r)}"><td><span class="rs-car">${abierta ? '▾' : '▸'}</span> ${esc(r)} ${(tagsRuta(r) || []).map((t) => `<span class="pill a">${esc(t)}</span>`).join(' ')}</td><td class="r">${nTiendas(pr[r])}</td>${cs.map((c) => `<td class="r">${n0(q[c])}</td>`).join('')}<td class="r b">${n0(cs.reduce((a, c) => a + (q[c] || 0), 0))}</td></tr>${det}`;
     }).join('');
     return `<div class="card rsc"><div class="rs-h"><div class="tdh" style="margin:0">${color ? `<span class="sw" style="background:${color}"></span>` : ''}<div><h2 style="margin:0">${esc(titulo)}</h2>${sub ? `<p class="sub" style="margin:2px 0 0">${esc(sub)}</p>` : ''}</div></div>
-        <div class="fila" style="gap:4px"><button type="button" class="btn sec mini" data-rpdf="${esc(id)}" data-modo="dias" title="PDF de toda la temporada: unidades por clave en cada día de carga, sin detalle por ruta">Imprimir por día</button><button type="button" class="btn sec mini" data-rpdf="${esc(id)}" title="PDF para imprimir: rutas y ${esc(o.apLbl || 'rutas aparte')} por separado">Imprimir</button><button type="button" class="btn ghost mini" data-rnav="${esc(id)}" data-k="-1" aria-label="Día anterior"${d === '__todo' || iD <= 0 ? ' disabled' : ''}>‹</button><span class="rs-dia">${d === '__todo' ? 'Toda la temporada' : fLarga(d)}</span><button type="button" class="btn ghost mini" data-rnav="${esc(id)}" data-k="1" aria-label="Día siguiente"${d === '__todo' || iD >= dias.length - 1 ? ' disabled' : ''}>›</button></div></div>
-      <div class="rs-dias">${dias.map(chip).join('')}${chip('__todo')}</div>
+        <div class="fila" style="gap:4px"><button type="button" class="btn sec mini" data-rpdf="${esc(id)}" data-modo="dias" title="PDF de toda la temporada: unidades por clave en cada día de carga, sin detalle por ruta">Imprimir por día</button><button type="button" class="btn sec mini" data-rpdf="${esc(id)}" title="PDF para imprimir: rutas y ${esc(o.apLbl || 'rutas aparte')} por separado">Imprimir</button><button type="button" class="btn ghost mini" data-rnav="${esc(id)}" data-k="-1" aria-label="Día anterior"${d === '__todo' || iD <= 0 ? ' disabled' : ''}>‹</button><span class="rs-dia">${d === '__todo' ? 'Toda la temporada' : 'Carga ' + fLarga(d)}</span><button type="button" class="btn ghost mini" data-rnav="${esc(id)}" data-k="1" aria-label="Día siguiente"${d === '__todo' || iD >= dias.length - 1 ? ' disabled' : ''}>›</button></div></div>
+      <div class="rs-dias"><span class="muted" style="font-size:12px;align-self:center">Día de carga</span>${dias.map(chip).join('')}${chip('__todo')}</div>
       <div class="kpis kp-mini">${cs.filter((c) => tot[c]).map((c) => `<div class="kpi"><small>${esc(c)}</small><b>${fmt(tot[c], 0)} u</b></div>`).join('')}<div class="kpi"><small>Total</small><b>${fmt(totU, 0)} u</b></div></div>
       ${rutas.length ? `<div class="tbox"><table class="tb"><thead><tr><th>Ruta</th><th class="r">Tiendas</th>${cs.map((c) => `<th class="r">${esc(c)}</th>`).join('')}<th class="r">Total u</th></tr></thead><tbody>${filas}
         <tr class="tot"><td>Total · ${rutas.length} rutas</td><td class="r">${nTiendas(L)}</td>${cs.map((c) => `<td class="r">${n0(tot[c])}</td>`).join('')}<td class="r">${fmt(totU, 0)}</td></tr></tbody></table></div>` : '<p class="muted">Sin carga ese día.</p>'}
-      <p class="sub" style="margin:8px 0 0">Toca una ruta para ver sus tiendas${prodTxt && d !== '__todo' ? ' · ' + prodTxt(d) : ''}</p></div>`;
+      <p class="sub" style="margin:8px 0 0">Toca una ruta para ver sus tiendas${d !== '__todo' ? (() => { const es = [...new Set(L.map((l) => l.entrega).filter(Boolean))].sort(); return es.length ? ' · se entrega ' + es.map((e) => T.corta(e)).join(', ') : ''; })() : ''}${prodTxt && d !== '__todo' ? ' · ' + prodTxt(d) : ''}</p></div>`;
   }
   /* PDF para imprimir la carga de un día (o de cada día): primero las rutas sin las «aparte» (CEDI de la cadena,
      p. ej. PARRAMOS) y en otra hoja las aparte; por ruta, sus tiendas con unidades por clave y el total. */
@@ -837,7 +837,8 @@
     o.dias.forEach((f) => {
       const L = o.L0.filter((l) => l.carga === f && cs.some((c) => +(l.q || {})[c]));
       if (!L.length) return;
-      const sub = 'Carga ' + fLarga(f) + ' · entrega ' + T.corta(T.sumar(f, 1));
+      const ents = [...new Set(L.map((l) => l.entrega).filter(Boolean))].sort();
+      const sub = 'Carga ' + fLarga(f) + (ents.length ? ' · entrega ' + ents.map((e) => T.corta(e)).join(', ') : '');
       const norm = L.filter((l) => !o.ap.has(l.ruta)), ap = L.filter((l) => o.ap.has(l.ruta));
       if (norm.length) { head(o.titulo + ' · Rutas' + (o.ap.size ? ' (sin ' + apN + ')' : ''), sub); seccion(norm); }
       if (ap.length) { head(o.titulo + ' · ' + apN, sub); seccion(ap); }
@@ -888,7 +889,8 @@
     if (!act.length) { el.innerHTML = '<div class="card"><p class="muted">No hay temporadas activas con pedido.</p></div>'; return; }
     act.forEach((t) => colorDe(t.id));
     const tags = (t) => (r) => [r === t.rutaCedi ? 'CEDI' : null, (t.rutasAparte || []).includes(r) ? 'aparte' : null].filter(Boolean);
-    const sub = (t) => { const r = T.rango(t); return (t.cadena && t.nombre !== t.cadena ? t.nombre + ' · ' : '') + (r ? 'carga ' + T.corta(r.desde) + ' al ' + T.corta(r.hasta) + ' · ' : '') + new Set((t.lineas || []).map((l) => l.suc)).size + ' tiendas'; };
+    /* El rango es de los días de carga del pedido (T.rango también cuenta los días de producción del programa). */
+    const sub = (t) => { const cs0 = (t.lineas || []).map((l) => l.carga).filter(Boolean).sort(), r = cs0.length ? { desde: cs0[0], hasta: cs0[cs0.length - 1] } : null; return (t.cadena && t.nombre !== t.cadena ? t.nombre + ' · ' : '') + (r ? 'carga ' + T.corta(r.desde) + ' al ' + T.corta(r.hasta) + ' · ' : '') + new Set((t.lineas || []).map((l) => l.suc)).size + ' tiendas'; };
     const apDe = (t) => new Set([...(t.rutasAparte || []), t.rutaCedi].filter(Boolean));
     const cards = act.map((t) => tarjetaResumen({ apLbl: [...apDe(t)].join(', '), id: t.id, titulo: t.cadena || t.nombre, sub: sub(t), color: colorDe(t.id), L0: t.lineas || [], cs: t.claves || [], tagsRuta: tags(t),
       prodTxt: (f) => 'se produce ' + (T.desfase(t) === 1 ? 'el día anterior' : T.desfase(t) + ' días antes') + ' (' + T.corta(T.sumar(f, -T.desfase(t))) + ')' }));
@@ -971,7 +973,8 @@
       const r = T.rango(t);
       const prodHoy = T.extraDia(h).filter((x) => x.id === t.id).map((x) => ({ clave: x.clave, qq: x.qq }));
       const cargaHoy = {}; (t.lineas || []).filter((l) => l.carga === h).forEach((l) => Object.entries(l.q || {}).forEach(([c, n]) => { cargaHoy[c] = (cargaHoy[c] || 0) + (+n || 0); }));
-      return { nombre: t.nombre, cadena: t.cadena, desde: r && r.desde, hasta: r && r.hasta, prodHoy, cargaHoy, rutasHoy: new Set((t.lineas || []).filter((l) => l.carga === h).map((l) => l.ruta)).size };
+      const cg = (t.lineas || []).map((l) => l.carga).filter(Boolean).sort();
+      return { nombre: t.nombre, cadena: t.cadena, desde: cg[0] || (r && r.desde), hasta: cg[cg.length - 1] || (r && r.hasta), prodHoy, cargaHoy, rutasHoy: new Set((t.lineas || []).filter((l) => l.carga === h).map((l) => l.ruta)).size };
     }), planta: T.extraDia(h).filter((x) => x.id === '__planta').map((x) => ({ clave: x.clave, qq: x.qq })), hoy: h };
     pon('cc.insight.temporadas', { v: 1, app: 'temporadas', actualizado: new Date().toISOString(), datos });
   }
