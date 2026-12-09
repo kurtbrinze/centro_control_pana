@@ -461,6 +461,44 @@
   const COLS_P = [['qq', 'QQ'], ['sug', 'Sug.'], ['libre', 'Cap. libre'], ['prod', 'Producido'], ['pedido', 'Carga'], ['oh', 'OH teórico'], ['real', 'OH real'], ['falta', 'Falta'], ['edad', 'Edad']];
   /* OH real: el conteo de cierre del día. Lo escrito aquí (planta.ohReal) manda; si no, el INV PM que guardó
      Control Producción ese día ('rz.prodHist', mismo origen dentro del Centro), que se ve en gris. */
+  /** Último OH real (escrito o de Producción) hasta hoy, dentro de las fechas del programa. */
+  function ultimoReal(t, c) {
+    const h = T.hoy(), man = (T.plantaCfg().ohReal || {})[c] || {};
+    const fs = new Set([...Object.keys(man), ...Object.keys((t.prog || {})[c] || {}), ...(t.lineas || []).map((l) => l.carga).filter(Boolean)]);
+    let H = null; try { H = JSON.parse(localStorage.getItem('rz.prodHist') || 'null'); } catch (_) {}
+    if (H && H.dias) Object.keys(H.dias).forEach((f) => fs.add(f));
+    const ini = [...fs].sort()[0];
+    let mejor = null;
+    fs.forEach((f) => { if (f > h || f < ini) return; const v = man[f] != null ? man[f] : conteoProd(c, f); if (v != null && (!mejor || f > mejor.f)) mejor = { f, n: +v }; });
+    return mejor;
+  }
+  /** Sugerido que parte del conteo real: desde el día siguiente al último OH real, con ese conteo como
+      inventario y solo las cargas que faltan. Lo de antes queda como el sugerido normal. */
+  function sugerirReal(t, c, desde) {
+    const base = T.sugerir(t, c, desde), R = ultimoReal(t, c);
+    if (!R) return { ...base, real: null };
+    const d1 = T.sumar(R.f, 1), de = desde && desde > d1 ? desde : d1;
+    const x = { ...t, lineas: (t.lineas || []).filter((l) => l.carga && l.carga > R.f), params: { ...(t.params || {}), inicial: { ...((t.params || {}).inicial || {}), [c]: { n: Math.max(0, R.n), f: R.f } } } };
+    const g = T.sugerir(x, c, de);
+    const prog = {}, falta = {};
+    Object.entries(base.prog).forEach(([f, v]) => { if (f < de) prog[f] = v; });
+    Object.entries(base.falta).forEach(([f, v]) => { if (f <= R.f) falta[f] = v; });
+    Object.assign(prog, g.prog); Object.assign(falta, g.falta);
+    const sobra = T.simular(x, c, g.prog).tot.sobra;
+    return { prog, falta, real: R, sobraReal: sobra };
+  }
+  /** Simulación que, después del último OH real, sigue desde el conteo (los días hasta el conteo, como siempre). */
+  function simularReal(t, c) {
+    const S = T.simular(t, c), R = ultimoReal(t, c);
+    if (!R) return S;
+    const d1 = T.sumar(R.f, 1), prog = {};
+    Object.entries((t.prog || {})[c] || {}).forEach(([f, v]) => { if (f >= d1) prog[f] = v; });
+    const x = { ...t, lineas: (t.lineas || []).filter((l) => l.carga && l.carga > R.f), params: { ...(t.params || {}), inicial: { ...((t.params || {}).inicial || {}), [c]: { n: Math.max(0, R.n), f: R.f } } } };
+    const Sx = T.simular(x, c, prog);
+    const dias = S.dias.filter((d) => d.f <= R.f).concat(Sx.dias.filter((d) => d.f > R.f));
+    const tot = { ...S.tot, falta: Sx.tot.falta, sobra: Sx.tot.sobra, diasFalta: dias.filter((d) => d.falta).length, bajoMin: dias.filter((d) => d.bajoMin).length, vencido: dias.reduce((a, d) => a + (d.vencido || 0), 0), viejo: dias.filter((d) => d.viejo).length };
+    return { ...S, dias, tot, real: R };
+  }
   const conteoProd = (c, f) => { try { const H = JSON.parse(localStorage.getItem('rz.prodHist') || 'null'); const x = H && H.dias && H.dias[f] && H.dias[f][c]; return x && x[5] != null ? +x[5] : null; } catch (_) { return null; } };
   const PT = () => T.planta();
   function panelesProg(t) {
@@ -628,7 +666,7 @@
   /* Recalcula y escribe solo los números del panel (no toca las casillas). */
   function actualizarPane(box, c) {
     const t = PT(); if (!box) return;
-    const S = T.simular(t, c), sug = T.sugerir(t, c, null), Ss = T.simular(t, c, sug.prog), em = T.edadMax(t, c);
+    const S = simularReal(t, c), sug = sugerirReal(t, c, null), Ss = T.simular(t, c, sug.prog), em = T.edadMax(t, c);
     const porF = {}; S.dias.forEach((d) => { porF[d.f] = d; });
     // Carga de cada cadena por día, para el detalle al pasar el mouse.
     const porCad = {}; (t.lineas || []).forEach((l) => { const n = +((l.q || {})[c]) || 0; if (!n || !l.carga) return; const m = porCad[l.carga] || (porCad[l.carga] = {}); m[l.cadena] = (m[l.cadena] || 0) + n; });
@@ -670,7 +708,7 @@
     const kpi = (k, v, cl) => `<div class="kpi"><small>${k}</small><b class="${cl || ''}">${v}</b></div>`;
     box.querySelector('[data-kpis]').innerHTML = kpi('QQ', fmt(S.tot.qq, 1)) + kpi('Pedido', fmt(S.tot.pedido, 0)) + kpi('Faltante', fmt(S.tot.falta, 0), S.tot.falta ? 'neg' : '') + kpi(S.minOH ? 'Sobrante (mín. ' + fmt(S.minOH, 0) + ')' : 'Sobrante', fmt(S.tot.sobra, 0), S.tot.sobra > (S.minOH || 0) + S.u * 3 ? 'warn' : '') + kpi('Vencido', fmt(S.tot.vencido, 0), S.tot.vencido ? 'neg' : '');
     const sf = Object.values(sug.falta).reduce((a, b) => a + b, 0);
-    box.querySelector('[data-sugtxt]').innerHTML = `Sugerido: ${fmt(Ss.tot.qq, 1)} QQ, sobrante ${fmt(Ss.tot.sobra, 0)} u${sf ? `, <span style="color:var(--rz-crit)">no alcanza la capacidad: faltan ${fmt(sf, 0)} u</span>` : ''}.`;
+    box.querySelector('[data-sugtxt]').innerHTML = `Sugerido: ${fmt(Ss.tot.qq, 1)} QQ, sobrante ${fmt(sug.real ? sug.sobraReal : Ss.tot.sobra, 0)} u${sug.real ? ` · <span title="Desde el ${T.corta(T.sumar(sug.real.f, 1))} el sugerido parte del conteo real y solo cubre las cargas que faltan">parte del OH real del ${T.corta(sug.real.f)} (${fmt(sug.real.n, 0)} u)</span>` : ''}${sf ? `, <span style="color:var(--rz-crit)">no alcanza la capacidad: faltan ${fmt(sf, 0)} u</span>` : ''}.`;
     const av = [];
     if (S.tot.falta) av.push(`<div class="aviso r">Al final faltan ${fmt(S.tot.falta, 0)} u para cubrir las cargas.</div>`);
     else if (S.tot.diasFalta) av.push(`<div class="aviso">${S.tot.diasFalta} día(s) no tienen producto listo para toda la carga: lo que falta sale tarde (columna FALTA).</div>`);
@@ -705,10 +743,14 @@
     }; });
     box.querySelectorAll('[data-qq]').forEach((inp) => { inp.onchange = () => setProg((m) => { const v = parseFloat(String(inp.value).replace(',', '.')); if (isFinite(v) && v > 0) m[inp.dataset.qq] = v; else delete m[inp.dataset.qq]; }); });
     const h = T.hoy();
-    box.querySelector('[data-acc="sug"]').onclick = () => { const p = (T.plantaCfg().prog || {})[c] || {}; if (Object.keys(p).length && !confirm('¿Reemplazar todo el programa de ' + c + ' por el sugerido?')) return; const g = T.sugerir(PT(), c, null); setProg((m) => { Object.keys(m).forEach((k) => delete m[k]); Object.assign(m, g.prog); }, true); };
+    box.querySelector('[data-acc="sug"]').onclick = () => { const p = (T.plantaCfg().prog || {})[c] || {}; if (Object.keys(p).length && !confirm('¿Reemplazar todo el programa de ' + c + ' por el sugerido?')) return; const g = sugerirReal(PT(), c, null); setProg((m) => { Object.keys(m).forEach((k) => delete m[k]); Object.assign(m, g.prog); }, true); };
     box.querySelector('[data-acc="sugH"]').onclick = () => {
       if (!confirm('¿Reemplazar el programa de ' + c + ' desde hoy (' + T.corta(h) + ') por el sugerido? Lo de días anteriores se queda.')) return;
-      const x = PT(); const antes = {}; Object.entries((x.prog || {})[c] || {}).forEach(([f, v]) => { if (f < h) antes[f] = v; });
+      const x = PT();
+      /* Con OH real: desde el día siguiente al conteo, con el conteo como inventario. */
+      const R = ultimoReal(x, c);
+      if (R) { const g = sugerirReal(x, c, h), de = T.sumar(R.f, 1) > h ? T.sumar(R.f, 1) : h; setProg((m) => { Object.keys(m).forEach((k) => { if (k >= de) delete m[k]; }); Object.entries(g.prog).forEach(([f, v]) => { if (f >= de) m[f] = v; }); }, true); return; }
+      const antes = {}; Object.entries((x.prog || {})[c] || {}).forEach(([f, v]) => { if (f < h) antes[f] = v; });
       const S0 = T.simular(x, c, antes); const dem = {}; S0.dias.forEach((d) => { if (d.f >= h && d.falta) dem[d.f] = d.falta; });
       const g = T.sugerir({ ...x, params: { ...(x.params || {}), inicial: {} }, lineas: Object.entries(dem).map(([f, n]) => ({ carga: f, q: { [c]: n } })) }, c, h);
       setProg((m) => { Object.keys(m).forEach((k) => { if (k >= h) delete m[k]; }); Object.assign(m, g.prog); }, true);
