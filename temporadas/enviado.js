@@ -45,7 +45,7 @@
   function cargarLibro(wb, archivo, T) {
     const claves = clavesTodas(T);
     if (!claves.length) throw new Error('No hay temporadas con claves para comparar.');
-    const nuevos = {}, cli = {}, rt = {}; let lineas = 0, usadas = 0, cambios = 0;
+    const nuevos = {}, cli = {}, rt = {}, ct = {}; let lineas = 0, usadas = 0, cambios = 0;
     wb.SheetNames.forEach((nom) => {
       const aoa = XLSX.utils.sheet_to_json(wb.Sheets[nom], { header: 1, raw: true, defval: '' });
       let h = -1; for (let i = 0; i < Math.min(15, aoa.length); i++) { const r = aoa[i].map((x) => String(x).trim().toLowerCase()); if (r.includes('cliente') && r.includes('fecha') && r.includes('codigo qsystems')) { h = i; break; } }
@@ -58,6 +58,8 @@
         if (!nuevos[f]) nuevos[f] = {};
         const fv = iV >= 0 ? fISO(r[iV]) : '', ru = +r[iR] || null;
         if (fv && ru) { const x = rt[ru] || (rt[ru] = [0, 0]); x[fv < f ? 0 : 1]++; }
+        /* Con verificación (crudo de cierre o semanal) el turno sale de la línea misma: verificada antes de su fecha = PM. */
+        if (fv) { const y = ct[c] || (ct[c] = [0, 0]); y[fv < f ? 0 : 1]++; }
         if (/cambio/i.test(String(r[iT] ?? ''))) { cambios++; continue; }
         const cod = String(r[iQ] ?? '').trim().toUpperCase(); if (!cod || !claves.some((k) => mismaClave(k, cod))) continue;
         const q = +r[iK] || 0; if (!q) continue;
@@ -73,6 +75,7 @@
     Object.assign(D.cli, cli);
     /* Turno por ruta: lo del último crudo que trae verificación de esa ruta. */
     D.rutasT = D.rutasT || {}; Object.entries(rt).forEach(([r, x]) => { D.rutasT[r] = x; });
+    D.cliT = D.cliT || {}; Object.entries(ct).forEach(([c, x]) => { D.cliT[c] = x; });
     D.cargas = (D.cargas || []).concat([{ archivo, cuando: new Date().toISOString(), desde: fechas[0], hasta: fechas[fechas.length - 1], lineas, usadas }]).slice(-30);
     if (!pon(KEY, D)) throw new Error('No hay espacio para guardar el crudo en este equipo.');
     return { fechas, lineas, usadas, cambios };
@@ -150,6 +153,12 @@
     const x = (D.rutasT || {})[r]; if (!x) return 'AM';
     return x[0] > x[1] ? 'PM' : 'AM';
   }
+  /** Turno de un cliente: la corrección de su ruta, o lo que dicen sus propias líneas verificadas, o el de su ruta. */
+  function turnoCli(c, ruta, D) {
+    const man = lee(MAN_T, {}); if (ruta != null && man[ruta]) return man[ruta];
+    const y = (D.cliT || {})[c]; if (y && (y[0] || y[1])) return y[0] > y[1] ? 'PM' : 'AM';
+    return turnoRuta(ruta, D);
+  }
   /** Fecha del crudo que corresponde a una línea programada. */
   const fechaCrudo = (l, turno) => (turno === 'PM' ? l.carga || window.RZTemp.sumar(l.entrega, -1) : l.entrega);
   /** Entrega de la temporada que corresponde a una fecha del crudo. */
@@ -171,7 +180,7 @@
       const prog = {}; claves.forEach((c) => { prog[c] = +((l.q || {})[c]) || 0; });
       const fila = d.filas.find((x) => x.suc === l.suc);
       if (fila) { claves.forEach((c) => { fila.prog[c] += prog[c]; }); return; }
-      const ruta = m.codigo ? rutaCli(m.codigo) || m.ruta : null, turno = turnoRuta(ruta, D), fc = fechaCrudo(l, turno);
+      const ruta = m.codigo ? rutaCli(m.codigo) || m.ruta : null, turno = m.codigo ? turnoCli(m.codigo, ruta, D) : 'AM', fc = fechaCrudo(l, turno);
       const hay = !!(m.codigo && D.dias[fc]);
       d.filas.push({ suc: l.suc, ruta: l.ruta, codigo: m.codigo || '', cliente: m.nombre || '', rutaSis: m.ruta ? m.ruta + ' ' + (m.rutaNombre || '') : '', turno, fCrudo: fc, hay, prog, env: hay ? env(fc, m.codigo) : {} });
     });
@@ -183,7 +192,7 @@
       const ini = T.sumar(ents[0], -7), fin = ents[ents.length - 1];
       fechasCr.forEach((f) => Object.keys(D.dias[f] || {}).forEach((c) => {
         if (!codsCad.has(c)) return;
-        const ruta = rutaCli(c), turno = turnoRuta(ruta, D), e = entregaDe(f, turno);
+        const ruta = rutaCli(c), turno = turnoCli(c, ruta, D), e = entregaDe(f, turno);
         if (e < ini || e > fin) return;
         if (dias[e] && dias[e].filas.some((x) => x.codigo === c)) return;
         const q = env(f, c); if (!claves.some((k) => q[k])) return;
@@ -216,13 +225,14 @@
   const cab3 = (claves) => claves.map((k) => `<th class="r">${esc(k)} prog.</th><th class="r">enviado</th><th class="r">dif.</th>`).join('');
 
   function kpis(R) {
-    const hay = R.dias.filter((d) => d.conCrudo);
+    const hay = R.dias.filter((d) => d.conCrudo && !d.fuera);
     let p = 0, e = 0, faltan = 0, sinProg = 0;
     hay.forEach((d) => { R.claves.forEach((k) => { p += d.progC[k]; e += d.env[k]; });
       d.filas.forEach((x) => { if (x.hay && R.claves.some((k) => x.prog[k]) && !R.claves.some((k) => x.env[k])) faltan++; }); sinProg += d.sinProg.length; });
+    const adel = R.dias.filter((d) => d.fuera && R.dias.some((x) => !x.fuera && x.fecha > d.fecha)).length;
     const pct = p ? Math.round((Math.min(e, p) / p) * 1000) / 10 : null;
     const k = (t, v, cls) => `<div class="kpi"><small>${t}</small><b${cls ? ` style="color:var(--rz-${cls})"` : ''}>${v}</b></div>`;
-    return `<div class="kpis">${k('Días comparados', hay.length + ' de ' + R.dias.length)}${k('Programado', n0(p) || '0')}${k('Enviado', n0(e) || '0')}${k('Diferencia', (e - p > 0 ? '+' : '') + (n0(e - p) || '0'), e === p ? 'ok' : e < p ? 'crit' : 'warn')}${k('Cumplimiento', pct == null ? '—' : pct + '%')}${k('Tiendas-día sin envío', faltan, faltan ? 'crit' : '')}${k('Envíos sin programa', sinProg, sinProg ? 'warn' : '')}</div>`;
+    return `<div class="kpis">${k('Días comparados', hay.length + ' de ' + R.dias.filter((d) => !d.fuera).length)}${k('Programado', n0(p) || '0')}${k('Enviado', n0(e) || '0')}${k('Diferencia', (e - p > 0 ? '+' : '') + (n0(e - p) || '0'), e === p ? 'ok' : e < p ? 'crit' : 'warn')}${k('Cumplimiento', pct == null ? '—' : pct + '%')}${k('Tiendas-día sin envío', faltan, faltan ? 'crit' : '')}${k('Envíos sin programa', sinProg, sinProg ? 'warn' : '')}</div>${adel ? `<p class="msg" style="margin:-4px 0 10px">Antes de la primera entrega hay ${adel} día(s) con envíos de estas claves a la cadena: se muestran en la tabla pero no cuentan en los totales (pueden ser venta normal).</p>` : ''}`;
   }
 
   const turnoTxt = (x) => `<span class="pill${x.turno === 'PM' ? ' a' : ''}" title="${x.turno === 'PM' ? 'Ruta PM: se compara contra el crudo del día de carga' : 'Ruta AM: se compara contra el crudo del día de entrega'}">${x.turno}</span> <span class="gr">${esc(window.RZTemp.corta(x.fCrudo))}</span>`;
@@ -240,9 +250,9 @@
       return `<tr data-envdia="${d.fecha}" style="cursor:pointer"><td><b>${ab ? '▾' : '▸'} ${esc(window.RZTemp.corta(d.fecha))}</b></td><td class="r">${d.filas.length}</td>${R.claves.map((k) => trio(d.prog[k], d.env[k], d.conCrudo, d.progC[k])).join('')}<td>${d.fuera ? '<span class="pill a">sin programa ese día</span>' : est}${d.parcial ? ' <span class="pill" title="Parte de las tiendas aún no tienen su crudo: la diferencia es solo de las que ya lo tienen">parcial</span>' : ''}${d.sinProg.length ? ` <span class="pill a">${d.sinProg.length} sin programa</span>` : ''}</td></tr>`
         + (ab ? `<tr><td colspan="${3 + R.claves.length * 3}" style="padding:0 8px;background:var(--s2)">${detalleDia(d, R)}</td></tr>` : '');
     }).join('');
-    const tp = {}, te = {}; R.claves.forEach((k) => { tp[k] = 0; te[k] = 0; R.dias.filter((d) => d.conCrudo).forEach((d) => { tp[k] += d.progC[k]; te[k] += d.env[k]; }); });
+    const tp = {}, te = {}; R.claves.forEach((k) => { tp[k] = 0; te[k] = 0; R.dias.filter((d) => d.conCrudo && !d.fuera).forEach((d) => { tp[k] += d.progC[k]; te[k] += d.env[k]; }); });
     return `<div class="tbox" style="max-height:70vh"><table class="tb" data-rz-no><thead><tr><th>Entrega</th><th class="r">Tiendas</th>${cab3(R.claves)}<th>Estado</th></tr></thead><tbody>${rows}
-      <tr class="tot"><td>Total días con crudo</td><td></td>${R.claves.map((k) => trio(tp[k], te[k], true)).join('')}<td></td></tr></tbody></table></div>`;
+      <tr class="tot"><td>Total días de la temporada con crudo</td><td></td>${R.claves.map((k) => trio(tp[k], te[k], true)).join('')}<td></td></tr></tbody></table></div>`;
   }
 
   function vistaTienda(R) {
@@ -275,7 +285,7 @@
     Object.values(D.cli || {}).forEach((x) => { if (x.r && x.rn) nom[x.r] = x.rn; });
     const usadas = new Set(R.cands.map((c) => String(c.ruta || '')).filter(Boolean));
     const rutas = [...new Set([...Object.keys(D.rutasT || {}), ...usadas, ...Object.keys(man)])].sort((a, b) => (usadas.has(b) ? 1 : 0) - (usadas.has(a) ? 1 : 0) || (+a) - (+b));
-    return `<p class="sub"><b>PM</b>: carga en la tarde y sale al día siguiente; se compara el crudo de la <b>fecha de carga</b> de la temporada. <b>AM</b>: carga y entrega el mismo día; se compara el crudo de la <b>fecha de entrega</b>. Se detecta del crudo (líneas verificadas antes de su fecha); corrígelo si hace falta.</p>
+    return `<p class="sub"><b>PM</b>: carga en la tarde y sale al día siguiente; se compara el crudo de la <b>fecha de carga</b> de la temporada. <b>AM</b>: carga y entrega el mismo día; se compara el crudo de la <b>fecha de entrega</b>. Se detecta del crudo con verificación (el de cierre o el semanal): una línea verificada antes de su fecha es PM. Cada tienda toma el turno de sus propias líneas; si no tiene, el de su ruta. Lo que fijes aquí manda sobre lo detectado.</p>
       <div class="tbox" style="max-height:70vh"><table class="tb"><thead><tr><th class="r">Ruta</th><th>Nombre</th><th class="r">Líneas carga tarde</th><th class="r">Líneas mismo día</th><th>Detectado</th><th>Turno</th></tr></thead><tbody>
       ${rutas.map((r) => { const x = (D.rutasT || {})[r], det = x ? (x[0] > x[1] ? 'PM' : 'AM') : '—'; return `<tr${usadas.has(r) ? '' : ' class="gr"'}><td class="r"><b>${esc(r)}</b></td><td>${esc(nom[r] || '')}${usadas.has(r) ? '' : ' <span class="gr">(sin tiendas de la cadena)</span>'}</td><td class="r">${x ? n0(x[0]) : ''}</td><td class="r">${x ? n0(x[1]) : ''}</td><td>${det}</td><td><select data-envturno="${esc(r)}" style="min-width:150px"><option value="">Automático (${det === '—' ? 'AM' : det})</option><option${man[r] === 'AM' ? ' selected' : ''}>AM</option><option${man[r] === 'PM' ? ' selected' : ''}>PM</option></select></td></tr>`; }).join('')}
       </tbody></table></div>`;
@@ -300,7 +310,7 @@
         <input type="file" id="envArchivo" accept=".xlsx,.xls,.xlsm,.xlsb,.csv" multiple class="oculto">
       </div>
       ${sinMaestro ? '<div class="aviso">El maestro de clientes (Centro › DB › Clientes) no está cargado en este equipo: las tiendas se casan solo con los nombres del crudo.</div>' : ''}
-      <p class="sub">El crudo mensual, el semanal del sábado o el PM del día: un crudo nuevo reemplaza los días que trae. Rutas PM: el crudo se compara con la <b>fecha de carga</b> de la temporada; rutas AM: con la <b>fecha de entrega</b> (ver Rutas AM / PM). Solo cuentan los pedidos "Normal" (no los Cambios). ${UI.todas ? 'Se comparan todas las claves de la temporada: las que no tienen programa propio también traen el pedido normal de la tienda, así que el enviado sale mayor.' : 'Se comparan las claves con programa propio de planta: <b>' + esc(R.claves.join(', ') || '—') + '</b> (MG4D cuenta como MG4).'}</p>
+      <p class="sub">Lo más exacto es el <b>crudo de cierre</b> (trae lo verificado AM y PM de cada fecha); también sirven el semanal del sábado y el PM del día. Un crudo nuevo reemplaza los días que trae. Rutas PM: el crudo se compara con la <b>fecha de carga</b> de la temporada; rutas AM: con la <b>fecha de entrega</b> (ver Rutas AM / PM). Solo cuentan los pedidos "Normal" (no los Cambios). ${UI.todas ? 'Se comparan todas las claves de la temporada: las que no tienen programa propio también traen el pedido normal de la tienda, así que el enviado sale mayor.' : 'Se comparan las claves con programa propio de planta: <b>' + esc(R.claves.join(', ') || '—') + '</b> (MG4D cuenta como MG4).'}</p>
       ${R.corte ? kpis(R) : ''}
       ${UI.vista === 'turnos' ? vistaTurnos(R) : UI.vista === 'mapa' ? vistaMapa(R, t) : !R.corte ? '<div class="zona" data-enva="cargar"><b>Carga el crudo de despachos</b><br>Con las mismas columnas del crudo de bodega (Fecha, Cliente, Codigo Qsystems, Cantidad…).</div>' : UI.vista === 'tienda' ? vistaTienda(R) : vistaDia(R)}
     </div>`;
