@@ -151,8 +151,11 @@
       if (fila) claves.forEach((c) => { fila.prog[c] += prog[c]; });
       else d.filas.push({ suc: l.suc, ruta: l.ruta, codigo: m.codigo || '', cliente: m.nombre || '', rutaSis: m.ruta ? m.ruta + ' ' + (m.rutaNombre || '') : '', prog, env: d.conCrudo && m.codigo ? env(f, m.codigo) : {} });
     });
-    /* Envíos de la cadena en días de la temporada sin línea programada para esa tienda. */
+    /* Envíos de la cadena en días de la temporada sin línea programada para esa tienda. También los
+       días con crudo de la semana antes de la primera entrega (envíos adelantados). */
     const codsCad = new Set(cands.map((c) => c.codigo));
+    const ents = Object.keys(dias).sort();
+    if (ents.length) fechasCr.filter((f) => f >= T.sumar(ents[0], -7) && f <= ents[ents.length - 1] && !dias[f]).forEach((f) => { dias[f] = { fecha: f, conCrudo: true, filas: [], sinProg: [], fuera: true }; });
     Object.values(dias).forEach((d) => {
       if (!d.conCrudo) return;
       const progCods = new Set(d.filas.map((x) => x.codigo).filter(Boolean));
@@ -163,7 +166,7 @@
       });
     });
     const tot = (arr, k, campo) => arr.reduce((a, x) => a + (+x[campo][k] || 0), 0);
-    const lista = Object.values(dias).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const lista = Object.values(dias).filter((d) => !d.fuera || d.sinProg.length).sort((a, b) => a.fecha.localeCompare(b.fecha));
     lista.forEach((d) => { d.prog = {}; d.env = {}; claves.forEach((k) => { d.prog[k] = tot(d.filas, k, 'prog'); d.env[k] = tot(d.filas, k, 'env') + tot(d.sinProg, k, 'env'); }); });
     return { claves, dias: lista, mapa, cands, D, desde: fechasCr[0] || null, corte: fechasCr[fechasCr.length - 1] || null };
   }
@@ -198,7 +201,7 @@
       const ok = d.conCrudo && R.claves.every((k) => d.prog[k] === d.env[k]);
       const est = !d.conCrudo ? '<span class="pill">sin crudo</span>' : ok ? '<span class="pill g">cuadra</span>' : '<span class="pill r">no cuadra</span>';
       const ab = UI.ab.includes(d.fecha);
-      return `<tr data-envdia="${d.fecha}" style="cursor:pointer"><td><b>${ab ? '▾' : '▸'} ${esc(window.RZTemp.corta(d.fecha))}</b></td><td class="r">${d.filas.length}</td>${R.claves.map((k) => trio(d.prog[k], d.env[k], d.conCrudo)).join('')}<td>${est}${d.sinProg.length ? ` <span class="pill a">${d.sinProg.length} sin programa</span>` : ''}</td></tr>`
+      return `<tr data-envdia="${d.fecha}" style="cursor:pointer"><td><b>${ab ? '▾' : '▸'} ${esc(window.RZTemp.corta(d.fecha))}</b></td><td class="r">${d.filas.length}</td>${R.claves.map((k) => trio(d.prog[k], d.env[k], d.conCrudo)).join('')}<td>${d.fuera ? '<span class="pill a">sin programa ese día</span>' : est}${d.sinProg.length ? ` <span class="pill a">${d.sinProg.length} sin programa</span>` : ''}</td></tr>`
         + (ab ? `<tr><td colspan="${3 + R.claves.length * 3}" style="padding:0 8px;background:var(--s2)">${detalleDia(d, R)}</td></tr>` : '');
     }).join('');
     const tp = {}, te = {}; R.claves.forEach((k) => { tp[k] = 0; te[k] = 0; R.dias.filter((d) => d.conCrudo).forEach((d) => { tp[k] += d.prog[k]; te[k] += d.env[k]; }); });
