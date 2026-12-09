@@ -8,11 +8,10 @@
      como MG4D/MGND. Las demás claves de la temporada van junto con el pedido normal de la tienda.
    - Las tiendas del pedido se casan con el maestro de clientes (DB › Clientes) por nombre, dentro de la
      cadena; la corrección se guarda en la temporada (params.mapaCli).
-   Lo enviado se guarda resumido en localStorage 'rz.tempEnviado' (día → cliente → código → cantidad).
-   Un crudo nuevo reemplaza completos los días que trae. */
+   Lo enviado vive en /tema/rz-enviado.js (RZEnviado, con nube): lo alimenta Resumen Rutas al guardar
+   el cierre y este módulo al cargar un crudo a mano. Un crudo nuevo reemplaza completos los días que trae. */
 (function () {
   'use strict';
-  const KEY = 'rz.tempEnviado';
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const n0 = (v) => (v ? Math.round(v).toLocaleString('es-GT') : '');
@@ -20,18 +19,8 @@
   const pon = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } };
   const UI = Object.assign({ vista: 'dia', todas: false, ab: [] }, lee('tp.env.ui', {}));
   const guardaUI = () => pon('tp.env.ui', UI);
-  const datos = () => lee(KEY, null) || { v: 1, dias: {}, cli: {}, cargas: [] };
-
-  /* ---------- claves ---------- */
-  /** Clave del pedido contra el código del crudo: MG4 = MG4 / MG4D (en domo), o por alias de Rendimientos. */
-  function mismaClave(cl, cod) {
-    const a = String(cl).toUpperCase(), b = String(cod).toUpperCase();
-    if (a === b || b === a + 'D' || b.replace(/D$/, '') === a) return true;
-    const R = window.RZRend; if (!R) return false;
-    const fa = R.fila(a), fb = R.fila(b) || R.fila(b.replace(/D$/, ''));
-    return !!(fa && fb && fa === fb);
-  }
-  const clavesTodas = (T) => [...new Set(T.todas().flatMap((t) => t.claves || []))];
+  const datos = () => window.RZEnviado.datos();
+  const mismaClave = (cl, cod) => window.RZEnviado.mismaClave(cl, cod);
 
   /* ---------- carga del crudo ---------- */
   const fISO = (v) => {
@@ -41,11 +30,9 @@
     const m = String(v).match(/(\d{1,2})[/-](\d{1,2})[/-](\d{4})/); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
     const m2 = String(v).match(/(\d{4})-(\d{2})-(\d{2})/); return m2 ? m2[0] : '';
   };
-  /** Lee un crudo y lo une a lo guardado. Devuelve el resumen de la carga. */
-  function cargarLibro(wb, archivo, T) {
-    const claves = clavesTodas(T);
-    if (!claves.length) throw new Error('No hay temporadas con claves para comparar.');
-    const nuevos = {}, cli = {}, rt = {}, ct = {}; let lineas = 0, usadas = 0, cambios = 0;
+  /** Lee un crudo (cierre, semanal o PM) y lo une a lo enviado (RZEnviado). */
+  function cargarLibro(wb, archivo) {
+    const lineas = [];
     wb.SheetNames.forEach((nom) => {
       const aoa = XLSX.utils.sheet_to_json(wb.Sheets[nom], { header: 1, raw: true, defval: '' });
       let h = -1; for (let i = 0; i < Math.min(15, aoa.length); i++) { const r = aoa[i].map((x) => String(x).trim().toLowerCase()); if (r.includes('cliente') && r.includes('fecha') && r.includes('codigo qsystems')) { h = i; break; } }
@@ -53,32 +40,14 @@
       const H = aoa[h].map((x) => String(x).trim().toLowerCase()), ix = (n) => H.indexOf(n);
       const iV = ix('verificado fecha'), iF = ix('fecha'), iC = ix('cliente'), iN = ix('cliente nombre'), iR = ix('ruta'), iRN = ix('ruta nombre'), iQ = ix('codigo qsystems'), iK = ix('cantidad'), iT = ix('tipo requerimiento');
       for (let i = h + 1; i < aoa.length; i++) {
-        const r = aoa[i], c = String(r[iC] ?? '').trim().toUpperCase(), f = fISO(r[iF]); if (!c || !f) continue;
-        lineas++;
-        if (!nuevos[f]) nuevos[f] = {};
-        const fv = iV >= 0 ? fISO(r[iV]) : '', ru = +r[iR] || null;
-        if (fv && ru) { const x = rt[ru] || (rt[ru] = [0, 0]); x[fv < f ? 0 : 1]++; }
-        /* Con verificación (crudo de cierre o semanal) el turno sale de la línea misma: verificada antes de su fecha = PM. */
-        if (fv) { const y = ct[c] || (ct[c] = [0, 0]); y[fv < f ? 0 : 1]++; }
-        if (/cambio/i.test(String(r[iT] ?? ''))) { cambios++; continue; }
-        const cod = String(r[iQ] ?? '').trim().toUpperCase(); if (!cod || !claves.some((k) => mismaClave(k, cod))) continue;
-        const q = +r[iK] || 0; if (!q) continue;
-        usadas++;
-        const d = nuevos[f][c] || (nuevos[f][c] = {}); d[cod] = (d[cod] || 0) + q;
-        cli[c] = { n: String(r[iN] ?? '').trim(), r: +r[iR] || null, rn: String(r[iRN] ?? '').trim() };
+        const r = aoa[i];
+        lineas.push({ fecha: fISO(r[iF]), cliente: r[iC], nombre: r[iN], ruta: r[iR], rutaNombre: r[iRN], codigo: r[iQ], cantidad: r[iK], tipo: r[iT], verif: iV >= 0 ? fISO(r[iV]) : '' });
       }
     });
-    const fechas = Object.keys(nuevos).sort();
-    if (!fechas.length) throw new Error('No encontré líneas de crudo (columnas Fecha, Cliente, Codigo Qsystems).');
-    const D = datos();
-    fechas.forEach((f) => { D.dias[f] = nuevos[f]; });
-    Object.assign(D.cli, cli);
-    /* Turno por ruta: lo del último crudo que trae verificación de esa ruta. */
-    D.rutasT = D.rutasT || {}; Object.entries(rt).forEach(([r, x]) => { D.rutasT[r] = x; });
-    D.cliT = D.cliT || {}; Object.entries(ct).forEach(([c, x]) => { D.cliT[c] = x; });
-    D.cargas = (D.cargas || []).concat([{ archivo, cuando: new Date().toISOString(), desde: fechas[0], hasta: fechas[fechas.length - 1], lineas, usadas }]).slice(-30);
-    if (!pon(KEY, D)) throw new Error('No hay espacio para guardar el crudo en este equipo.');
-    return { fechas, lineas, usadas, cambios };
+    if (!lineas.length) throw new Error('No encontré líneas de crudo (columnas Fecha, Cliente, Codigo Qsystems).');
+    const r = window.RZEnviado.agregarLineas(lineas, archivo, { origen: 'Temporadas' });
+    if (!r.fechas.length) throw new Error('El crudo no trae fechas válidas.');
+    return r;
   }
 
   /* ---------- casar tiendas del pedido con clientes ---------- */
@@ -306,7 +275,7 @@
         <div class="tabs" style="margin:0">${[['dia', 'Por día'], ['tienda', 'Por tienda'], ['mapa', 'Tiendas ↔ clientes' + (sinMapa ? ' (' + sinMapa + ')' : '')], ['turnos', 'Rutas AM / PM']].map(([v, n]) => `<button data-envv="${v}" aria-selected="${UI.vista === v}">${esc(n)}</button>`).join('')}</div>
         <label class="muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-envtodas${UI.todas ? ' checked' : ''}> Todas las claves</label>
         <button class="btn sec" data-enva="excel"${R.corte ? '' : ' disabled'}>Descargar Excel</button>
-        <span class="muted" style="margin-left:auto">${R.corte ? `Crudo del ${esc(T.corta(R.desde))} al ${esc(T.corta(R.corte))}${ult ? ' · último: ' + esc(ult.archivo) : ''}` : 'Sin crudo cargado'}</span>
+        <span class="muted" style="margin-left:auto">${R.corte ? `Crudo del ${esc(T.corta(R.desde))} al ${esc(T.corta(R.corte))}${ult ? ' · último: ' + esc(ult.archivo) + (ult.origen ? ' (' + esc(ult.origen) + ')' : '') : ''}` : 'Sin crudo cargado'}</span>
         <input type="file" id="envArchivo" accept=".xlsx,.xls,.xlsm,.xlsb,.csv" multiple class="oculto">
       </div>
       ${sinMaestro ? '<div class="aviso">El maestro de clientes (Centro › DB › Clientes) no está cargado en este equipo: las tiendas se casan solo con los nombres del crudo.</div>' : ''}
@@ -349,7 +318,7 @@
       files.sort((a, b) => a.lastModified - b.lastModified);
       for (const f of files) {
         try {
-          const r = cargarLibro(XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: false }), f.name, window.RZTemp);
+          const r = cargarLibro(XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: false }), f.name);
           ctx.toast(`${f.name}: ${r.fechas.length === 1 ? 'entrega ' + r.fechas[0] : r.fechas.length + ' días (' + r.fechas[0] + ' a ' + r.fechas[r.fechas.length - 1] + ')'} · ${r.usadas.toLocaleString('es-GT')} líneas de claves de temporada.`, 7000);
         } catch (err) { ctx.toast(f.name + ': ' + (err.message || err), 8000); }
       }
@@ -363,5 +332,7 @@
     }
   });
 
-  window.TempEnviado = { pintar, comparar, cargarLibro, mismaClave, KEY };
+  /* Lo que llega de Resumen Rutas (al guardar el cierre) o de otro equipo por la nube. */
+  window.addEventListener('rz-enviado-cambio', () => { const b = $('#t-env'); if (b && !b.classList.contains('oculto') && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#t-env select'))) repintar(); });
+  window.TempEnviado = { pintar, comparar, cargarLibro };
 })();
