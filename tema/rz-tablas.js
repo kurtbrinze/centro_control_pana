@@ -11,6 +11,16 @@
 (function () {
   'use strict';
   if (window.RZTablas) return;
+  /* Fechas dd/mm/aaaa en todos los campos de fecha (rz-fechas.js, junto a este archivo). */
+  try {
+    if (!window.RZFechas && !document.querySelector('script[data-rz-fechas]')) {
+      const yo = document.currentScript && document.currentScript.src;
+      const s = document.createElement('script');
+      s.src = (yo ? yo.replace(/rz-tablas\.js.*$/, '') : 'https://centrocontrolpana.vercel.app/tema/') + 'rz-fechas.js';
+      s.dataset.rzFechas = '1';
+      (document.head || document.documentElement).appendChild(s);
+    }
+  } catch (_) {}
   const PATH = location.host + location.pathname.replace(/index\.html$/, '');
   const lee = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (_) { return d; } };
   const pon = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
