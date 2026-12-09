@@ -253,6 +253,9 @@ window.DesvWM = function (api) {
     render: () => pintar(), toast: (t) => msg(t), busy: (on, t) => msg(on ? t || 'Procesando…' : ''),
     preciosWM: () => { try { return JSON.parse(localStorage.getItem('rz.preciosWM') || 'null'); } catch (_) { return null; } } }));
   const cargarJS = (src, glob) => (window[glob] ? Promise.resolve() : new Promise((ok, mal) => { const x = document.createElement('script'); x.src = src; x.onload = ok; x.onerror = () => mal(new Error('No se pudo cargar ' + src)); document.head.appendChild(x); }));
+  /* Catálogo FCST de Walmart (desv-fcst.js): compara, grafica y arma el FCST sugerido en su formato. */
+  let CFM = null;
+  const cfm = () => CFM || (CFM = window.DesvFcstWM({ S, esc, fmt, wkTxt, api, cargarJS, render: () => pintar(), toast: (t) => msg(t), busy: (on, t) => msg(on ? t || 'Procesando…' : '') }));
   /* Para guardar en la carpeta del proyecto de Desviaciones (OC Manuales/Solicitudes, Ajuste FCST/Solicitudes). */
   async function permisoCarpeta() {
     if (!S.dir) S.dir = await leerKV('dir');
@@ -295,7 +298,7 @@ window.DesvWM = function (api) {
   /* ---------- pintar ---------- */
   function subnav() {
     const b = (v, t) => `<button class="btn ${S.vista === v ? '' : 'sec'}" data-a="vista" data-v="${v}">${t}</button>`;
-    return `<div class="fila" style="margin-bottom:12px">${b('resumen', 'Resumen semanal')}${b('detalle', 'Detalle combinación')}${b('oc', 'OC Manuales')}${b('fcst', 'Ajuste FCST')}${b('ocwm', 'OC Walmart')}${b('carga', 'Carga de datos')}${b('param', 'Parámetros')}</div><p class="msg" id="desvMsg"></p>`;
+    return `<div class="fila" style="margin-bottom:12px">${b('resumen', 'Resumen semanal')}${b('detalle', 'Detalle combinación')}${b('oc', 'OC Manuales')}${b('fcst', 'Ajuste FCST')}${b('catfc', 'Catálogo FCST')}${b('ocwm', 'OC Walmart')}${b('carga', 'Carga de datos')}${b('param', 'Parámetros')}</div><p class="msg" id="desvMsg"></p>`;
   }
   async function pintar() {
     const root = document.getElementById('v-desv'); if (!root) return;
@@ -311,7 +314,7 @@ window.DesvWM = function (api) {
     try { ok = await preparar(); } catch (e) { cont.innerHTML = `<div class="card"><p class="neg">${esc(e.message)}</p></div>`; return; }
     if (S.vista === 'carga' || S.vista === 'param') { cont.innerHTML = '<div class="dvx">' + (S.vista === 'carga' ? car().vCarga() : car().vParam()) + '</div>'; return; }
     if (!ok) { cont.innerHTML = `<div class="card"><h2>Falta conectar las carpetas</h2><p class="sub">Desviaciones lee los reportes de Retail Link (FCST, Venta Semanal, Devoluciones, RTL, Instock) de la carpeta «IA Analisis Desviaciones» y el Fill Rate de «DataBase\\Fill Rate\\Por Combinacion».</p><button class="btn" data-a="vista" data-v="carga">Ir a Carga de datos</button></div>`; return; }
-    const V = { detalle: vDetalle, oc: () => ocm().vOC(), fcst: () => ocm().vFcst(), ocwm: () => ocm().vOCwm() }[S.vista] || vResumen;
+    const V = { detalle: vDetalle, oc: () => ocm().vOC(), fcst: () => ocm().vFcst(), ocwm: () => ocm().vOCwm(), catfc: () => cfm().vista() }[S.vista] || vResumen;
     cont.innerHTML = '<div class="dvx">' + V() + '</div>';
     if (S.vista === 'detalle') drawChart();
   }
@@ -319,6 +322,7 @@ window.DesvWM = function (api) {
     root.addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('[data-msel]')) S.motOpen = e.target.open; }, true);
     document.addEventListener('click', (e) => { if (!e.target.isConnected) return; const d = root.querySelector('[data-msel][open]'); if (d && !d.contains(e.target)) { d.open = false; S.motOpen = false; } });
     root.addEventListener('click', (e) => {
+      const cf = e.target.closest('[data-cftab],[data-cfa],[data-cfpng]'); if (cf) { cfm().clic(cf, e); return; }
       const a = e.target.closest('[data-a]');
       if (a) {
         const ac = a.dataset.a;
@@ -380,6 +384,7 @@ window.DesvWM = function (api) {
     });
     root.addEventListener('change', (e) => {
       const t = e.target;
+      if (t.matches('[data-cfcat],[data-cfp]') && cfm().cambio(t)) return;
       if (t.dataset.mot != null) { const m = t.dataset.mot, cur = new Set(S.filt.motivo || []); if (t.checked) cur.add(m); else cur.delete(m); S.filt.motivo = [...cur]; S.motOpen = !!t.closest('[data-msel]'); S.page = 1; pintar(); return; }
       if (t.dataset.filt && t.dataset.filt !== 'q') { S.filt[t.dataset.filt] = t.type === 'checkbox' ? t.checked : t.value; S.page = 1; pintar(); return; }
       if (t.dataset.sel === 'detItem') { S.detItem = t.value; S.detKey = null; pintar(); return; }
