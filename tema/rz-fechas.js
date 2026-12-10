@@ -16,13 +16,14 @@
   const aTexto = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
   /** Texto → aaaa-mm-dd, '' si está vacío, null si no es una fecha. */
   function aISO(txt) {
-    const s = String(txt || '').trim();
+    /* Separadores repetidos o mezclados ("10//12/2026", "10 - 12") cuentan como uno solo. */
+    const s = String(txt || '').trim().replace(/\s*[/.\-\s]+\s*/g, '/');
     if (!s) return '';
     let d, m, y;
-    let r = /^(\d{1,2})[/.\- ](\d{1,2})(?:[/.\- ](\d{2}|\d{4}))?$/.exec(s);
+    let r = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/.exec(s);
     if (r) { d = +r[1]; m = +r[2]; y = r[3] ? +r[3] : new Date().getFullYear(); }
     else if ((r = /^(\d{2})(\d{2})(\d{2}|\d{4})?$/.exec(s))) { d = +r[1]; m = +r[2]; y = r[3] ? +r[3] : new Date().getFullYear(); }
-    else if ((r = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s))) { y = +r[1]; m = +r[2]; d = +r[3]; }
+    else if ((r = /^(\d{4})\/(\d{2})\/(\d{2})$/.exec(s))) { y = +r[1]; m = +r[2]; d = +r[3]; }
     else return null;
     if (y < 100) y += 2000;
     const f = new Date(y, m - 1, d);
@@ -52,10 +53,10 @@ input.rzf-nat{position:absolute!important;opacity:0!important;width:1px!importan
     nat.classList.add('rzf-nat');
     nat.tabIndex = -1;
     nat.parentNode.insertBefore(txt, nat);
-    const pintar = () => { if (document.activeElement !== txt) txt.value = aTexto(DESC.get.call(nat)); txt.classList.remove('rzf-mal'); };
+    const pintar = () => { if (document.activeElement !== txt && !txt.classList.contains('rzf-mal')) txt.value = aTexto(DESC.get.call(nat)); };
     const espejo = () => { txt.disabled = nat.disabled; txt.readOnly = nat.readOnly; txt.hidden = nat.hidden; txt.style.display = nat.style.display === 'none' ? 'none' : ''; };
     /* El código de la app sigue escribiendo nat.value: se refleja en el texto. */
-    Object.defineProperty(nat, 'value', { configurable: true, get() { return DESC.get.call(this); }, set(v) { DESC.set.call(this, v); pintar(); } });
+    Object.defineProperty(nat, 'value', { configurable: true, get() { return DESC.get.call(this); }, set(v) { DESC.set.call(this, v); if (document.activeElement !== txt) { txt.classList.remove('rzf-mal'); pintar(); } } });
     if (DESC_D) Object.defineProperty(nat, 'valueAsDate', { configurable: true, get() { return DESC_D.get.call(this); }, set(v) { DESC_D.set.call(this, v); pintar(); } });
     pintar(); espejo();
     new MutationObserver(espejo).observe(nat, { attributes: true, attributeFilter: ['disabled', 'readonly', 'hidden', 'style'] });
@@ -75,19 +76,23 @@ input.rzf-nat{position:absolute!important;opacity:0!important;width:1px!importan
     txt.addEventListener('input', (e) => {
       e.stopPropagation();
       if (e.inputType === 'insertText' && /^\d{2}$|^\d{1,2}\/\d{2}$/.test(txt.value)) txt.value += '/';
+      txt.value = txt.value.replace(/\/{2,}/g, '/');
+      txt.classList.remove('rzf-mal');
     });
     txt.addEventListener('change', (e) => { e.stopPropagation(); aplicar(); });
-    txt.addEventListener('blur', () => { if (!aplicar()) setTimeout(() => { if (document.activeElement !== txt) pintar(); }, 1500); });
+    /* Si lo escrito no es fecha, se queda en rojo (sin volver solo a la fecha anterior) para que se note. */
+    txt.addEventListener('blur', () => { aplicar(); });
     txt.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { aplicar(); }
       else if (e.key === 'Escape') { txt.value = aTexto(DESC.get.call(nat)); txt.classList.remove('rzf-mal'); }
       else if (e.key === 'ArrowDown' && e.altKey) { e.preventDefault(); abrir(); }
     });
-    function abrir() { try { nat.showPicker(); } catch (_) { try { nat.focus(); nat.click(); } catch (__) {} } }
+    function abrir() { nat._rzfAbriendo = true; setTimeout(() => { nat._rzfAbriendo = false; }, 800); try { nat.showPicker(); } catch (_) { try { nat.focus(); nat.click(); } catch (__) {} } }
     txt.addEventListener('mousedown', (e) => { if (!txt.disabled && !txt.readOnly && e.offsetX > txt.clientWidth - 28) { e.preventDefault(); abrir(); } });
     txt.addEventListener('mousemove', (e) => { txt.style.cursor = e.offsetX > txt.clientWidth - 28 ? 'pointer' : ''; });
     /* Lo elegido en el calendario: el campo original ya avisó a la app; solo se muestra. */
-    nat.addEventListener('input', pintar); nat.addEventListener('change', pintar);
+    const elegido = () => { txt.classList.remove('rzf-mal'); txt.value = aTexto(DESC.get.call(nat)); };
+    nat.addEventListener('input', elegido); nat.addEventListener('change', elegido);
     /* Si algo enfoca el original (un <label for> o el código), el foco pasa al texto. */
     nat.addEventListener('focus', () => { if (!nat._rzfAbriendo) txt.focus(); });
   }
