@@ -138,8 +138,11 @@
       y los parámetros por clave. Sirve para simular, sugerir y exportar con las mismas funciones. */
   function planta() {
     const pl = PL(), act = todas().filter((t) => t.activa !== false);
-    const params = { uxq: {}, vence: {}, edadMax: {}, inicial: {}, minOH: {}, desfase: pl.desfase, redondeo: pl.redondeo, sinProd: pl.sinProd };
-    Object.entries(pl.claves || {}).forEach(([c, k]) => { ['uxq', 'vence', 'edadMax', 'inicial', 'minOH'].forEach((x) => { if (k[x] != null && k[x] !== '') params[x][c] = k[x]; }); });
+    const params = { uxq: {}, vence: {}, edadMax: {}, inicial: {}, minOH: {}, venta: {}, desfase: pl.desfase, redondeo: pl.redondeo, sinProd: pl.sinProd };
+    Object.entries(pl.claves || {}).forEach(([c, k]) => {
+      ['uxq', 'vence', 'edadMax', 'inicial', 'minOH'].forEach((x) => { if (k[x] != null && k[x] !== '') params[x][c] = k[x]; });
+      if (k.venta && k.venta.usar !== false) params.venta[c] = k.venta;
+    });
     const claves = [...new Set(act.flatMap((t) => t.claves || []))];
     return {
       id: '__planta', nombre: 'Programa de planta', activa: true, esPlanta: true,
@@ -204,6 +207,17 @@
     (t.lineas || []).forEach((l) => { if (!l.carga || (filtro && !filtro(l))) return; const n = num((l.q || {})[c]); if (n) m[l.carga] = (m[l.carga] || 0) + n; });
     return m;
   }
+  /* ---------- venta normal ----------
+     El programa de planta es la producción TOTAL de la clave: de ahí sale también la venta normal del día
+     (promedio por día de la semana, lunes a sábado). Solo para el programa de planta. */
+  const ventaCfg = (t, c) => { if (!t || !t.esPlanta) return null; const v = (P(t).venta || {})[c]; return v && [1, 2, 3, 4, 5, 6].some((w) => num(v[w]) > 0) ? v : null; };
+  /** Venta normal por día {f:u} entre dos fechas (lunes a sábado; domingo no hay). */
+  function ventaDias(t, c, desde, hasta) {
+    const v = ventaCfg(t, c), m = {}; if (!v || !desde || !hasta) return m;
+    for (let f = desde; f <= hasta; f = sumar(f, 1)) { const w = dow(f); if (w >= 1 && w <= 6) { const n = Math.round(num(v[w])); if (n > 0) m[f] = n; } }
+    return m;
+  }
+  const ultimaCarga = (t, c) => Object.keys(demanda(t, c)).sort().pop() || null;
   const totalClave = (t, c) => Object.values(demanda(t, c)).reduce((a, b) => a + b, 0);
   const rutas = (t) => [...new Set((t.lineas || []).map((l) => l.ruta).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
 
@@ -230,17 +244,21 @@
     const dem = demanda(t, c), u = uxq(t, c), d = desfase(t), vu = vence(t, c), em = edadMax(t, c);
     const ini = inicial(t, c), mo = minOH(t, c);
     const fs = [...Object.keys(dem), ...Object.keys(prog)].sort();
-    if (!fs.length) return { dias: [], tot: { prod: 0, desp: 0, pedido: 0, falta: 0, vencido: 0, sobra: 0, viejo: 0, qq: 0, diasFalta: 0, bajoMin: 0 }, u, minOH: mo };
+    if (!fs.length) return { dias: [], tot: { prod: 0, desp: 0, pedido: 0, venta: 0, falta: 0, vencido: 0, sobra: 0, viejo: 0, qq: 0, diasFalta: 0, bajoMin: 0 }, u, minOH: mo };
     const desde = fs[0], hasta = fs[fs.length - 1];
+    /* Venta normal: desde que hay producto del programa (o desde el conteo inicial) hasta la última carga. */
+    const p0 = Object.keys(prog).filter((f) => num(prog[f]) > 0).sort()[0];
+    const vDesde = ini ? (ini.f && ini.f >= desde ? sumar(ini.f, 1) : desde) : (p0 ? sumar(p0, d) : null);
+    const ven = ventaDias(t, c, vDesde, ultimaCarga(t, c));
     /* El inventario inicial entra como un lote más, con su fecha de producción (o el día antes de empezar). */
     let lotes = ini ? [{ f: ini.f && ini.f < desde ? ini.f : sumar(desde, -1), n: ini.n }] : [], pend = 0, oh = ini ? ini.n : 0; const dias = [];
-    const tot = { prod: 0, desp: 0, pedido: 0, falta: 0, vencido: 0, sobra: 0, viejo: 0, qq: 0, diasFalta: 0, bajoMin: 0, inicial: ini ? ini.n : 0 };
+    const tot = { prod: 0, desp: 0, pedido: 0, venta: 0, falta: 0, vencido: 0, sobra: 0, viejo: 0, qq: 0, diasFalta: 0, bajoMin: 0, inicial: ini ? ini.n : 0 };
     for (let f = desde; f <= hasta; f = sumar(f, 1)) {
       const ohIni = oh;
-      const qq = num(prog[f]), prod = Math.round(qq * u), pedido = dem[f] || 0;
+      const qq = num(prog[f]), prod = Math.round(qq * u), pedido = dem[f] || 0, venta = ven[f] || 0;
       if (prod) lotes.push({ f, n: prod });
-      // Carga del día más lo atrasado, con lo que ya tiene los días para cargarse (lo más viejo primero).
-      let pide = pend + pedido, desp = 0, edad = null;
+      // Carga del día (y la venta normal) más lo atrasado, con lo que ya tiene los días para cargarse (lo más viejo primero).
+      let pide = pend + pedido + venta, desp = 0, edad = null;
       for (const l of lotes) {
         if (!pide) break;
         if (entre(l.f, f) < d || !l.n) continue;
@@ -251,12 +269,12 @@
       pend = pide;
       // Lo que cumple el vencimiento al cierre del día se tira.
       let venc = 0; lotes = lotes.filter((l) => { if (entre(l.f, f) >= vu) { venc += l.n; return false; } return true; });
-      oh = ohIni + prod - pedido - venc;
+      oh = ohIni + prod - pedido - venta - venc;
       const cargaFutura = Object.keys(dem).some((x) => x > f);
       const bajoMin = mo > 0 && cargaFutura && oh < mo;
-      dias.push({ f, qq, prod, pedido, desp, falta: pend, ohIni, oh, vencido: venc, edad, viejo: edad != null && edad > em, bajoMin });
+      dias.push({ f, qq, prod, pedido, venta, desp, falta: pend, ohIni, oh, vencido: venc, edad, viejo: edad != null && edad > em, bajoMin });
       if (bajoMin) tot.bajoMin++;
-      tot.prod += prod; tot.qq += qq; tot.desp += desp; tot.pedido += pedido; tot.vencido += venc;
+      tot.prod += prod; tot.qq += qq; tot.desp += desp; tot.pedido += pedido; tot.venta += venta; tot.vencido += venc;
       if (pend) tot.diasFalta++;
       if (edad != null && edad > em) tot.viejo++;
     }
@@ -269,13 +287,29 @@
       máxima al cargar, en múltiplos del redondeo. Se reparte de la última carga hacia atrás.
       Devuelve { prog:{f:qq}, falta:{f:uni} }. desdeF: no programar antes de esa fecha (p. ej. hoy). */
   function sugerir(t, c, desdeF) {
+    /* Con venta normal: va desde que llega el primer producto del programa, que depende del mismo sugerido.
+       Se repite hasta que el inicio deja de moverse. */
+    const ini = inicial(t, c), d = desfase(t), fc = Object.keys(demanda(t, c)).sort()[0];
+    if (!ventaCfg(t, c) || !fc) return sugerir1(t, c, desdeF, null);
+    if (ini) return sugerir1(t, c, desdeF, ini.f && ini.f >= fc ? sumar(ini.f, 1) : fc);
+    let vd = fc, r = null;
+    for (let i = 0; i < 6; i++) {
+      r = sugerir1(t, c, desdeF, vd);
+      const p0 = Object.keys(r.prog).sort()[0]; const nv = p0 ? sumar(p0, d) : vd;
+      if (nv >= vd) break; vd = nv;
+    }
+    return r;
+  }
+  function sugerir1(t, c, desdeF, ventaDesde) {
     const dem = { ...demanda(t, c) }, u = uxq(t, c), d = desfase(t), em = edadMax(t, c), cap = capQQ(t, c), red = redondeo(t);
     /* La reserva (mínimo de OH) se arma para la primera carga y se mantiene: es como pedirla ese día.
        El inventario inicial cubre primero las cargas más tempranas. */
     const fsD = Object.keys(dem).sort();
     if (fsD.length && minOH(t, c)) dem[fsD[0]] += minOH(t, c);
+    if (ventaDesde) Object.entries(ventaDias(t, c, ventaDesde, fsD[fsD.length - 1])).forEach(([f, n]) => { dem[f] = (dem[f] || 0) + n; });
+    const fsT = Object.keys(dem).sort();
     let ini = (inicial(t, c) || { n: 0 }).n;
-    for (const f of fsD) { if (ini <= 0) break; const k = Math.min(ini, dem[f]); dem[f] -= k; ini -= k; if (!dem[f]) delete dem[f]; }
+    for (const f of fsT) { if (ini <= 0) break; const k = Math.min(ini, dem[f]); dem[f] -= k; ini -= k; if (!dem[f]) delete dem[f]; }
     const capDiaQQ = (p) => (t.capDia ? t.capDia(c, p).cap : (cap > 0 ? cap : Infinity));
     const usado = {}, falta = {};
     Object.keys(dem).sort().reverse().forEach((f) => {
@@ -397,7 +431,7 @@
     KEY, DIAS, datos: () => cache, lista, porId, guardarTemp, borrar, nueva, recargar, rango, activa,
     uxq, desfase, vence, edadMax, capQQ, inicial, minOH, redondeo, produce, esProgramada,
     planta, plantaCfg: PL, setPlanta, despacho, todas, DESP, pedidosTemp, programadasPlanta, capDia, normalQQ,
-    demanda, totalClave, rutas, prodDe, simular, sugerir,
+    demanda, totalClave, rutas, prodDe, simular, sugerir, ventaDias, ventaCfg,
     incluida, setIncluir, extraDia, extraQQ, cargasDia,
     claveTienda, parecido, sumar, entre, dow, hoy, corta, num,
     sincronizar, listo, nube: () => ({ ...nube }),

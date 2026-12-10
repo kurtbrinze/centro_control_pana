@@ -458,7 +458,7 @@
      el inventario es uno (el producto es el mismo) y la capacidad es de la planta, por clave: una para lunes
      a viernes y otra para sábado y domingo, y si se marca, menos la producción normal de ese día.
      Dos productos lado a lado; al escribir solo se actualizan los números, nada brinca. */
-  const COLS_P = [['qq', 'QQ'], ['sug', 'Sug.'], ['libre', 'Cap. libre'], ['prod', 'Producido'], ['pedido', 'Carga'], ['oh', 'OH teórico'], ['real', 'OH real'], ['falta', 'Falta'], ['edad', 'Edad']];
+  const COLS_P = [['qq', 'QQ'], ['sug', 'Sug.'], ['libre', 'Cap. libre'], ['prod', 'Producido'], ['pedido', 'Carga'], ['venta', 'Venta normal'], ['oh', 'OH teórico'], ['real', 'OH real'], ['falta', 'Falta'], ['edad', 'Edad']];
   /* OH real: el conteo de cierre del día. Lo escrito aquí (planta.ohReal) manda; si no, el INV PM que guardó
      Control Producción ese día ('rz.prodHist', mismo origen dentro del Centro), que se ve en gris. */
   /** Último OH real (escrito o de Producción) hasta hoy, dentro de las fechas del programa. */
@@ -520,6 +520,40 @@
     }).filter(Boolean))].sort();
   }
   const fechasTxt = (L) => (L || []).map((f) => f.split('-').reverse().join('/')).join(', ');
+  /* ---------- venta normal por día de la semana ---------- */
+  const DL = ['', 'L', 'M', 'M', 'J', 'V', 'S'];
+  function ventaCelda(c, k) {
+    const v = k.venta || {}, on = v.usar !== false;
+    const tit = v.base ? `Promedio de ${v.semanas || 4} semanas antes del ${T.corta(v.base)}${v.auto === false ? ' · editado a mano' : ''}` : 'Sin calcular';
+    return `<div class="fila" style="gap:3px;flex-wrap:nowrap" title="${esc(tit)}"><input type="checkbox" data-pvon data-c="${esc(c)}"${on ? ' checked' : ''} title="Restar la venta normal">${[1, 2, 3, 4, 5, 6].map((w) => `<input class="num" data-pv="${w}" data-c="${esc(c)}" value="${v[w] != null ? v[w] : ''}" placeholder="${DL[w]}" title="${T.DIAS[w]}" style="width:40px;padding:0 4px"${on ? '' : ' disabled'}>`).join('')}<button class="btn sec mini" data-pvcalc data-c="${esc(c)}" title="Volver a calcular con las ventas (4 semanas antes de la temporada)">↻</button></div>`;
+  }
+  /** Primera carga de la clave en las temporadas activas: la venta se promedia de las 4 semanas antes. */
+  const primeraCarga = (c) => Object.keys(T.demanda(PT(), c)).sort()[0] || null;
+  const calculando = {}, intentado = {};
+  /* Uno a la vez: así la primera lectura de ventas de la nube termina antes de la siguiente. */
+  let colaVenta = Promise.resolve();
+  const calcVenta = (c, forzar) => (colaVenta = colaVenta.then(() => calcVenta1(c, forzar)).catch(() => {}));
+  async function calcVenta1(c, forzar) {
+    const k = (T.plantaCfg().claves || {})[c] || {}, v = k.venta || {}, base = primeraCarga(c);
+    if (!base || !window.RZVentas || calculando[c]) return;
+    if (!forzar && v.base === base && (v.semanas === 4 || v.auto === false)) return;
+    if (!forzar && v.auto === false) return;
+    if (!forzar && intentado[c + base]) return;
+    calculando[c] = true; intentado[c + base] = true;
+    try {
+      const out = { base, semanas: 4, auto: true, usar: v.usar !== false }, det = {};
+      for (let w = 1; w <= 6; w++) {
+        let f = T.sumar(base, -1); while (T.dow(f) !== w) f = T.sumar(f, -1);
+        const r = await RZVentas.promedioDia({ claves: { [c]: 1, [c + 'D']: 1 }, fecha: f, semanas: 4, antesDe: base, areas: ['d', 'e'] });
+        if (!r || !r.n) { if (forzar) toast('No hay ventas guardadas de las 4 semanas antes del ' + T.corta(base) + ' para ' + c + '.'); return; }
+        out[w] = Math.round(r.prom || 0); det[w] = r.n;
+      }
+      propio = true; try { T.setPlanta((pl2) => { const o = (pl2.claves = pl2.claves || {})[c] || (pl2.claves[c] = {}); o.venta = out; }); } finally { propio = false; }
+      if (forzar) toast(`Venta normal de ${c}: ${[1, 2, 3, 4, 5, 6].map((w) => DL[w] + ' ' + out[w]).join(' · ')}`);
+      if ($('#t-prog')) rzSinSaltos($('#t-prog'), pintarProg);
+    } catch (e) { if (forzar) toast('No se pudo leer las ventas: ' + (e.message || e)); }
+    finally { calculando[c] = false; }
+  }
   function pintarProg() {
     const t = PT(), el = $('#t-prog'), pl = T.plantaCfg();
     const act = T.todas().filter((x) => x.activa !== false && (x.lineas || []).length);
@@ -531,7 +565,7 @@
           <div><h2>Programa de planta</h2><p class="sub" style="margin:0">Junta ${act.length} temporada${act.length === 1 ? '' : 's'}: ${esc(act.map((x) => x.cadena ? x.cadena + ' · ' + x.nombre : x.nombre).join(' / '))}. Un solo inventario y una sola capacidad por clave.</p></div>
           <div class="fila"><span class="muted" style="font-size:12px">Para imprimir:</span><button class="btn sec mini" id="expPdf">PDF</button><button class="btn sec mini" id="expXls">Excel</button></div>
         </div>
-        ${prs.length ? `<div class="tbox" style="margin-top:10px"><table class="tb" style="width:auto"><thead><tr><th>Clave</th><th class="r">Cap. L–V (QQ)</th><th class="r">Cap. S–D (QQ)</th><th class="c" title="Restar a la capacidad la producción normal de la clave ese día (lo decidido en Control Producción o la venta promedio del día siguiente)">Descontar producción normal</th><th class="r">Unid. por QQ</th><th class="r">Vence (días)</th><th class="r">Edad máx. al cargar</th><th class="r">Inv. inicial (u)</th><th>Producido el</th><th class="r">Mínimo OH (u)</th></tr></thead><tbody>
+        ${prs.length ? `<div class="tbox" style="margin-top:10px"><table class="tb" style="width:auto"><thead><tr><th>Clave</th><th class="r">Cap. L–V (QQ)</th><th class="r">Cap. S–D (QQ)</th><th class="c" title="Restar a la capacidad la producción normal de la clave ese día (lo decidido en Control Producción o la venta promedio del día siguiente)">Descontar producción normal</th><th class="r">Unid. por QQ</th><th class="r">Vence (días)</th><th class="r">Edad máx. al cargar</th><th class="r">Inv. inicial (u)</th><th>Producido el</th><th class="r">Mínimo OH (u)</th><th title="Venta normal promedio por día (bodega + despacho, sin cambios) de las 4 semanas antes de la temporada. Se resta del OH teórico y la cubre el sugerido.">Venta normal por día (u) · L M M J V S</th></tr></thead><tbody>
           ${prs.map((c) => { const k = (pl.claves || {})[c] || {}, ini = k.inicial || {}; return `<tr><td class="b">${esc(c)}</td>
             <td class="r"><input class="num${k.capLV ? '' : ' aj'}" data-pk="capLV" data-c="${esc(c)}" value="${esc(k.capLV ?? '')}" placeholder="sin tope"></td>
             <td class="r"><input class="num${k.capSD ? '' : ' aj'}" data-pk="capSD" data-c="${esc(c)}" value="${esc(k.capSD ?? '')}" placeholder="sin tope"></td>
@@ -541,7 +575,8 @@
             <td class="r"><input class="num" data-pk="edadMax" data-c="${esc(c)}" value="${esc(k.edadMax ?? '')}" placeholder="${T.edadMax(t, c)}"></td>
             <td class="r"><input class="num" data-pk="iniN" data-c="${esc(c)}" value="${esc(ini.n || '')}" placeholder="0"></td>
             <td><input type="date" data-pk="iniF" data-c="${esc(c)}" value="${esc(ini.f || '')}" style="background:var(--s2);color:var(--tx);border:1px solid var(--line2);border-radius:6px;padding:3px 6px"></td>
-            <td class="r"><input class="num" data-pk="minOH" data-c="${esc(c)}" value="${esc(k.minOH || '')}" placeholder="0"></td></tr>`; }).join('')}
+            <td class="r"><input class="num" data-pk="minOH" data-c="${esc(c)}" value="${esc(k.minOH || '')}" placeholder="0"></td>
+            <td>${ventaCelda(c, k)}</td></tr>`; }).join('')}
         </tbody></table></div>` : '<p class="msg">Ninguna clave lleva programa propio: márcalas en la pestaña Temporada.</p>'}
         <div class="grid4" style="margin-top:12px">
           <label class="campo" title="1 = lo que se produce hoy se puede cargar desde mañana. No es la edad máxima.">Días entre producir y poder cargar (normal: 1)<input id="gDesfase" type="number" min="0" max="7" value="${T.desfase()}"></label>
@@ -570,6 +605,13 @@
       });
       if (k === 'capLV' || k === 'capSD') inp.classList.toggle('aj', !(isFinite(v) && v > 0));
     }; });
+    $$('[data-pv]', el).forEach((inp) => { inp.onchange = () => {
+      const c = inp.dataset.c, w = +inp.dataset.pv, v = parseFloat(String(inp.value).replace(/,/g, ''));
+      plan((pl2) => { const o = (pl2.claves = pl2.claves || {})[c] || (pl2.claves[c] = {}); const vt = o.venta = { ...(o.venta || {}) }; vt[w] = isFinite(v) && v >= 0 ? Math.round(v) : 0; vt.auto = false; });
+    }; });
+    $$('[data-pvon]', el).forEach((inp) => { inp.onchange = () => plan((pl2) => { const o = (pl2.claves = pl2.claves || {})[inp.dataset.c] || (pl2.claves[inp.dataset.c] = {}); o.venta = { ...(o.venta || {}), usar: inp.checked }; }, true); });
+    $$('[data-pvcalc]', el).forEach((b) => { b.onclick = () => calcVenta(b.dataset.c, true); });
+    prs.forEach((c) => calcVenta(c, false));
     $('#gDesfase').onchange = (e) => plan((pl2) => { pl2.desfase = Math.max(0, Math.min(7, +e.target.value || 0)); });
     $('#gRed').onchange = (e) => plan((pl2) => { pl2.redondeo = +e.target.value; });
     $$('[data-gsinp]', el).forEach((i) => { i.onchange = () => plan((pl2) => { const s2 = new Set(pl2.sinProd || []); const d = +i.dataset.gsinp; if (i.checked) s2.add(d); else s2.delete(d); pl2.sinProd = [...s2].sort(); }, true); });
@@ -660,7 +702,7 @@
       <div class="tbox tabla-dias" style="max-height:calc(100vh - 330px)"><table class="tb"><thead><tr><th>Día</th>${COLS_P.map(([, n]) => `<th class="r">${n}</th>`).join('')}</tr></thead><tbody>
         ${fs.map((f) => `<tr data-f="${f}" class="${f === h ? 'hoy' : ''}${T.produce(t, f) ? '' : ' sinp'}"><td title="${fLarga(f)}${T.produce(t, f) ? '' : ' · no se produce'}">${corta(f)}</td>
           <td class="r"><input class="num" data-qq="${f}" inputmode="decimal" autocomplete="off" value="${prog[f] ? prog[f] : ''}"></td>${COLS_P.slice(1).map(([kk]) => kk === 'real' ? `<td class="r" data-k="real"><input class="num" data-ohr="${f}" inputmode="numeric" autocomplete="off" value="${ohR[f] != null ? ohR[f] : ''}"></td>` : `<td class="r" data-k="${kk}"></td>`).join('')}</tr>`).join('')}
-        <tr class="tot" data-tot><td>Total</td><td class="r" data-t="qq"></td><td class="r" data-t="sug"></td><td></td><td class="r" data-t="prod"></td><td class="r" data-t="pedido"></td><td class="r" data-t="sobra"></td><td></td><td class="r" data-t="falta"></td><td></td></tr>
+        <tr class="tot" data-tot><td>Total</td><td class="r" data-t="qq"></td><td class="r" data-t="sug"></td><td></td><td class="r" data-t="prod"></td><td class="r" data-t="pedido"></td><td class="r" data-t="venta"></td><td class="r" data-t="sobra"></td><td></td><td class="r" data-t="falta"></td><td></td></tr>
       </tbody></table></div></div>`;
   }
   /* Recalcula y escribe solo los números del panel (no toca las casillas). */
@@ -686,8 +728,9 @@
       pon(q('prod'), d.prod ? fmt(d.prod, 0) : '');
       const pc = porCad[f] || {};
       pon(q('pedido'), d.pedido ? fmt(d.pedido, 0) : '', 'b', Object.keys(pc).length > 1 || Object.keys(pc).length === 1 ? Object.entries(pc).map(([k, v]) => k + ': ' + fmt(v, 0)).join(' · ') : '');
+      pon(q('venta'), d.venta ? fmt(d.venta, 0) : '', 'gr', d.venta ? 'Venta normal promedio de un ' + T.DIAS[T.dow(f)] + ': sale del mismo producto del programa' : '');
       pon(q('falta'), d.falta ? fmt(d.falta, 0) : '', d.falta ? 'neg b' : '');
-      pon(q('oh'), d.oh != null && (d.oh || d.prod || d.pedido) ? fmt(d.oh, 0) : '', d.oh < 0 ? 'neg b' : d.bajoMin ? 'warn b' : '');
+      pon(q('oh'), d.oh != null && (d.oh || d.prod || d.pedido || d.venta) ? fmt(d.oh, 0) : '', d.oh < 0 ? 'neg b' : d.bajoMin ? 'warn b' : '');
       const inp = tr.querySelector('[data-qq]'), sobre = isFinite(cd.cap) && qq > cd.cap + 1e-9;
       if (inp) { inp.classList.toggle('sobreCap', sobre); inp.title = sobre ? 'Pasa la capacidad libre de ' + fmt(cd.cap, 1) + ' QQ' : ''; }
       pon(q('edad'), d.edad != null ? d.edad + ' d' : '', d.viejo ? 'warn b' : '');
@@ -703,10 +746,10 @@
       }
     });
     const tt = (k) => box.querySelector(`[data-t="${k}"]`);
-    pon(tt('qq'), fmt(S.tot.qq, 1)); pon(tt('sug'), fmt(Ss.tot.qq, 1)); pon(tt('prod'), fmt(S.tot.prod, 0)); pon(tt('pedido'), fmt(S.tot.pedido, 0));
+    pon(tt('qq'), fmt(S.tot.qq, 1)); pon(tt('sug'), fmt(Ss.tot.qq, 1)); pon(tt('prod'), fmt(S.tot.prod, 0)); pon(tt('pedido'), fmt(S.tot.pedido, 0)); pon(tt('venta'), S.tot.venta ? fmt(S.tot.venta, 0) : '');
     pon(tt('falta'), fmt(S.tot.falta, 0), S.tot.falta ? 'neg' : ''); pon(tt('sobra'), fmt(S.tot.sobra, 0));
     const kpi = (k, v, cl) => `<div class="kpi"><small>${k}</small><b class="${cl || ''}">${v}</b></div>`;
-    box.querySelector('[data-kpis]').innerHTML = kpi('QQ', fmt(S.tot.qq, 1)) + kpi('Pedido', fmt(S.tot.pedido, 0)) + kpi('Faltante', fmt(S.tot.falta, 0), S.tot.falta ? 'neg' : '') + kpi(S.minOH ? 'Sobrante (mín. ' + fmt(S.minOH, 0) + ')' : 'Sobrante', fmt(S.tot.sobra, 0), S.tot.sobra > (S.minOH || 0) + S.u * 3 ? 'warn' : '') + kpi('Vencido', fmt(S.tot.vencido, 0), S.tot.vencido ? 'neg' : '');
+    box.querySelector('[data-kpis]').innerHTML = kpi('QQ', fmt(S.tot.qq, 1)) + kpi('Pedido', fmt(S.tot.pedido, 0)) + (S.tot.venta ? kpi('Venta normal', fmt(S.tot.venta, 0)) : '') + kpi('Faltante', fmt(S.tot.falta, 0), S.tot.falta ? 'neg' : '') + kpi(S.minOH ? 'Sobrante (mín. ' + fmt(S.minOH, 0) + ')' : 'Sobrante', fmt(S.tot.sobra, 0), S.tot.sobra > (S.minOH || 0) + S.u * 3 ? 'warn' : '') + kpi('Vencido', fmt(S.tot.vencido, 0), S.tot.vencido ? 'neg' : '');
     const sf = Object.values(sug.falta).reduce((a, b) => a + b, 0);
     box.querySelector('[data-sugtxt]').innerHTML = `Sugerido: ${fmt(Ss.tot.qq, 1)} QQ, sobrante ${fmt(sug.real ? sug.sobraReal : Ss.tot.sobra, 0)} u${sug.real ? ` · <span title="Desde el ${T.corta(T.sumar(sug.real.f, 1))} el sugerido parte del conteo real y solo cubre las cargas que faltan">parte del OH real del ${T.corta(sug.real.f)} (${fmt(sug.real.n, 0)} u)</span>` : ''}${sf ? `, <span style="color:var(--rz-crit)">no alcanza la capacidad: faltan ${fmt(sf, 0)} u</span>` : ''}.`;
     const av = [];
@@ -715,6 +758,7 @@
     if (S.tot.bajoMin) av.push(`<div class="aviso">${S.tot.bajoMin} día(s) cierran con OH debajo del mínimo de ${fmt(S.minOH, 0)} u.</div>`);
     if (nSobre) av.push(`<div class="aviso r">${nSobre} día(s) pasan la capacidad de la planta (columna Cap. libre en rojo).</div>`);
     if (!conTope) av.push('<div class="aviso">Sin capacidad diaria el sugerido puede cargar todo en un solo día: ponla arriba (L–V y S–D).</div>');
+    { const k = (T.plantaCfg().claves || {})[c] || {}; if (k.descontar && T.ventaCfg(t, c)) av.push('<div class="aviso">Esta clave resta la venta normal del OH y además descuenta la producción normal de la capacidad: la venta se estaría contando dos veces. Quita uno de los dos.</div>'); }
     if (T.desfase() > 2) av.push(`<div class="aviso">Lo producido no se puede cargar hasta ${T.desfase()} días después. Normalmente es 1.</div>`);
     if (S.tot.vencido) av.push(`<div class="aviso r">Se vencerían ${fmt(S.tot.vencido, 0)} u antes de cargarse.</div>`);
     if (S.tot.viejo) av.push(`<div class="aviso">${S.tot.viejo} día(s) cargan producto de más de ${em} días.</div>`);
