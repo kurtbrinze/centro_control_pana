@@ -34,13 +34,15 @@
     /* Datos del encabezado: el valor a la derecha de cada etiqueta. */
     const etiqueta = (rx) => { for (let i = 0; i < hi; i++) { const r = m[i] || []; for (let k = 0; k < r.length; k++) if (rx.test(norm(r[k]))) { for (let j = k + 1; j < Math.min(r.length, k + 4); j++) if (r[j] != null && String(r[j]).trim() !== '') return r[j]; } } return null; };
     const enc = { anio: +etiqueta(/^ANO$/) || null, mes: +etiqueta(/^MES$/) || null, quincena: +etiqueta(/^QUINCENA$/) || null, semana: +etiqueta(/^SEMANA$/) || null, fIni: etiqueta(/^FECHA INICIAL$/), fFin: etiqueta(/^FECHA FINAL$/), dias: +etiqueta(/^DIAS$/) || null };
-    if (tipo === 'aguinaldo' || tipo === 'bono14') { for (let i = 0; i < hi; i++) for (const x of m[i] || []) if (/^\d{4}$/.test(String(x).trim())) enc.anio = enc.anio || +x; }
+    if (tipo === 'aguinaldo' || tipo === 'bono14') { for (let i = 0; i < hi; i++) for (const x of m[i] || []) { if (/^\d{4}$/.test(String(x).trim())) enc.anio = enc.anio || +x; else if (x instanceof Date && !isNaN(x)) enc.anio = enc.anio || x.getFullYear(); } }
     const filas = [], empresas = {};
     let totalSistema = null;
     for (let i = hi + 1; i < m.length; i++) {
       const r = m[i] || [];
       if (r.some((x) => /^TOTAL(ES)?$/.test(norm(x)))) { totalSistema = cent(r[c.monto]); break; }
       const cu = cuentaN(r[c.cuenta]), mo = cent(r[c.monto]);
+      /* Total sin etiqueta (Aguinaldo / Bono 14): fila con solo el número en la columna de monto. */
+      if (!cu && filas.length && mo && r.every((x, k) => k === c.monto || x == null || String(x).trim() === '')) { totalSistema = mo; break; }
       if (!cu) continue;
       const e = c.emp >= 0 ? String(r[c.emp] ?? '').trim() : '';
       if (e) empresas[e] = (empresas[e] || 0) + 1;
