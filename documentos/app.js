@@ -457,7 +457,37 @@
 
   /* ---------- carga ---------- */
   let pendientes = [];
+  /* ---------- zip de Retail Link (WebEDI › Download Selected) ----------
+     Download Selected baja un BulkDownload-<fecha>.zip con un PDF por OC (Mbx-46042.Type.PO.Doc-<OC>.Loc-<tienda>…pdf).
+     Se abre aquí mismo y los PDF se unen en uno solo, ordenado por tienda: "OC Directas <aaaa-mm-dd>.pdf".
+     Si el zip trae otros PDF, entran uno por uno. */
+  function toast(m) { const t = document.createElement('div'); t.textContent = m; t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--s2,#1F232B);color:var(--tx,#E5E7EB);border:1px solid var(--line2,#3A3F4A);border-radius:10px;padding:10px 16px;font-size:13px;z-index:9999;max-width:90vw;box-shadow:0 6px 24px rgba(0,0,0,.35)'; document.body.appendChild(t); setTimeout(() => t.remove(), 6000); }
+  const cargarJs = (src, ok) => (ok() ? Promise.resolve() : new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = () => (ok() ? res() : rej(new Error('No se pudo cargar ' + src))); s.onerror = () => rej(new Error('No se pudo cargar ' + src)); document.head.appendChild(s); }));
+  async function abrirZip(f) {
+    await cargarJs('/walmart/jszip.min.js', () => window.JSZip);
+    const z = await window.JSZip.loadAsync(await f.arrayBuffer());
+    const pdfs = Object.values(z.files).filter((e) => !e.dir && /\.pdf$/i.test(e.name));
+    if (!pdfs.length) throw new Error('El zip no trae PDF.');
+    const loc = (n) => { const m = /Loc-(\d+)/i.exec(n); return m ? +m[1] : 1e9; };
+    const deRL = pdfs.filter((e) => /Type\.PO\.Doc-/i.test(e.name));
+    const sueltos = await Promise.all(pdfs.filter((e) => !deRL.includes(e)).map(async (e) => new File([await e.async('uint8array')], e.name.split('/').pop(), { type: 'application/pdf' })));
+    if (!deRL.length) return sueltos;
+    await cargarJs('/planillas/lib/pdf-lib.min.js', () => window.PDFLib && window.PDFLib.PDFDocument);
+    const { PDFDocument } = window.PDFLib, out = await PDFDocument.create();
+    deRL.sort((a, b) => loc(a.name) - loc(b.name) || a.name.localeCompare(b.name));
+    for (const e of deRL) { const d = await PDFDocument.load(await e.async('uint8array'), { ignoreEncryption: true }); (await out.copyPages(d, d.getPageIndices())).forEach((pg) => out.addPage(pg)); }
+    const m = /(\d{4}-\d{2}-\d{2})/.exec(f.name), dia = m ? m[1] : iso(hoy());
+    const unido = new File([await out.save()], `OC Directas ${dia}.pdf`, { type: 'application/pdf' });
+    toast(`${f.name}: ${deRL.length} OC unidas en «${unido.name}» (ordenadas por tienda).`);
+    return [unido].concat(sueltos);
+  }
   async function agregar(files) {
+    const lista = [];
+    for (const f of [...files]) {
+      if (/\.zip$/i.test(f.name)) { try { lista.push(...(await abrirZip(f))); } catch (e) { toast(f.name + ': ' + (e.message || e)); } }
+      else lista.push(f);
+    }
+    files = lista;
     const nuevos = [...files].filter((f) => !pendientes.some((p) => p.file.name === f.name && p.file.size === f.size));
     if (!nuevos.length) return;
     nuevos.forEach((f) => pendientes.push({ file: f, leyendo: true }));
