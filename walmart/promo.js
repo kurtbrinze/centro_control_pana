@@ -127,7 +127,7 @@ window.PromoWM = function (api) {
     Object.keys(H).filter((m) => m.startsWith(String(Y))).sort().reverse().forEach((m) => H[m].slice().reverse().forEach((x, i) => filas.push({ m, x, i: H[m].length - 1 - i })));
     if (!filas.length) return '<p class="muted">Todavía no hay cálculos guardados de este año. Usa «Guardar en histórico» cuando reportes un mes.</p>';
     return `<table class="tb"><thead><tr><th>Mes</th><th>Guardado</th><th class="r">Promotoría calc.</th><th class="r">Facturado</th><th class="r">Diferencia</th><th class="r">Omni calc.</th><th class="r">Facturado</th><th class="r">Diferencia</th><th>Secuencias</th><th></th></tr></thead><tbody>
-      ${filas.map(({ m, x, i }) => `<tr><td><b>${esc(nomMes(m))}</b></td><td class="muted">${esc(new Date(x.ts).toLocaleString('es-GT', { dateStyle: 'short', timeStyle: 'short' }))}</td>
+      ${filas.map(({ m, x, i }) => `<tr><td><b>${esc(nomMes(m))}</b></td><td class="muted">${esc(RZFmt.hora(x.ts))}</td>
         <td class="r">Q ${fmt(x.R.tot.promo)}</td><td class="r">Q ${fmt(x.R.factPromo)}</td><td class="r ${x.R.difPromo < 0 ? 'neg' : ''}">${qd(x.R.difPromo)}</td>
         <td class="r">Q ${fmt(x.R.tot.omni)}</td><td class="r">Q ${fmt(x.R.factOmni)}</td><td class="r ${x.R.difOmni < 0 ? 'neg' : ''}">${qd(x.R.difOmni)}</td>
         <td class="muted">${esc(Object.entries(x.R.C.seqs).filter(([, v]) => v).map(([k]) => k).join(', '))}</td>
@@ -151,7 +151,7 @@ window.PromoWM = function (api) {
     let cuerpo;
     if (PR.ver) {
       const x = (hist()[PR.ver.m] || [])[PR.ver.i];
-      cuerpo = x ? `<div class="card"><div class="fila" style="justify-content:space-between"><div><h2 style="margin:0">Histórico · ${esc(nomMes(PR.ver.m))}</h2><p class="sub" style="margin:4px 0 0">Guardado el ${esc(new Date(x.ts).toLocaleString('es-GT'))} · secuencias ${esc(Object.entries(x.R.C.seqs).filter(([, v]) => v).map(([k]) => k).join(', '))} · Despensa ${x.R.C.tasas.Despensa} %, Maxi ${x.R.C.tasas.Maxi} %, Omni ${x.R.C.tasas.Walmart} % / ${x.R.C.tasas.Paiz} %</p></div>
+      cuerpo = x ? `<div class="card"><div class="fila" style="justify-content:space-between"><div><h2 style="margin:0">Histórico · ${esc(nomMes(PR.ver.m))}</h2><p class="sub" style="margin:4px 0 0">Guardado el ${esc(RZFmt.hora(x.ts))} · secuencias ${esc(Object.entries(x.R.C.seqs).filter(([, v]) => v).map(([k]) => k).join(', '))} · Despensa ${x.R.C.tasas.Despensa} %, Maxi ${x.R.C.tasas.Maxi} %, Omni ${x.R.C.tasas.Walmart} % / ${x.R.C.tasas.Paiz} %</p></div>
         <div class="fila" style="gap:6px"><button class="btn" data-act="prImgH">Compartir imagen</button><button class="btn sec" data-act="prVolver">Volver</button></div></div>
         <div style="overflow:auto;margin-top:12px">${reporte(x.R)}</div><p class="msg" id="prMsg"></p></div>` : '';
     } else cuerpo = PR.mes && (D[PR.mes] || (hist()[PR.mes] || []).length) ? vMes(calcular(PR.mes, cfg()))
@@ -194,7 +194,7 @@ window.PromoWM = function (api) {
     txt('TOTAL', 3, { r: true, b: true }); txt('Q', 4, { b: true }); txt(fmt(R.factPromo), 4, { r: true, b: true }); txt('Q', 5, { b: true }); txt(fmt(R.factOmni), 5, { r: true, b: true }); y += RH * 1.4;
     const dq = (n, i) => { txt((n < 0 ? '-Q' : 'Q'), i, { c: n < 0 ? '#B91C1C' : '#111' }); txt(fmt(Math.abs(n)), i, { r: true, c: n < 0 ? '#B91C1C' : '#111' }); };
     txt('DIFERENCIA', 3, { r: true }); dq(R.difPromo, 4); dq(R.difOmni, 5); y += RH;
-    g.textAlign = 'left'; g.fillStyle = '#999'; g.font = '10px Arial'; g.fillText('Walmart Análisis · Promotoría · ' + new Date().toLocaleString('es-GT', { dateStyle: 'short', timeStyle: 'short' }), P, H - 8);
+    g.textAlign = 'left'; g.fillStyle = '#999'; g.font = '10px Arial'; g.fillText('Walmart Análisis · Promotoría · ' + RZFmt.hora(), P, H - 8);
     void w;
     return cv;
   }

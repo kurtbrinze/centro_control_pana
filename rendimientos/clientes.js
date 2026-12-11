@@ -177,7 +177,7 @@
       <div class="tbox" style="max-height:64vh"><table class="tb" id="cli-tabla"><thead><tr>${COLS.map(([, t, ty]) => `<th class="${ty === 'n' ? 'r' : ty === 'calc' ? 'c' : ''}">${esc(t)}</th>`).join('')}</tr></thead><tbody></tbody></table></div>`}
     </div>`;
     pintarCuerpo(); pintarNube();
-    const s = $('#cli-cuenta'); if (s) s.textContent = `${fmt(d.filas.length)} clientes · ${d.actualizado ? 'actualizado ' + new Date(d.actualizado).toLocaleString('es-GT') : 'sin cargar'}`;
+    const s = $('#cli-cuenta'); if (s) s.textContent = `${fmt(d.filas.length)} clientes · ${d.actualizado ? 'actualizado ' + RZFmt.hora(d.actualizado) : 'sin cargar'}`;
   }
   function pintarCuerpo() {
     const tb = $('#cli-tabla tbody'); if (!tb) return;

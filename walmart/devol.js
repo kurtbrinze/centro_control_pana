@@ -24,7 +24,9 @@ window.DevolWM = function (api) {
   /* Meta: la que se pone en esta pantalla (rz.wm.devMeta); si no, la de Parámetros de Desviaciones; 3.5 % por defecto. */
   const dvMeta = () => { const o = lsJ('rz.wm.devMeta', null); const v = o != null ? +o : (params().devMeta != null ? +params().devMeta : 3.5); return (v > 0 ? v : 3.5) / 100; };
   const diasObj = () => +params().devDiasObj || 7;
-  const wkTxt = (L) => { const r = api.rangoWM(String(L)); const d = api.deIso(r.desde); return 'S' + String(L % 100).padStart(2, '0') + ' (' + d.getDate() + '/' + (d.getMonth() + 1) + ')'; };
+  const wkTxt = (L) => { const r = api.rangoWM(String(L)); const d = api.deIso(r.desde); return 'S' + String(L % 100).padStart(2, '0') + ' (' + d.getDate() + '/' + ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'][d.getMonth()] + ')'; };
+  /* Para el nombre del archivo: el de siempre, con números. */
+  const wkNum = (L) => { const r = api.rangoWM(String(L)); const d = api.deIso(r.desde); return 'S' + String(L % 100).padStart(2, '0') + ' (' + d.getDate() + '/' + (d.getMonth() + 1) + ')'; };
   const canalTienda = (s) => api.tienda(s).canal || '';
   const descClave = (c) => { const x = [...api.IT().values()].find((i) => i.clave === c && i.desc); return x ? x.desc : ''; };
   const itemDe = (c, canal) => api.CONTRA().get(c + '|' + (canal === 'CEDI' ? '33' : '37')) || '';
@@ -365,7 +367,7 @@ window.DevolWM = function (api) {
     hoja('Por semana', ['Semana', 'Vendido', 'Devuelto', '% devuelto', 'Devuelto Q'], sem, [14, 10, 10, 11, 12], [3]);
     const acc = Object.entries(dvAcc()).filter(([, a]) => a.envio || a.fcst).map(([k, a]) => { const [s, c] = k.split('|'); const o = dvSum(R, R.recs.filter((r) => String(r.s) === s && r.clave === c), C.u4); return [+s, api.tienda(s).formato || '', api.tienda(s).nombre || '', canalTienda(s), +itemDe(c, /cross/i.test(canalTienda(s)) ? 'CEDI' : 'Directo') || '', c, a.envio ? 'Sí' : '', a.fcst ? 'Sí' : '', o.dev, p(o.pct), q(o.q)]; });
     hoja('Acciones', ['Tienda', 'Formato', 'Nombre', 'Canal', 'Item NBR', 'Clave', 'Bajar envío', 'Ajuste FCST', 'Devuelto 4 sem', '% 4 sem', 'Q 4 sem'], acc, [9, 12, 30, 11, 12, 10, 12, 12, 14, 10, 10], [9]);
-    await api.guardarLibro(wb, 'Devoluciones ' + wkTxt(C.L).replace(/[()\/]/g, ' ').replace(/\s+/g, ' ').trim() + '.xlsx');
+    await api.guardarLibro(wb, 'Devoluciones ' + wkNum(C.L).replace(/[()\/]/g, ' ').replace(/\s+/g, ' ').trim() + '.xlsx');
   }
   function imprimir() {
     const { R, C, cls, ts, cur, ant, ins } = reporteDatos(), m = dvMeta();

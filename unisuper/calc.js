@@ -112,7 +112,9 @@
   const DIA = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
   const partes = (f) => { const [y, m, d] = f.split('-').map(Number); return { y, m, d, dow: new Date(Date.UTC(y, m - 1, d)).getUTCDay() }; };
   const p2 = (n) => String(n).padStart(2, '0');
-  function fmtFecha(f) { const p = partes(f); return p2(p.d) + '/' + p2(p.m) + '/' + p.y; }
+  const MESES = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+  /* En pantalla y en el PDF: 11/DIC/2026 (el nombre del archivo sigue con números). */
+  function fmtFecha(f) { const p = partes(f); return p2(p.d) + '/' + MESES[p.m - 1] + '/' + p.y; }
   function diaFecha(f) { return DIA[partes(f).dow] + ' ' + fmtFecha(f); }
   function nombreArchivo(f) { const p = partes(f); return p2(p.m) + '_' + p2(p.d) + '_' + p.y + ' Unisuper CD.pdf'; }
 

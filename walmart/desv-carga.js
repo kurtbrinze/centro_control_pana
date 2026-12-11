@@ -173,7 +173,7 @@ async function actualizar(force) {
         if (kind === 'venta') { const p = Core.parseVenta(rows, ov); await writeJSON(datos, 'venta/' + p.week + '.json', p); info = 'semana ' + p.week; }
         else if (kind === 'devoluciones') { const p = Core.parseDevoluciones(rows, ov); await writeJSON(datos, 'devoluciones/' + p.week + '.json', p); info = 'semana ' + p.week; }
         else if (kind === 'instock') { const p = Core.parseInstock(rows); await writeJSON(datos, 'instock/' + stamp(p.requested) + '.json', p); info = p.desde + ' a ' + p.hasta; }
-        else if (kind === 'fcst') { const p = Core.parseFcst(rows, ov); await writeJSON(datos, 'fcst/' + stamp(p.requested) + '.json', p); info = 'solicitado ' + new Date(p.requested).toLocaleString('es-GT'); }
+        else if (kind === 'fcst') { const p = Core.parseFcst(rows, ov); await writeJSON(datos, 'fcst/' + stamp(p.requested) + '.json', p); info = 'solicitado ' + RZFmt.hora(p.requested); }
         else if (kind === 'dss') { const p = Core.parseDss(rows); await writeJSON(datos, 'dss/' + stamp(p.requested) + '.json', p); info = p.rows.length + ' combinaciones'; }
         else { log('⚠ ' + folder + '/' + h.name + ': no reconozco el reporte'); proc[key] = { kind: null }; continue; }
         proc[key] = { kind, info, at: Date.now() }; nuevos++;
@@ -301,12 +301,12 @@ function vCarga() {
   ${S.A ? `<div class="kpis">
    ${card('Venta semanal', st.venta && st.venta.length, st.venta && st.venta.length ? 'Semanas ' + st.venta.slice(-4).join(', ') : '—', (st.venta || []).length + ' semana(s) en historia · se necesitan 4 para el promedio completo')}
    ${card('Devoluciones', st.dev && st.dev.length, st.dev && st.dev.length ? 'Semanas ' + st.dev.slice(-4).join(', ') : '—', (st.dev || []).length + ' semana(s) guardadas')}
-   ${card('FCST', st.fcst && st.fcst.length, st.fcst && st.fcst.length ? new Date(st.fcst[st.fcst.length - 1]).toLocaleString('es-GT') : '—', (st.fcst || []).length + ' copia(s) guardadas para medir sesgo')}
-   ${card('RTL / DSS (inventario)', !!st.dss, st.dss ? new Date(st.dss).toLocaleString('es-GT') : '—', 'Se usa el más reciente')}
+   ${card('FCST', st.fcst && st.fcst.length, st.fcst && st.fcst.length ? RZFmt.hora(st.fcst[st.fcst.length - 1]) : '—', (st.fcst || []).length + ' copia(s) guardadas para medir sesgo')}
+   ${card('RTL / DSS (inventario)', !!st.dss, st.dss ? RZFmt.hora(st.dss) : '—', 'Se usa el más reciente')}
    ${card('Instock 35 días', !!st.instock, st.instock || '—', 'Respaldo mientras se junta la historia')}
    ${card('Fill Rate', st.fr && st.fr.length, st.fr && st.fr.length ? 'Semanas ' + st.fr.join(', ') : '—', 'Últimas 6 semanas desde la carpeta Por Combinacion')}
    ${card('Historia venta y devoluciones (DB)', st.hist && st.hist.length, st.hist && st.hist.length ? st.hist[0] + ' a ' + st.hist[st.hist.length - 1] : '—', (st.hist || []).length + ' semana(s) · <a data-act="histImportar" style="cursor:pointer;text-decoration:underline">Importar DB_AAAA.xlsx</a>')}
-   ${card('Frecuencias', !!st.freq, st.freq ? esc(st.freq.name) : '—', st.freq ? 'Modificado ' + new Date(st.freq.date).toLocaleDateString('es-GT') : '')}
+   ${card('Frecuencias', !!st.freq, st.freq ? esc(st.freq.name) : '—', st.freq ? 'Modificado ' + RZFmt.dia(st.freq.date) : '')}
   </div>` : ''}
   <section class="card"><div class="pad"><h2>Bitácora de la última actualización</h2></div><pre class="log">${esc(S.log.join('\n') || 'Sin actividad.')}</pre></section>
   ${S.A ? `<div class="row">

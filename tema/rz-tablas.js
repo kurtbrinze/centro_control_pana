@@ -58,6 +58,15 @@
     const perm = dz.map((x) => ids.indexOf(x));
     for (const tr of t.rows) { moverFila(tr, perm); tr.dataset.rzOk = '1'; }
   }
+  const MES_O = { ENE: 1, FEB: 2, MAR: 3, ABR: 4, MAY: 5, JUN: 6, JUL: 7, AGO: 8, SEP: 9, OCT: 10, NOV: 11, DIC: 12 };
+  /** "VIE 11/DIC", "11/DIC/2026", "11/12/2026", "11/12" → clave ordenable (sin año, el año actual). */
+  function fechaClave(s) {
+    const m = /^(?:[A-Za-zÁÉÍÓÚáéíóú]{2,4}\.?\s+)?(\d{1,2})\/(\d{1,2}|[A-Za-z]{3})(?:\/(\d{2,4}))?(?:\s.*)?$/.exec(String(s).trim()); if (!m) return null;
+    const mes = /\d/.test(m[2]) ? +m[2] : MES_O[m[2].toUpperCase()]; if (!mes || mes > 12) return null;
+    let y; if (m[3]) { y = +m[3]; if (y < 100) y += 2000; }
+    else { const h = new Date(), mh = h.getMonth() + 1; y = h.getFullYear() + (mes < mh - 6 ? 1 : mes > mh + 6 ? -1 : 0); }  // sin año: la fecha más cercana a hoy
+    return y * 10000 + mes * 100 + +m[1];
+  }
   const numero = (s) => { const t = String(s).replace(/[Q$,%\su]/g, '').replace(/[−–]/g, '-'); if (t === '' || t === '—' || t === '-') return null; const n = Number(t); return isFinite(n) ? n : NaN; };
   function ordenarFilas(t, col, dir) {
     const tb = t.tBodies[0]; if (!tb) return;
@@ -67,8 +76,11 @@
     const mov = filas.filter((tr) => !fija(tr)), fijas = filas.filter(fija);
     const val = (tr) => { const c = tr.cells[col]; const s = c ? (c.dataset.v != null ? c.dataset.v : c.textContent.trim()) : ''; return s; };
     const todosNum = mov.every((tr) => { const v = numero(val(tr)); return v === null || !isNaN(v); });
+    /* Fechas (11/DIC/2026, VIE 11/DIC, 11/12/2026): se ordenan por fecha, no por texto. */
+    const todasFecha = !todosNum && mov.some((tr) => fechaClave(val(tr))) && mov.every((tr) => { const v = val(tr); return !v || v === '—' || fechaClave(v); });
     mov.sort((a, b) => {
       const x = val(a), y = val(b);
+      if (todasFecha) { const p = fechaClave(x), q = fechaClave(y); if (!p && !q) return 0; if (!p) return 1; if (!q) return -1; return (p < q ? -1 : p > q ? 1 : 0) * dir; }
       if (todosNum) { const p = numero(x), q = numero(y); if (p == null && q == null) return 0; if (p == null) return 1; if (q == null) return -1; return (p - q) * dir; }
       return x.localeCompare(y, 'es', { numeric: true }) * dir;
     });

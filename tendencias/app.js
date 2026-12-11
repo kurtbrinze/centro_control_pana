@@ -11,7 +11,7 @@
   const pon = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
   function toast(m, ms) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 4500); }
   const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-  const corta = (f) => { const [y, m, d] = f.split('-'); return DIAS[E.dow(f)] + ' ' + d + '/' + m + '/' + y; };
+  const corta = (f) => DIAS[E.dow(f)] + ' ' + RZFmt.larga(f);
   const hoy = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
   const pct = (f) => { const p = Math.round((f - 1) * 100); return (p > 0 ? '+' : '') + p + ' %'; };
   const UI = lee('td.ui', { tab: 'fechas', buscar: '', todos: {} });
@@ -31,7 +31,7 @@
   function pintarEstado() {
     const d = E.datos(), n = E.nube();
     const nube = n.estado === 'ok' ? '<span class="pill g">Sincronizado</span>' : n.estado === 'sin-clave' ? '<span class="pill a">Solo en este equipo</span>' : n.estado === 'error' ? `<span class="pill r" title="${esc(n.error)}">Sin nube</span>` : '';
-    $('#estado').innerHTML = `<span class="muted">${d.calculado ? `Factores calculados el ${esc(new Date(d.calculado).toLocaleString('es-GT'))} con la venta del ${esc(corta(d.rango[0]))} al ${esc(corta(d.rango[1]))}.` : 'Todavía no se calculan los factores.'}</span>
+    $('#estado').innerHTML = `<span class="muted">${d.calculado ? `Factores calculados el ${esc(RZFmt.hora(d.calculado))} con la venta del ${esc(corta(d.rango[0]))} al ${esc(corta(d.rango[1]))}.` : 'Todavía no se calculan los factores.'}</span>
       <button class="btn sec mini" id="btnCalc"${calculando ? ' disabled' : ''}>${calculando ? 'Calculando…' : 'Recalcular con el historial'}</button> ${nube}`;
     $('#btnCalc').onclick = () => recalcular(false);
   }
@@ -42,7 +42,7 @@
     const L = RZTemp.programadasPlanta ? RZTemp.programadasPlanta() : [...new Set(RZTemp.lista().filter((t) => t.activa !== false).flatMap((t) => t.programadas || []))];
     return L.length ? ' <span class="muted">(hoy: ' + esc(L.join(', ')) + ')</span>' : '';
   }
-  const reglaTxt = (ev) => ev.regla === 'fijo' ? 'Cada ' + ev.mmdd.split('-').reverse().join('/') : ev.regla === 'cuaresma' ? 'Cada sábado de Cuaresma (del Miércoles de Ceniza al sábado antes de Ramos)' : ev.dias === 0 ? 'Domingo de Pascua' : (ev.dias < 0 ? -ev.dias + ' días antes' : ev.dias + ' días después') + ' del Domingo de Pascua';
+  const reglaTxt = (ev) => ev.regla === 'fijo' ? 'Cada ' + RZFmt.dm('2000-' + ev.mmdd) : ev.regla === 'cuaresma' ? 'Cada sábado de Cuaresma (del Miércoles de Ceniza al sábado antes de Ramos)' : ev.dias === 0 ? 'Domingo de Pascua' : (ev.dias < 0 ? -ev.dias + ' días antes' : ev.dias + ' días después') + ' del Domingo de Pascua';
   function tablaEvento(ev) {
     const d = E.datos(), F = (d.factores || {})[ev.id] || {}, os = E.offs(ev), B = d.bases || {};
     const cods = new Set(); os.forEach((o) => Object.keys(F[o] || {}).forEach((c) => { if (c !== '*') cods.add(c); }));

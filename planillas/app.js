@@ -349,7 +349,7 @@
     await purgar();
     const L = ((await procTodos()) || []).sort((a, b) => b.ts - a.ts);
     $('#t-recientes').innerHTML = `<div class="card"><h2>Procesadas en los últimos 8 días</h2><p class="sub">Para volver a bajar el correo o los archivos. Se borran solos a los 8 días; aquí no se guarda historial.</p>
-      ${L.length ? `<table class="tb"><thead><tr><th>Cuándo</th><th>Empresa</th><th>Planilla</th><th class="r">Total</th><th>Cuadre</th><th></th></tr></thead><tbody>${L.map((x) => `<tr><td>${esc(new Date(x.ts).toLocaleString('es-GT', { dateStyle: 'short', timeStyle: 'short' }))}</td><td>${esc(x.empNombre)}</td><td>${esc(x.nombre)}</td><td class="r">${q(x.total)}</td><td>${x.cuadra ? '<span class="pill g">Cuadra</span>' : '<span class="pill r">Descuadre</span>'}</td>
+      ${L.length ? `<table class="tb"><thead><tr><th>Cuándo</th><th>Empresa</th><th>Planilla</th><th class="r">Total</th><th>Cuadre</th><th></th></tr></thead><tbody>${L.map((x) => `<tr><td>${esc(RZFmt.hora(x.ts))}</td><td>${esc(x.empNombre)}</td><td>${esc(x.nombre)}</td><td class="r">${q(x.total)}</td><td>${x.cuadra ? '<span class="pill g">Cuadra</span>' : '<span class="pill r">Descuadre</span>'}</td>
         <td><button class="btn sec mini" data-r="correo" data-id="${x.id}">Correo</button> <button class="btn sec mini" data-r="xlsx" data-id="${x.id}">Excel</button> ${x.pdf ? `<button class="btn sec mini" data-r="pdf" data-id="${x.id}">PDF</button> ` : ''}<button class="btn sec mini" data-r="borrar" data-id="${x.id}">✕</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nada en los últimos 8 días.</p>'}</div>`;
   }
   async function pintarAjustes() {

@@ -41,7 +41,7 @@
   function semWM(f) { let y = f.getFullYear(); if (f < inicioWM(y)) y--; const w = Math.floor(Math.round((f - inicioWM(y)) / DIA) / 7) + 1; return String(y) + p2(w); }
   const sabadoDe = (s) => { const f = deIso(s); return iso(sumar(f, -((f.getDay() + 1) % 7))); };
   const DSEM = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-  const corta = (s) => { if (!s) return '—'; const f = deIso(s); return DSEM[f.getDay()] + ' ' + p2(f.getDate()) + '/' + p2(f.getMonth() + 1); };
+  const corta = (s) => { if (!s) return '—'; const f = deIso(s); return DSEM[f.getDay()] + ' ' + p2(f.getDate()) + '/' + ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'][f.getMonth()]; };
   const MESES_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   /* ---------- maestros ---------- */
@@ -648,7 +648,7 @@
         x += anchos[j];
       });
     });
-    g.textAlign = 'left'; g.fillStyle = '#999'; g.font = '10px Arial'; g.fillText('Walmart Análisis · ' + new Date().toLocaleString('es-GT', { dateStyle: 'short', timeStyle: 'short' }), P, H - 10);
+    g.textAlign = 'left'; g.fillStyle = '#999'; g.font = '10px Arial'; g.fillText('Walmart Análisis · ' + RZFmt.hora(), P, H - 10);
     return cv;
   }
   function wireCompartir(el) {
@@ -707,7 +707,7 @@
         <div id="graf" style="margin-top:10px;display:grid;gap:10px"></div></div>
       <div class="card"><div class="fila" style="justify-content:space-between"><h2>Mensaje de WhatsApp</h2><div class="fila"><button class="btn" id="wCopiar">Copiar texto</button><button class="btn sec" id="wEnviar">Compartir</button></div></div>
         <textarea id="wTexto" style="width:100%;min-height:320px;margin-top:10px;background:var(--s2);color:var(--tx);border:1px solid var(--line2);border-radius:8px;padding:10px;font:13px/1.5 ui-monospace,Consolas,monospace">${esc(textoWhatsApp(UI.sem))}</textarea></div>
-      <div class="card"><h2>Fill Rate por OC del CEDI · semana ${UI.sem}</h2><p class="sub">Pedido OC contra lo que quedó en Enviar en la pestaña OC Table de cada Excel de cálculo de envío.${FR && FR.cdError ? ' ' + esc(FR.cdError) : ''}${FR ? ' Calculado ' + new Date(FR.calculado).toLocaleString('es-GT') + '.' : ' Presiona «Actualizar Fill Rate».'}</p>
+      <div class="card"><h2>Fill Rate por OC del CEDI · semana ${UI.sem}</h2><p class="sub">Pedido OC contra lo que quedó en Enviar en la pestaña OC Table de cada Excel de cálculo de envío.${FR && FR.cdError ? ' ' + esc(FR.cdError) : ''}${FR ? ' Calculado ' + RZFmt.hora(FR.calculado) + '.' : ' Presiona «Actualizar Fill Rate».'}</p>
         ${F.cd.length ? tablaHTML('frCD', colsOC, F.cd, { orden: { k: 'fecha', d: 1 }, total: totOC(F.cd) }) : '<p class="muted">Sin OC del CEDI en esta semana.</p>'}</div>`;
     wireTablas(el, pintarSemanal);
     $('#selSem').onchange = (e) => { UI.sem = e.target.value; pintarSemanal(); };

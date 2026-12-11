@@ -14,8 +14,8 @@ window.DesvWM = function (api) {
   const S = { log: [], status: {}, frDir: null, paramTab: 'general', cmpFreq: [], itemsFuente: '', params: null, ocTab: '37', fcMot: null, trackOpen: null, ocEdits: {}, ocExtra: [], fcEdits: {}, solicitudes: [], track: [], dir: null, vista: 'resumen', filt: { canal: '', estado: '', motivo: [], vendedor: '', formato: '', clave: '', q: '', mant: false }, page: 1, detKey: null, detItem: '', snapAt: 0, A: null, data: null, chart: null };
   const el = () => document.getElementById('desvCont');
   const Core = () => window.Core;
-  const fdate = (s) => { if (!s) return '—'; const d = Core().parseISO(s); return Core().DIA[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
-  const wkTxt = (L) => { const w = Core().weekByLabel(L, S.data.params.fyOverrides); return 'S' + String(L % 100).padStart(2, '0') + ' (' + w.start.getDate() + '/' + (w.start.getMonth() + 1) + ')'; };
+  const fdate = (s) => { if (!s) return '—'; const d = Core().parseISO(s); return Core().DIA[d.getDay()] + ' ' + d.getDate() + '/' + ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'][d.getMonth()]; };
+  const wkTxt = (L) => { const w = Core().weekByLabel(L, S.data.params.fyOverrides); return 'S' + String(L % 100).padStart(2, '0') + ' (' + w.start.getDate() + '/' + ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'][w.start.getMonth()] + ')'; };
   const canalDe = (c) => api.tienda(c.s).canal || (c.st === 33 ? 'CrossDock' : 'Directo');
   const borrador = () => { try { const d = JSON.parse(localStorage.getItem('ad_borrador') || '{}') || {}; return { ocEdits: d.ocEdits || {}, ocExtra: d.ocExtra || [], fcEdits: d.fcEdits || {} }; } catch (_) { return { ocEdits: {}, ocExtra: [], fcEdits: {} }; } };
   const guardarBorrador = (b) => { try { localStorage.setItem('ad_borrador', JSON.stringify(b)); } catch (_) {} };
@@ -125,9 +125,9 @@ window.DesvWM = function (api) {
     out.push(`<span class="tag ${lastV === exp ? 'verde' : 'amarillo'}">${lastV === exp ? '✓' : '!'} Venta ${lastV || '—'}</span>`);
     out.push(`<span class="tag ${lastD === exp ? 'verde' : 'amarillo'}">${lastD === exp ? '✓' : '!'} Devoluciones ${lastD || '—'}</span>`);
     const fc = st.fcst && st.fcst.length ? new Date(st.fcst[st.fcst.length - 1]) : null, fcOk = fc && (Date.now() - fc) / 864e5 <= 8;
-    out.push(`<span class="tag ${fcOk ? 'verde' : 'amarillo'}">${fcOk ? '✓' : '!'} FCST ${fc ? fc.toLocaleDateString('es-GT') : '—'}</span>`);
+    out.push(`<span class="tag ${fcOk ? 'verde' : 'amarillo'}">${fcOk ? '✓' : '!'} FCST ${fc ? RZFmt.dia(fc) : '—'}</span>`);
     out.push(`<span class="tag ${S.frWeek ? 'verde' : 'amarillo'}">${S.frWeek ? '✓' : '!'} Fill Rate ${S.frWeek || '—'}</span>`);
-    out.push(`<span class="tag ${st.dss ? 'verde' : 'amarillo'}">${st.dss ? '✓' : '!'} RTL ${st.dss ? new Date(st.dss).toLocaleDateString('es-GT') : '—'}</span>`);
+    out.push(`<span class="tag ${st.dss ? 'verde' : 'amarillo'}">${st.dss ? '✓' : '!'} RTL ${st.dss ? RZFmt.dia(st.dss) : '—'}</span>`);
     return out.join('');
   }
   const TH_C = '<th>Tienda</th><th>Formato</th><th>Nombre</th><th>Canal</th><th>Item Nbr</th><th>Clave</th>';
@@ -148,7 +148,7 @@ window.DesvWM = function (api) {
     const evs = []; for (let i = 0; i < 8; i++) { const Lb = Core().weekAdd(A.week, i, ov); const u = Core().weekUplift(Lb, S.data.params.eventos, ov); if (u.pct > 0) evs.push([Lb, u]); }
     const mant = all.filter((c) => c.mant).length;
     const barra = (v, max, color) => `<div class="dvbar"><div style="width:${Math.round((v / (max || 1)) * 100)}%;background:${color || 'var(--tx3)'}"></div></div>`;
-    return `<div class="card"><div class="fila" style="justify-content:space-between;align-items:flex-end"><div><div class="eyebrow">Semana Walmart ${A.week} · ${fdate(A.weekStart)} a ${fdate(A.weekEnd)} · inventario al ${fdate(A.t0)} · datos de Desviaciones del ${new Date(S.snapAt).toLocaleString('es-GT', { dateStyle: 'short', timeStyle: 'short' })}</div><h2 class="dvH">Resumen semanal</h2></div>
+    return `<div class="card"><div class="fila" style="justify-content:space-between;align-items:flex-end"><div><div class="eyebrow">Semana Walmart ${A.week} · ${fdate(A.weekStart)} a ${fdate(A.weekEnd)} · inventario al ${fdate(A.t0)} · datos de Desviaciones del ${RZFmt.hora(S.snapAt)}</div><h2 class="dvH">Resumen semanal</h2></div>
       <div class="chips">${chips()}<button class="btn sec" data-act="refresh">Actualizar datos</button></div></div>
       ${filterBar()}
       <div class="kpis">

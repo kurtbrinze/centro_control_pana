@@ -46,7 +46,7 @@
         <button class="btn sec" data-a="exportar">Descargar Excel</button>
         <button class="btn sec" data-a="actualizar" title="Traer la última versión de la nube">Actualizar</button>
         <button class="btn sec" data-a="inicial">Volver a la tabla inicial</button>
-        <span class="muted" style="margin-left:auto">${d.filas.length} claves · ${d.actualizado ? 'editada ' + esc(new Date(d.actualizado).toLocaleString('es-GT')) : 'tabla inicial'}</span>
+        <span class="muted" style="margin-left:auto">${d.filas.length} claves · ${d.actualizado ? 'editada ' + esc(RZFmt.hora(d.actualizado)) : 'tabla inicial'}</span>
         <input type="file" id="archivo" accept=".xlsx,.xls,.xlsm,.csv" class="oculto">
       </div>
       <p class="msg" id="nube" style="margin:0 0 8px"></p>

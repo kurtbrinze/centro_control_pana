@@ -114,7 +114,7 @@
     let h = `<div class="card"><div class="carpeta">${carp}</div>
       <div class="zona" id="zona" style="margin-top:12px" tabindex="0" role="button"><b>Suelta aquí el crudo de la entrega</b> o haz clic para elegirlo<br><small class="muted">El mismo crudo del corte AM/PM, generado con la fecha de entrega.</small></div>
       <input type="file" id="archivo" accept=".xlsx,.xls,.xlsm,.csv" class="oculto">
-      ${ult ? `<p class="msg">Último crudo: <b>${esc(ult.archivo)}</b> · cargado ${esc(new Date(ult.cargado).toLocaleString('es-GT'))}</p>` : ''}</div>`;
+      ${ult ? `<p class="msg">Último crudo: <b>${esc(ult.archivo)}</b> · cargado ${esc(RZFmt.hora(ult.cargado))}</p>` : ''}</div>`;
     if (E) {
       h += (E.avisos || []).map((a) => `<div class="aviso ${a.t === 'r' ? 'r' : ''}">${esc(a.m)}</div>`).join('');
       if (!E.vacio) {
@@ -150,7 +150,7 @@
     const h = lee(HIS, []);
     $('#t-historial').innerHTML = `<div class="card"><h2>Envíos generados</h2><p class="sub">Cada PDF generado, por fecha de entrega. Se puede volver a armar el mismo PDF.</p>
       ${h.length ? `<div class="tbox"><table class="tb"><thead><tr><th>Fecha de entrega</th><th>Archivo</th><th class="r">Tiendas</th><th class="r">Unidades</th><th class="r">Parrillas</th><th>Generado</th><th></th></tr></thead><tbody>
-      ${h.map((x, i) => `<tr><td>${esc(C.diaFecha(x.fecha))}</td><td class="mono">${esc(x.archivo)}</td><td class="r">${x.tiendas}</td><td class="r b">${fmt(x.unidades)}</td><td class="r">${fmt(x.parrillas)}</td><td>${esc(new Date(x.generado).toLocaleString('es-GT'))}</td><td><button class="btn sec mini" data-a="rehacer" data-i="${i}">PDF</button></td></tr>`).join('')}
+      ${h.map((x, i) => `<tr><td>${esc(C.diaFecha(x.fecha))}</td><td class="mono">${esc(x.archivo)}</td><td class="r">${x.tiendas}</td><td class="r b">${fmt(x.unidades)}</td><td class="r">${fmt(x.parrillas)}</td><td>${esc(RZFmt.hora(x.generado))}</td><td><button class="btn sec mini" data-a="rehacer" data-i="${i}">PDF</button></td></tr>`).join('')}
       </tbody></table></div>` : '<p class="muted">Todavía no hay envíos generados.</p>'}</div>`;
   }
 

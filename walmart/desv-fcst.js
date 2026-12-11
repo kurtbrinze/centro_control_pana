@@ -135,7 +135,7 @@ window.DesvFcstWM = function (ctx) {
     asegurar();
     const carga = `<div class="card"><div class="fila" style="justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:flex-start">
       <div><h2 style="margin:0">Catálogo FCST de Walmart</h2><p class="sub" style="margin:4px 0 0">Carga el catálogo que comparte Walmart (ITEM, TIENDA, _VTA_LW…, _FCST_TW…_FCST_5W) para compararlo con el FCST del app, ver si aplicaron tu último ajuste y armar un FCST sugerido en su mismo formato.</p>
-      ${F.cat ? `<p class="sub" style="margin:6px 0 0"><b>${esc(F.cat.nombre)}</b> · ${n0(F.cat.lin.length)} combinaciones · leído ${esc(new Date(F.cat.fecha).toLocaleString('es-GT'))}</p>` : ''}</div>
+      ${F.cat ? `<p class="sub" style="margin:6px 0 0"><b>${esc(F.cat.nombre)}</b> · ${n0(F.cat.lin.length)} combinaciones · leído ${esc(RZFmt.hora(F.cat.fecha))}</p>` : ''}</div>
       <label class="btn" style="cursor:pointer">${F.cat ? 'Cargar otro catálogo' : 'Cargar catálogo'}<input type="file" accept=".xlsx,.xls" data-cfcat hidden></label></div></div>`;
     if (!F.cat) return carga;
     const D = datos();

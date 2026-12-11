@@ -159,7 +159,7 @@
         <div class="top">
           <div class="mesnav"><button class="ib" id="mAnt" aria-label="Mes anterior">‹</button><b>${esc(nombreMes(k))}</b><button class="ib" id="mSig" aria-label="Mes siguiente">›</button></div>
           <span class="fila" style="gap:6px"><span class="muted">Desfase C1</span><input class="num" id="mDes" type="number" value="${d.desfase}" ${guardado ? 'disabled' : ''}></span>
-          ${guardado ? `<span class="pill g">Guardado ${esc(new Date(d.guardado).toLocaleDateString('es-GT', { day: 'numeric', month: 'short', year: 'numeric' }))}</span>` : '<span class="pill a">Sin guardar</span>'}
+          ${guardado ? `<span class="pill g">Guardado ${esc(RZFmt.dia(d.guardado))}</span>` : '<span class="pill a">Sin guardar</span>'}
           <span style="flex:1"></span>
           ${guardado ? '<button class="btn sec" id="mEditar">Volver a armar</button>' : '<button class="btn sec" id="mGuardar">Guardar mes</button>'}
           <button class="btn" id="mPdf">PDF para imprimir · ${totalPag} pág.</button>
@@ -319,7 +319,7 @@
     $('#t-historial').innerHTML = `<div class="card"><h2>Meses guardados</h2><p class="sub">Cada mes queda tal como se imprimió: desfase, columnas y días de entrega BELCA.</p>
       ${ks.length ? `<table class="tb"><thead><tr><th>Mes</th><th class="r">Desfase</th><th>Primer lote</th><th>Último lote</th><th>Guardado</th><th></th></tr></thead><tbody>${ks.map((k) => {
         const d = meses[k], fs = filas(k);
-        return `<tr><td><b>${esc(nombreMes(k))}</b></td><td class="r">${d.desfase}</td><td>${loteDe(fs[0], d.desfase)}</td><td>${loteDe(fs[fs.length - 1], d.desfase)}</td><td class="muted">${esc(new Date(d.guardado).toLocaleString('es-GT', { dateStyle: 'medium', timeStyle: 'short' }))}</td>
+        return `<tr><td><b>${esc(nombreMes(k))}</b></td><td class="r">${d.desfase}</td><td>${loteDe(fs[0], d.desfase)}</td><td>${loteDe(fs[fs.length - 1], d.desfase)}</td><td class="muted">${esc(RZFmt.hora(d.guardado))}</td>
           <td class="r" style="white-space:nowrap"><button class="btn sec mini" data-ver="${k}">Ver</button> <button class="btn sec mini" data-pdf="${k}">PDF</button> <button class="btn sec mini" data-del="${k}">Quitar</button></td></tr>`;
       }).join('')}</tbody></table>` : '<p class="muted">Todavía no hay meses guardados. Arma el mes en la pestaña Mes y toca “Guardar mes”.</p>'}</div>`;
     $$('[data-ver]').forEach((b) => { b.onclick = () => { const [y, m] = b.dataset.ver.split('-').map(Number); est.y = y; est.m = m - 1; tab('mes'); }; });

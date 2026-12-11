@@ -10,7 +10,7 @@
   const lee = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (_) { return d; } };
   const pon = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
   function toast(m, ms) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 4500); }
-  const fLarga = (f) => { if (!f) return '—'; const [y, m, d] = f.split('-'); return T.DIAS[T.dow(f)] + ' ' + d + '/' + m + '/' + y; };
+  const fLarga = (f) => { if (!f) return '—'; return T.DIAS[T.dow(f)] + ' ' + RZFmt.larga(f); };
 
   const UI = lee('tp.ui', { tab: 'temp', sel: null, clave: null, filtro: 'todas', vista: 'dia', unidad: 'u' });
   const guardaUI = () => pon('tp.ui', UI);
@@ -519,7 +519,7 @@
       return yy + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
     }).filter(Boolean))].sort();
   }
-  const fechasTxt = (L) => (L || []).map((f) => f.split('-').reverse().join('/')).join(', ');
+  const fechasTxt = (L) => (L || []).map((f) => RZFmt.larga(f)).join(', ');
   /* ---------- venta normal por día de la semana ---------- */
   const DL = ['', 'L', 'M', 'M', 'J', 'V', 'S'];
   function ventaCelda(c, k) {
@@ -631,7 +631,7 @@
     const filas = [];
     for (let f = fs[0]; f <= fs[fs.length - 1]; f = T.sumar(f, 1)) {
       const [y, mm, d] = f.split('-');
-      filas.push({ dia: T.DIAS[T.dow(f)].toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, ''), fecha: d + '.' + mm + '.' + y, q: cs.map((c) => +m[c][f] || 0) });
+      filas.push({ dia: T.DIAS[T.dow(f)].toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, ''), fecha: d + '.' + mm + '.' + y, fechaTxt: RZFmt.larga(f), q: cs.map((c) => +m[c][f] || 0) });
     }
     const tot = cs.map((_, i) => filas.reduce((a, r) => a + r.q[i], 0));
     const cad = [...new Set(T.todas().filter((x) => x.activa !== false && (x.lineas || []).length).map((x) => x.cadena || x.nombre))];
@@ -668,13 +668,13 @@
     cab();
     E.filas.forEach((r, i) => {
       if (y + rh > H - 50) { doc.addPage(); y = 50; cab(); }
-      fila([r.dia, r.fecha, ...r.q.map(qtxt)], { fondo: i % 2 === 0 ? gris : null });
+      fila([r.dia, r.fechaTxt, ...r.q.map(qtxt)], { fondo: i % 2 === 0 ? gris : null });
     });
     doc.setDrawColor(...azul); doc.setLineWidth(1.2); doc.line(x0, y, x0 + tw, y);
     fila(['Total', '', ...E.tot.map(qtxt)], { bold: true });
     doc.setLineWidth(0.6); doc.line(x0, y, x0 + tw, y);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(130);
-    doc.text('Centro de Control · Temporadas · ' + new Date().toLocaleString('es-GT'), x0, H - 30);
+    doc.text('Centro de Control · Temporadas · ' + RZFmt.hora(new Date()), x0, H - 30);
     const blob = doc.output('blob'), url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = base + '.pdf'; document.body.appendChild(a); a.click(); a.remove();
     window.open(url, '_blank'); setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -690,7 +690,7 @@
     const prs = t.programadas || [];
     const desde = [r ? T.sumar(r.desde, -Math.max(em, ...prs.map((x) => T.edadMax(t, x)))) : h, ...prs.flatMap((x) => Object.keys((t.prog || {})[x] || {}))].sort()[0], hasta = r ? r.hasta : desde;
     const fs = []; for (let f = desde; f <= hasta; f = T.sumar(f, 1)) fs.push(f);
-    const corta = (f) => { const [, m, d] = f.split('-'); return T.DIAS[T.dow(f)].slice(0, 3) + ' ' + d + '/' + m; };
+    const corta = (f) => T.corta(f);
     const k = (T.plantaCfg().claves || {})[c] || {};
     return `<div class="card">
       <div class="fila" style="justify-content:space-between;margin-bottom:6px"><h2>${esc(c)} · Programa</h2>${selectorPane(c, i, ops)}</div>
@@ -1105,7 +1105,7 @@
       });
     });
     const cadaN = Math.ceil(n / Math.floor(iw / 46));
-    const ejeX = dias.map((f, i) => (i % cadaN === 0 ? `<text x="${x(i)}" y="${H - m.b + 16}" text-anchor="middle">${T.DIAS[T.dow(f)].slice(0, 3)}</text><text x="${x(i)}" y="${H - m.b + 30}" text-anchor="middle">${f.slice(8)}/${f.slice(5, 7)}</text>` : '')).join('');
+    const ejeX = dias.map((f, i) => (i % cadaN === 0 ? `<text x="${x(i)}" y="${H - m.b + 16}" text-anchor="middle">${T.DIAS[T.dow(f)].slice(0, 3)}</text><text x="${x(i)}" y="${H - m.b + 30}" text-anchor="middle">${RZFmt.dm(f)}</text>` : '')).join('');
     const hoyI = dias.indexOf(T.hoy());
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Carga por día y temporada" style="font:11px system-ui,sans-serif;fill:${tx}">
       <rect width="${W}" height="${H}" fill="${sup}" opacity="0"/>

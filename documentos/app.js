@@ -29,7 +29,7 @@
   const deIso = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
   const sumar = (f, n) => new Date(f.getFullYear(), f.getMonth(), f.getDate() + n, 12);
   const hoy = () => { const h = new Date(); return new Date(h.getFullYear(), h.getMonth(), h.getDate(), 12); };
-  const corta = (s) => { if (!s) return '—'; const f = deIso(s); return ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'][f.getDay()] + ' ' + String(f.getDate()).padStart(2, '0') + '/' + String(f.getMonth() + 1).padStart(2, '0'); };
+  const corta = (s) => { if (!s) return '—'; const f = deIso(s); return ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'][f.getDay()] + ' ' + String(f.getDate()).padStart(2, '0') + '/' + ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'][f.getMonth()]; };
   function inicioWM(y) { const f = new Date(y, 1, 1, 12); let d = 6 - f.getDay(); if (d > 3) d -= 7; return sumar(f, d); }
   function semWM(f) { let y = f.getFullYear(); if (f < inicioWM(y)) y--; const w = Math.floor(Math.round((f - inicioWM(y)) / DIA) / 7) + 1; return String(y) + String(w).padStart(2, '0'); }
   /* La semana completa (sábado a viernes) anterior a la fecha f. */
@@ -283,7 +283,7 @@
     const [y, mm] = mes.split('-');
     return { file, tipo: 'promo', mes, desde: mes + '-01', hasta: mes + '-01', lineas: n,
       promo: { mes, tiendas, filas: n, malas, tc, tcFecha, pedido: pedido ? pedido[1] + '-' + pedido[2] + '-' + pedido[3] : null },
-      periodo: 'Mes ' + mm + '/' + y + (malas ? ' · ' + malas + ' filas sin tienda o precio' : ''),
+      periodo: 'Mes ' + RZFmt.MESES[+mm - 1] + '/' + y + (malas ? ' · ' + malas + ' filas sin tienda o precio' : ''),
       ruta: `@promo/${y}/Promotoria_${mes}.xlsx` };
   }
   function facturaWM(txt) {
@@ -1015,7 +1015,7 @@
     const r = await window.RZVentas.resumen(anios), st = window.RZVentas.estado();
     const nube = st.nube === 'ok' ? '<span class="pill g">En la nube</span>' : st.nube === 'sin-clave' ? '<span class="pill a">Sin nube</span> Pon la clave en Pedidos › Ajustes.' : st.nube === 'error' ? `<span class="pill r">Sin conexión</span> ${esc(st.error)}` : '';
     el.innerHTML = `<p class="msg" style="margin:0 0 8px">${nube}</p>` + (r.length ? `<div style="overflow:auto"><table class="tb"><thead><tr><th>Año</th><th class="r">Días con venta</th><th>Desde</th><th>Hasta</th><th>Actualizado</th></tr></thead><tbody>
-      ${r.map((x) => `<tr><td><b>${x.anio}</b></td><td class="r">${num(x.dias)}</td><td>${esc(x.desde.split("-").reverse().join("/"))}</td><td>${esc(x.hasta.split("-").reverse().join("/"))}</td><td class="muted">${x.actualizado ? esc(new Date(x.actualizado).toLocaleString('es-GT')) : ''}</td></tr>`).join('')}
+      ${r.map((x) => `<tr><td><b>${x.anio}</b></td><td class="r">${num(x.dias)}</td><td>${esc(RZFmt.larga(x.desde))}</td><td>${esc(RZFmt.larga(x.hasta))}</td><td class="muted">${x.actualizado ? esc(RZFmt.hora(x.actualizado)) : ''}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="muted">Todavía no hay historial. Carga los archivos ventas-AAAA.json una sola vez.</p>');
   }
   async function cargarHistorial(files) {

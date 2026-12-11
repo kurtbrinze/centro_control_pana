@@ -330,7 +330,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.70';
+const VERSION = 'V.2026.71';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -855,7 +855,7 @@ async function restaurarRespaldo(file){
   const msg = document.getElementById('respMsg');
   let r; try { r = JSON.parse(await file.text()); } catch (_) { msg.textContent = 'Ese archivo no es un respaldo del Centro.'; return; }
   if (!r || r.tipo !== 'respaldo-centro') { msg.textContent = 'Ese archivo no es un respaldo del Centro.'; return; }
-  if (!confirm(`Restaurar el respaldo del ${new Date(r.fecha).toLocaleString('es-GT')}.\n\nLo que trae el archivo se escribe encima de los datos actuales de las apps. Las carpetas elegidas no cambian.\n\n¿Continuar?`)) return;
+  if (!confirm(`Restaurar el respaldo del ${RZFmt.hora(r.fecha)}.\n\nLo que trae el archivo se escribe encima de los datos actuales de las apps. Las carpetas elegidas no cambian.\n\n¿Continuar?`)) return;
   msg.textContent = 'Restaurando…';
   try {
     Object.entries(r.localStorage || {}).forEach(([k, v]) => { try { localStorage.setItem(k, v); } catch (_) {} });
@@ -1376,6 +1376,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 })();
 </script>
 <!-- Maestro único de tiendas Walmart: se publica al abrir el Centro para que todas las apps usen el mismo (Walmart Análisis › Tiendas). -->
+<script src="/tema/rz-fmt.js"></script>
 <script src="/walmart/tiendas-inicial.js" defer></script>
 <script src="/walmart/maestro-tiendas.js" defer onload="try{RZTiendas.publicar()}catch(e){}"></script>
 </body>

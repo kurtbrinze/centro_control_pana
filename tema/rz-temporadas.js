@@ -21,7 +21,9 @@
   const entre = (a, b) => Math.round((aDate(b) - aDate(a)) / DIA_MS);
   const dow = (f) => aDate(f).getUTCDay();
   const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); };
-  const corta = (f) => { const d = aDate(f); return DIAS[d.getUTCDay()].slice(0, 3) + ' ' + p2(d.getUTCDate()) + '/' + p2(d.getUTCMonth() + 1); };
+  const MESES = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+  /* En pantalla y reportes: «Mié 09/DIC». */
+  const corta = (f) => { const d = aDate(f); return DIAS[d.getUTCDay()].slice(0, 3) + ' ' + p2(d.getUTCDate()) + '/' + MESES[d.getUTCMonth()]; };
   const num = (v) => { const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/,/g, '')); return isFinite(n) ? n : 0; };
   const normTxt = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   /* Para casar nombres de tienda del Excel de la cadena con los del crudo: sin acentos,

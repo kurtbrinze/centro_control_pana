@@ -319,7 +319,7 @@
       for (const f of files) {
         try {
           const r = cargarLibro(XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: false }), f.name);
-          ctx.toast(`${f.name}: ${r.fechas.length === 1 ? 'entrega ' + r.fechas[0] : r.fechas.length + ' días (' + r.fechas[0] + ' a ' + r.fechas[r.fechas.length - 1] + ')'} · ${r.usadas.toLocaleString('es-GT')} líneas de claves de temporada.`, 7000);
+          ctx.toast(`${f.name}: ${r.fechas.length === 1 ? 'entrega ' + RZFmt.larga(r.fechas[0]) : r.fechas.length + ' días (' + RZFmt.larga(r.fechas[0]) + ' a ' + RZFmt.larga(r.fechas[r.fechas.length - 1]) + ')'} · ${r.usadas.toLocaleString('es-GT')} líneas de claves de temporada.`, 7000);
         } catch (err) { ctx.toast(f.name + ': ' + (err.message || err), 8000); }
       }
       repintar(); return;
