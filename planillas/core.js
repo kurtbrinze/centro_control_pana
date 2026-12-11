@@ -101,7 +101,8 @@
       const b = l.find((x) => x.monto === f.monto) || l[0] || null;
       if (b) usados.add(b);
       const dif = f.monto - (b ? b.monto : 0);
-      const est = !b ? 'falta' : dif !== 0 ? 'monto' : 'ok';
+      /* Monto autorizado en Q0 y sin pago en el banco: no se le paga nada, no es descuadre. */
+      const est = !b ? (f.monto === 0 ? 'cero' : 'falta') : dif !== 0 ? 'monto' : 'ok';
       const avisos = [];
       if (cuentaSis.get(f.cuenta) > 1) avisos.push('Cuenta repetida en el sistema');
       if (b && !parecido(f.nombre, b.nombre)) avisos.push('El nombre del banco no se parece: ' + b.nombre);
@@ -111,7 +112,8 @@
     const totalAut = S.filas.reduce((a, f) => a + f.monto, 0);
     const res = {
       filas, sobran, totalAut, totalBanco: B.totalCreditos, totalDebito: B.totalDebito, totalSistema: S.totalSistema,
-      ok: filas.filter((f) => f.est === 'ok').length, malas: filas.filter((f) => f.est !== 'ok').length,
+      ok: filas.filter((f) => f.est === 'ok').length, cero: filas.filter((f) => f.est === 'cero').length,
+      malas: filas.filter((f) => f.est !== 'ok' && f.est !== 'cero').length,
     };
     res.problemas = [];
     if (res.malas) res.problemas.push(res.malas + ' colaborador(es) con descuadre.');
