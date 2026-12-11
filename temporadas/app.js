@@ -990,7 +990,7 @@
     E.carga = carga;
     return E;
   }
-  const nombrePdf = (t, E) => { const [y, m, d] = E.fecha.split('-'); return m + '_' + d + '_' + y + ' ' + (t.cadena || t.nombre || 'Cadena') + ' CEDI.pdf'; };
+  const nombrePdf = (t, E) => { const [y, m, d] = E.fecha.split('-'); return m + '_' + d + '_' + y + ' ' + String(t.nombre || t.cadena || 'Temporada').replace(/[\\/:*?"<>|]+/g, '-').trim() + ' CEDI.pdf'; };
   function pintarCedi() {
     const t = temp(), el = $('#t-cedi');
     if (!t) { el.innerHTML = ''; return; }
