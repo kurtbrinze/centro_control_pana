@@ -330,7 +330,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.71';
+const VERSION = 'V.2026.72';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -461,7 +461,7 @@ const isoF = iso => { const [y, m, d] = String(iso).split('-').map(Number); retu
 const hoyISO = () => { const h = new Date(); return h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0') + '-' + String(h.getDate()).padStart(2, '0'); };
 function diaTxt(iso){
   const f = isoF(iso), dif = Math.round((f - isoF(hoyISO())) / DIA);
-  const base = DIAC[f.getDay()] + ' ' + String(f.getDate()).padStart(2, '0') + '/' + String(f.getMonth() + 1).padStart(2, '0');
+  const base = DIAC[f.getDay()] + ' ' + String(f.getDate()).padStart(2, '0') + '/' + ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'][f.getMonth()];
   return dif === 0 ? 'Hoy · ' + base : dif === 1 ? 'Mañana · ' + base : dif === -1 ? 'Ayer · ' + base : base;
 }
 function haceTxt(isoDT){
@@ -488,7 +488,58 @@ function tarjeta(a){
   try { cuerpo = ins && r ? r(ins.datos || {}) : vacio(a); } catch { cuerpo = vacio(a); }
   return cab + `<div class="c-bd">${cuerpo}</div><span class="c-medida"></span><span class="c-tam" data-tam="${esc(a.id)}" title="Arrastrar para cambiar el tamaño"></span>`;
 }
+const prodDia = (x) => RESUMENES._prodDia(x);
+/* Tarjeta de Temporadas: lo del Resumen por día de carga o de entrega, del total o de cada temporada. */
+function tempNavCard(d){
+  const R = d.resumen, gs = R.grupos, g = tempGrupo(d), modo = tempModo(), hi = hoyISO();
+  const st = (t, v) => `<div><small>${t}</small><b>${v}</b></div>`;
+  const sel = gs.length > 1 ? `<select onchange="tempSet('g', this.value)" aria-label="Temporada" style="max-width:100%;font:inherit;font-size:12px;background:var(--s2);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:3px 6px">${gs.map(x => `<option value="${esc(x.id)}"${x.id === g.id ? ' selected' : ''}>${esc(x.titulo)}</option>`).join('')}</select>` : `<b>${esc(g.titulo)}</b>`;
+  const sw = ['carga', 'entrega'].map(m => `<button type="button" class="pill" onclick="tempSet('modo','${m}')" aria-pressed="${m === modo}" style="cursor:pointer${m === modo ? ';background:var(--tx);color:var(--bg);border-color:var(--tx)' : ''}">${m === 'carga' ? 'Día de carga' : 'Día de entrega'}</button>`).join('');
+  const top = `<div class="dia-lbl" style="gap:6px;flex-wrap:wrap">${sel}${sw}</div>`;
+  const fs = Object.keys(g[modo] || {}).sort();
+  if (!fs.length) return top + '<div class="c-vacio">Sin carga en esta temporada.</div>';
+  const ver = verDia('temporadas', fs, hi), x = g[modo][ver] || { q: {} };
+  const cs = g.claves.filter(c => x.q[c]), tot = cs.reduce((a, c) => a + x.q[c], 0);
+  const prod = ((R.prod || {})[ver] || []).filter(p => g.id === '__total' || p.id === g.id || (p.id === '__planta' && g.claves.includes(p.clave)));
+  return top + navDia('temporadas', fs, ver, hi) +
+    `<div class="lst"><div class="dia-lbl">${modo === 'carga' ? 'Carga' : 'Entrega'} ${esc(diaTxt(ver))}</div>
+      <div class="sts">${st('Rutas', num(x.rutas || 0, 0))}${st('Tiendas', num(x.tiendas || 0, 0))}${st('Total u', num(tot, 0))}</div>
+      ${cs.length ? `<table class="tb"><thead><tr><th>Clave</th><th class="r">Unidades</th></tr></thead><tbody>${cs.map(c => `<tr><td class="k">${esc(c)}</td><td class="r b">${num(x.q[c], 0)}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${prod.length ? `<div class="mini"><span>Se produce el ${esc(diaTxt(ver))}: ${prod.map(p => esc(p.clave) + ' ' + num(p.qq, 1) + ' QQ').join(' · ')}</span></div>` : ''}</div>`;
+}
 const vacio = a => `<div class="c-vacio">${esc(a.descripcion || '')}<br><b>Abre ${esc(a.nombre)} una vez desde el centro</b> y aquí aparecerá su resumen del día.</div>`;
+
+/* Tarjetas que se navegan por día (Producción, Pedidos, Temporadas): el día que se ve en cada una
+   (null = el de siempre) y las flechas. */
+const VER_DIA = {};
+const relDia = (f) => { const n = Math.round((new Date(f + 'T12:00') - new Date(hoyISO() + 'T12:00')) / 864e5); return n === 0 ? 'Hoy' : n === 1 ? 'Mañana' : n === -1 ? 'Ayer' : n > 0 ? 'En ' + n + ' días' : 'Hace ' + (-n) + ' días'; };
+function verDia(id, fs, def){ const v = VER_DIA[id]; return v && fs.includes(v) ? v : (fs.includes(def) ? def : (fs.find(f => f > def) || fs[fs.length - 1])); }
+function navDia(id, fs, ver, def, extra){
+  const i = fs.indexOf(ver);
+  return `<div class="ag-nav"><button type="button" onclick="cardNav('${id}',-1)" ${i <= 0 ? 'disabled' : ''} aria-label="Día anterior" title="Día anterior">‹</button>
+    <span>${esc(relDia(ver))}${extra ? ' · ' + extra : ''}</span>
+    <button type="button" onclick="cardNav('${id}',1)" ${i >= fs.length - 1 ? 'disabled' : ''} aria-label="Día siguiente" title="Día siguiente">›</button>
+    ${ver !== def && fs.includes(def) ? `<button type="button" class="hoy" onclick="cardNav('${id}',0)">${def === hoyISO() ? 'Hoy' : 'Volver'}</button>` : ''}</div>`;
+}
+/* Días de cada tarjeta y el de siempre, para las flechas. */
+function diasCard(id){
+  const d = (leerInsight(id) || {}).datos || {}, hi = hoyISO();
+  if (id === 'produccion') return { fs: (d.serie || []).map(x => x.fecha), def: d.fecha || hi };
+  if (id === 'pedidos') return { fs: (d.serie || []).map(x => x.fecha), def: hi };
+  if (id === 'temporadas') { const g = tempGrupo(d); return { fs: g ? Object.keys(g[tempModo()] || {}).sort() : [], def: hi }; }
+  return { fs: [], def: hi };
+}
+function cardNav(id, p){
+  const { fs, def } = diasCard(id); if (!fs.length) return;
+  if (p === 0) VER_DIA[id] = null;
+  else { const cur = verDia(id, fs, def), j = Math.max(0, Math.min(fs.length - 1, fs.indexOf(cur) + p)); VER_DIA[id] = fs[j]; }
+  repintarTarjeta(id);
+}
+/* Temporadas: qué grupo (total o una temporada) y si se ve por día de carga o de entrega. */
+const tempModo = () => { try { return localStorage.getItem('cc.tempModo') === 'entrega' ? 'entrega' : 'carga'; } catch { return 'carga'; } };
+let tempG = null;
+function tempGrupo(d){ const gs = ((d && d.resumen) || {}).grupos || []; return gs.find(g => g.id === tempG) || gs[0] || null; }
+function tempSet(k, v){ if (k === 'modo') { try { localStorage.setItem('cc.tempModo', v); } catch {} } else tempG = v; VER_DIA.temporadas = null; repintarTarjeta('temporadas'); }
 
 const RESUMENES = {
   rendimientos(d){
@@ -507,6 +558,7 @@ const RESUMENES = {
     return `<div class="lst">${L.map(x => `<div class="mini"><span><b>${esc(x.nombre)}</b> · ${esc(diaTxt(x.fecha))}${x.apagado ? ' <span class="pill">apagada</span>' : ''}</span>${x.max ? `<span>${x.max[0] >= 1 ? '+' : ''}${Math.round((x.max[0] - 1) * 100)} % venta</span>` : ''}</div>`).join('')}</div>`;
   },
   temporadas(d){
+    if (d.resumen && (d.resumen.grupos || []).length) return tempNavCard(d);
     const L = d.temporadas || [];
     if (!L.length) return '<div class="c-vacio">Sin temporadas activas. Importa el Excel de la cadena en Temporadas.</div>';
     const pl = (d.planta || []).length ? `<div class="mini"><span>Planta hoy: ${d.planta.map(x => esc(x.clave) + ' ' + num(x.qq, 1) + ' QQ').join(' · ')}</span></div>` : '';
@@ -542,7 +594,12 @@ const RESUMENES = {
       const tabla = (l) => l.length ? `<table class="tb"><thead><tr><th>Clave</th><th class="r">Bolsas</th></tr></thead><tbody>${l.map(t => `<tr><td class="k">${esc(t.prod)}</td><td class="r b">${num(t.bol, 0)}</td></tr>`).join('')}</tbody></table>` : '';
       return `<div class="lst">${cab}${stats}<div class="tb2">${tabla(ver.slice(0, mitad))}${tabla(ver.slice(mitad))}</div>${prods.length > max ? `<div class="mini"><span>+${prods.length - max} claves más</span></div>` : ''}</div>`;
     };
-    return `<div class="dia-lbl"><span class="pill c">${num(d.pendientes, 0)} por despachar</span>${d.vencidos ? `<span class="pill r">${num(d.vencidos, 0)} vencidos sin cerrar</span>` : ''}</div>${bloque(hoy)}${bloque(man)}`;
+    const cabP = `<div class="dia-lbl"><span class="pill c">${num(d.pendientes, 0)} por despachar</span>${d.vencidos ? `<span class="pill r">${num(d.vencidos, 0)} vencidos sin cerrar</span>` : ''}</div>`;
+    const serie = d.serie || [];
+    if (!serie.length) return cabP + bloque(hoy) + bloque(man);
+    /* Flechas: arriba el día que se ve y abajo el siguiente. */
+    const fs = serie.map(x => x.fecha), hi = hoyISO(), ver = verDia('pedidos', fs, hi), i = fs.indexOf(ver);
+    return cabP + navDia('pedidos', fs, ver, hi) + bloque(serie[i]) + bloque(serie[i + 1]);
   },
   rutas(d){
     const t = (x, l) => x ? `<div><small>${l} · ${esc(diaTxt(x.fecha))}</small><strong>${num(x.unidades, 0)}<em>u.</em></strong><div class="lin">${x.rutas} ${x.rutas === 1 ? 'ruta' : 'rutas'} en la imagen</div></div>` : '';
@@ -554,6 +611,12 @@ const RESUMENES = {
     return `<div class="dia-lbl">Corte ${esc(diaTxt(d.corteDia))} ${esc(d.corteHora || '')}${d.sinVerif ? `<span class="pill r">${num(d.sinVerif, 0)} líneas sin verificar</span>` : ''}${d.cambios ? `<span class="pill a">${num(d.cambios, 0)} u. en cambios</span>` : ''}</div><div class="big">${t(d.am, 'Rutas AM')}${t(d.pm, 'Rutas PM')}</div>${ddH}`;
   },
   produccion(d){
+    const serie = d.serie || [];
+    if (!serie.length) return prodDia(d);
+    const fs = serie.map(x => x.fecha), def = d.fecha || hoyISO(), ver = verDia('produccion', fs, def);
+    return navDia('produccion', fs, ver, def) + prodDia(serie[fs.indexOf(ver)]);
+  },
+  _prodDia(d){
     const plantas = (d.plantas || []).filter(p => p.decidido > 0 || p.sugerido > 0);
     if (!plantas.length) return `<div class="dia-lbl">${esc(diaTxt(d.fecha))}</div><div class="c-vacio">Todavía no hay producción decidida para este día.</div>`;
     const tot = `<div class="big">${plantas.map(p => `<div><small>${esc(p.nombre)}</small><strong>${num(p.decidido || p.sugerido)}<em>QQ${p.decidido ? '' : ' sug.'}</em></strong>${p.tope ? `<div class="lin">de ${num(p.tope)} QQ de capacidad</div>` : ''}</div>`).join('')}</div>`;

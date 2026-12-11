@@ -1019,6 +1019,28 @@
   }
 
   /* ---------- resumen para la tarjeta del Centro ---------- */
+  /* Lo mismo que la pestaña Resumen, por día de carga y por día de entrega: el total de las temporadas
+     primero y luego cada una. Por día: rutas, tiendas y unidades por clave; y lo que se produce ese día. */
+  function resumenTarjeta() {
+    try {
+      const act = T.todas().filter((x) => x.activa !== false && (x.lineas || []).length);
+      if (!act.length) return null;
+      const porDia = (L, campo) => { const m = {}; L.forEach((l) => { const f = campo === 'entrega' ? l.entrega || l.carga : l.carga; if (!f) return;
+        const x = m[f] || (m[f] = { r: new Set(), s: new Set(), q: {} }); x.r.add(l.ruta || '(sin ruta)'); x.s.add(l.suc);
+        Object.entries(l.q || {}).forEach(([c, n]) => { if (+n) x.q[c] = (x.q[c] || 0) + +n; }); });
+        Object.keys(m).forEach((f) => { m[f] = { rutas: m[f].r.size, tiendas: m[f].s.size, q: m[f].q }; }); return m; };
+      const grupo = (id, titulo, L, cs) => ({ id, titulo, claves: cs.filter((c) => L.some((l) => +(l.q || {})[c])), carga: porDia(L, 'carga'), entrega: porDia(L, 'entrega') });
+      const gs = act.map((t) => grupo(t.id, t.cadena && t.nombre !== t.cadena ? t.cadena + ' · ' + t.nombre : (t.cadena || t.nombre), t.lineas || [], t.claves || []));
+      if (act.length > 1) gs.unshift(grupo('__total', 'Total de las ' + act.length + ' temporadas', act.flatMap((t) => t.lineas || []), [...new Set(act.flatMap((t) => t.claves || []))]));
+      /* Producción del programa por día (planta y por temporada), en el rango de los días de carga. */
+      const fs = [...new Set(gs.flatMap((g) => Object.keys(g.carga).concat(Object.keys(g.entrega))))].sort();
+      const prod = {};
+      if (fs.length) for (let f = T.sumar(fs[0], -3); f <= fs[fs.length - 1]; f = T.sumar(f, 1)) {
+        const xs = T.extraDia(f).filter((x) => x.qq > 0); if (xs.length) prod[f] = xs.map((x) => ({ id: x.id, clave: x.clave, qq: Math.round(x.qq * 10) / 10 }));
+      }
+      return { grupos: gs, prod };
+    } catch (_) { return null; }
+  }
   function publicar() {
     const h = T.hoy(), act = T.todas().filter((t) => { const r = T.rango(t); return t.activa !== false && r && r.hasta >= h; });
     const datos = { temporadas: act.map((t) => {
@@ -1027,7 +1049,7 @@
       const cargaHoy = {}; (t.lineas || []).filter((l) => l.carga === h).forEach((l) => Object.entries(l.q || {}).forEach(([c, n]) => { cargaHoy[c] = (cargaHoy[c] || 0) + (+n || 0); }));
       const cg = (t.lineas || []).map((l) => l.carga).filter(Boolean).sort();
       return { nombre: t.nombre, cadena: t.cadena, desde: cg[0] || (r && r.desde), hasta: cg[cg.length - 1] || (r && r.hasta), prodHoy, cargaHoy, rutasHoy: new Set((t.lineas || []).filter((l) => l.carga === h).map((l) => l.ruta)).size };
-    }), planta: T.extraDia(h).filter((x) => x.id === '__planta').map((x) => ({ clave: x.clave, qq: x.qq })), hoy: h };
+    }), planta: T.extraDia(h).filter((x) => x.id === '__planta').map((x) => ({ clave: x.clave, qq: x.qq })), hoy: h, resumen: resumenTarjeta() };
     pon('cc.insight.temporadas', { v: 1, app: 'temporadas', actualizado: new Date().toISOString(), datos });
   }
 
