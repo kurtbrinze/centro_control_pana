@@ -817,12 +817,16 @@
      de carga elegido (o toda la temporada), lo que carga cada ruta por tipo de pan en unidades; tocando una ruta
      se ven sus tiendas. */
   function diaInicial(dias) { const h = T.hoy(); return dias.includes(h) ? h : (dias.find((f) => f > h) || dias[dias.length - 1]); }
+  /* Resumen por día de carga (sale de la planta) o por día de entrega (llega a la tienda); sin entrega, la de carga. */
+  const esEnt = () => UI.rModo === 'entrega';
+  const fD = (l) => (esEnt() ? l.entrega || l.carga : l.carga);
+  const fO = (l) => (esEnt() ? l.carga : l.entrega);
   function tarjetaResumen(o) {
     const { id, titulo, sub, color, L0, cs, tagsRuta, prodTxt } = o;
-    const dias = [...new Set(L0.map((l) => l.carga).filter(Boolean))].sort();
+    const dias = [...new Set(L0.map((l) => fD(l)).filter(Boolean))].sort();
     UI.rDia = UI.rDia || {}; UI.rAb = UI.rAb || {};
     let d = UI.rDia[id]; if (d !== '__todo' && !dias.includes(d)) d = diaInicial(dias);
-    const L = d === '__todo' ? L0 : L0.filter((l) => l.carga === d);
+    const L = d === '__todo' ? L0 : L0.filter((l) => fD(l) === d);
     const suma = (ls) => { const q = {}; ls.forEach((l) => cs.forEach((c) => { const n = +(l.q || {})[c] || 0; if (n) q[c] = (q[c] || 0) + n; })); return q; };
     const tot = suma(L), totU = cs.reduce((a, c) => a + (tot[c] || 0), 0);
     const pr = {}; L.forEach((l) => { const r = l.ruta || '(sin ruta)'; (pr[r] = pr[r] || []).push(l); });
@@ -833,17 +837,17 @@
     const chip = (f) => `<button type="button" class="pill${f === d ? ' on' : ''}" data-rd="${esc(id)}" data-f="${f}">${f === '__todo' ? 'Toda la temporada' : esc(T.DIAS[T.dow(f)].slice(0, 3) + ' ' + f.slice(8)) + (f === h ? ' · hoy' : '')}</button>`;
     const filas = rutas.map((r) => {
       const q = suma(pr[r]), abierta = !!UI.rAb[id + '|' + r];
-      const det = abierta ? (() => { const ps = {}; pr[r].forEach((l) => { const k = (l._tn ? l._tn + ' · ' : '') + l.suc + (d === '__todo' ? ' · ' + T.corta(l.carga) : ''); (ps[k] = ps[k] || []).push(l); });
+      const det = abierta ? (() => { const ps = {}; pr[r].forEach((l) => { const k = (l._tn ? l._tn + ' · ' : '') + l.suc + (d === '__todo' ? ' · ' + T.corta(fD(l)) : ''); (ps[k] = ps[k] || []).push(l); });
         return Object.keys(ps).sort((a, b) => a.localeCompare(b, 'es')).map((k) => { const qq = suma(ps[k]); return `<tr class="rs-sub"><td>${esc(k)}</td><td></td>${cs.map((c) => `<td class="r">${n0(qq[c])}</td>`).join('')}<td class="r">${n0(cs.reduce((a, c) => a + (qq[c] || 0), 0))}</td></tr>`; }).join(''); })() : '';
       return `<tr class="click" data-rruta="${esc(id)}" data-r="${esc(r)}"><td><span class="rs-car">${abierta ? '▾' : '▸'}</span> ${esc(r)} ${(tagsRuta(r) || []).map((t) => `<span class="pill a">${esc(t)}</span>`).join(' ')}</td><td class="r">${nTiendas(pr[r])}</td>${cs.map((c) => `<td class="r">${n0(q[c])}</td>`).join('')}<td class="r b">${n0(cs.reduce((a, c) => a + (q[c] || 0), 0))}</td></tr>${det}`;
     }).join('');
     return `<div class="card rsc"><div class="rs-h"><div class="tdh" style="margin:0">${color ? `<span class="sw" style="background:${color}"></span>` : ''}<div><h2 style="margin:0">${esc(titulo)}</h2>${sub ? `<p class="sub" style="margin:2px 0 0">${esc(sub)}</p>` : ''}</div></div>
-        <div class="fila" style="gap:4px"><button type="button" class="btn sec mini" data-rpdf="${esc(id)}" data-modo="dias" title="PDF de toda la temporada: unidades por clave en cada día de carga, sin detalle por ruta">Imprimir por día</button><button type="button" class="btn sec mini" data-rpdf="${esc(id)}" title="PDF para imprimir: rutas y ${esc(o.apLbl || 'rutas aparte')} por separado">Imprimir</button><button type="button" class="btn ghost mini" data-rnav="${esc(id)}" data-k="-1" aria-label="Día anterior"${d === '__todo' || iD <= 0 ? ' disabled' : ''}>‹</button><span class="rs-dia">${d === '__todo' ? 'Toda la temporada' : 'Carga ' + fLarga(d)}</span><button type="button" class="btn ghost mini" data-rnav="${esc(id)}" data-k="1" aria-label="Día siguiente"${d === '__todo' || iD >= dias.length - 1 ? ' disabled' : ''}>›</button></div></div>
-      <div class="rs-dias"><span class="muted" style="font-size:12px;align-self:center">Día de carga</span>${dias.map(chip).join('')}${chip('__todo')}</div>
+        <div class="fila" style="gap:4px"><button type="button" class="btn sec mini" data-rpdf="${esc(id)}" data-modo="dias" title="PDF de toda la temporada: unidades por clave en cada día de ${esEnt() ? 'entrega' : 'carga'}, sin detalle por ruta">Imprimir por día</button><button type="button" class="btn sec mini" data-rpdf="${esc(id)}" title="PDF para imprimir: rutas y ${esc(o.apLbl || 'rutas aparte')} por separado">Imprimir</button><button type="button" class="btn ghost mini" data-rnav="${esc(id)}" data-k="-1" aria-label="Día anterior"${d === '__todo' || iD <= 0 ? ' disabled' : ''}>‹</button><span class="rs-dia">${d === '__todo' ? 'Toda la temporada' : (esEnt() ? 'Entrega ' : 'Carga ') + fLarga(d)}</span><button type="button" class="btn ghost mini" data-rnav="${esc(id)}" data-k="1" aria-label="Día siguiente"${d === '__todo' || iD >= dias.length - 1 ? ' disabled' : ''}>›</button></div></div>
+      <div class="rs-dias"><span class="muted" style="font-size:12px;align-self:center">${esEnt() ? 'Día de entrega' : 'Día de carga'}</span>${dias.map(chip).join('')}${chip('__todo')}</div>
       <div class="kpis kp-mini">${cs.filter((c) => tot[c]).map((c) => `<div class="kpi"><small>${esc(c)}</small><b>${fmt(tot[c], 0)} u</b></div>`).join('')}<div class="kpi"><small>Total</small><b>${fmt(totU, 0)} u</b></div></div>
       ${rutas.length ? `<div class="tbox"><table class="tb"><thead><tr><th>Ruta</th><th class="r">Tiendas</th>${cs.map((c) => `<th class="r">${esc(c)}</th>`).join('')}<th class="r">Total u</th></tr></thead><tbody>${filas}
         <tr class="tot"><td>Total · ${rutas.length} rutas</td><td class="r">${nTiendas(L)}</td>${cs.map((c) => `<td class="r">${n0(tot[c])}</td>`).join('')}<td class="r">${fmt(totU, 0)}</td></tr></tbody></table></div>` : '<p class="muted">Sin carga ese día.</p>'}
-      <p class="sub" style="margin:8px 0 0">Toca una ruta para ver sus tiendas${d !== '__todo' ? (() => { const es = [...new Set(L.map((l) => l.entrega).filter(Boolean))].sort(); return es.length ? ' · se entrega ' + es.map((e) => T.corta(e)).join(', ') : ''; })() : ''}${prodTxt && d !== '__todo' ? ' · ' + prodTxt(d) : ''}</p></div>`;
+      <p class="sub" style="margin:8px 0 0">Toca una ruta para ver sus tiendas${d !== '__todo' ? (() => { const es = [...new Set(L.map((l) => fO(l)).filter(Boolean))].sort(); return es.length ? (esEnt() ? ' · se carga ' : ' · se entrega ') + es.map((e) => T.corta(e)).join(', ') : ''; })() : ''}${prodTxt && d !== '__todo' ? (() => { const cg = esEnt() ? [...new Set(L.map((l) => l.carga).filter(Boolean))].sort()[0] : d; return cg ? ' · ' + prodTxt(cg) : ''; })() : ''}</p></div>`;
   }
   /* PDF para imprimir la carga de un día (o de cada día): primero las rutas sin las «aparte» (CEDI de la cadena,
      p. ej. PARRAMOS) y en otra hoja las aparte; por ruta, sus tiendas con unidades por clave y el total. */
@@ -879,16 +883,16 @@
     };
     const apN = [...o.ap].join(', ') || 'rutas aparte';
     o.dias.forEach((f) => {
-      const L = o.L0.filter((l) => l.carga === f && cs.some((c) => +(l.q || {})[c]));
+      const L = o.L0.filter((l) => fD(l) === f && cs.some((c) => +(l.q || {})[c]));
       if (!L.length) return;
-      const ents = [...new Set(L.map((l) => l.entrega).filter(Boolean))].sort();
-      const sub = 'Carga ' + fLarga(f) + (ents.length ? ' · entrega ' + ents.map((e) => T.corta(e)).join(', ') : '');
+      const ents = [...new Set(L.map((l) => fO(l)).filter(Boolean))].sort();
+      const sub = (esEnt() ? 'Entrega ' : 'Carga ') + fLarga(f) + (ents.length ? (esEnt() ? ' · carga ' : ' · entrega ') + ents.map((e) => T.corta(e)).join(', ') : '');
       const norm = L.filter((l) => !o.ap.has(l.ruta)), ap = L.filter((l) => o.ap.has(l.ruta));
       if (norm.length) { head(o.titulo + ' · Rutas' + (o.ap.size ? ' (sin ' + apN + ')' : ''), sub); seccion(norm); }
       if (ap.length) { head(o.titulo + ' · ' + apN, sub); seccion(ap); }
     });
     if (primera) return toast('No hay carga ese día.');
-    const nombre = 'Carga ' + o.titulo.replace(/[\\/:*?"<>|]/g, '') + ' ' + (o.dias.length === 1 ? o.dias[0] : o.dias[0] + ' a ' + o.dias[o.dias.length - 1]) + '.pdf';
+    const nombre = (esEnt() ? 'Entrega ' : 'Carga ') + o.titulo.replace(/[\\/:*?"<>|]/g, '') + ' ' + (o.dias.length === 1 ? o.dias[0] : o.dias[0] + ' a ' + o.dias[o.dias.length - 1]) + '.pdf';
     doc.save(nombre);
   }
   /* PDF de toda la temporada por día de carga: unidades por clave y total, sin detalle por ruta. Primero las
@@ -907,15 +911,15 @@
       doc.setFont('helvetica', op.bold ? 'bold' : 'normal'); doc.setFontSize(9.5); doc.setTextColor(...(op.tx || [20, 20, 20]));
       let x = m; vals.forEach((v, j) => { const s = v == null ? '' : String(v); if (j === 0) doc.text(s, x + 4, y + 11.5); else doc.text(s, x + cw[j] - 4, y + 11.5, { align: 'right' }); x += cw[j]; });
       doc.setDrawColor(225); doc.line(m, y + rh, m + tw, y + rh); y += rh; };
-    const enc = () => fila(['Día de carga', 'Tiendas', ...cs, 'Total'], { bold: true, fondo: [31, 41, 55], tx: [255, 255, 255] });
+    const enc = () => fila([esEnt() ? 'Día de entrega' : 'Día de carga', 'Tiendas', ...cs, 'Total'], { bold: true, fondo: [31, 41, 55], tx: [255, 255, 255] });
     const tabla = (L, tit) => {
       if (!primera) doc.addPage(); primera = false; y = m + 6;
-      const dias = [...new Set(L.map((l) => l.carga).filter(Boolean))].sort();
+      const dias = [...new Set(L.map((l) => fD(l)).filter(Boolean))].sort();
       const r = dias.length ? 'del ' + T.corta(dias[0]) + ' al ' + T.corta(dias[dias.length - 1]) : '';
       doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(20); doc.text(o.titulo + ' · ' + tit, m, y);
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(90); doc.text('Unidades por clave en cada día de carga · ' + r + ' · ' + dias.length + (dias.length === 1 ? ' día' : ' días'), m, y + 14); y += 28; enc();
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(90); doc.text('Unidades por clave en cada día de ' + (esEnt() ? 'entrega' : 'carga') + ' · ' + r + ' · ' + dias.length + (dias.length === 1 ? ' día' : ' días'), m, y + 14); y += 28; enc();
       const T0 = {};
-      dias.forEach((f) => { const ls = L.filter((l) => l.carga === f), q = {}; ls.forEach((l) => cs.forEach((c) => { q[c] = (q[c] || 0) + (+(l.q || {})[c] || 0); }));
+      dias.forEach((f) => { const ls = L.filter((l) => fD(l) === f), q = {}; ls.forEach((l) => cs.forEach((c) => { q[c] = (q[c] || 0) + (+(l.q || {})[c] || 0); }));
         cs.forEach((c) => { T0[c] = (T0[c] || 0) + (q[c] || 0); });
         fila([fLarga(f), new Set(ls.map((l) => l.suc)).size, ...cs.map((c) => n0(q[c])), n0(cs.reduce((a, c) => a + (q[c] || 0), 0))], {}); });
       fila(['TOTAL', '', ...cs.map((c) => n0(T0[c])), n0(cs.reduce((a, c) => a + (T0[c] || 0), 0))], { bold: true, fondo: [255, 229, 153] });
@@ -925,7 +929,7 @@
     if (norm.length) tabla(norm, 'Rutas' + (o.ap.size ? ' (sin ' + apN + ')' : ''));
     if (ap.length) tabla(ap, apN);
     if (primera) return toast('Sin carga en la temporada.');
-    doc.save('Carga por día ' + o.titulo.replace(/[\\/:*?"<>|]/g, '') + '.pdf');
+    doc.save((esEnt() ? 'Entrega por día ' : 'Carga por día ') + o.titulo.replace(/[\\/:*?"<>|]/g, '') + '.pdf');
   }
   function pintarResumen() {
     const el = $('#t-resumen');
@@ -934,7 +938,7 @@
     act.forEach((t) => colorDe(t.id));
     const tags = (t) => (r) => [r === t.rutaCedi ? 'CEDI' : null, (t.rutasAparte || []).includes(r) ? 'aparte' : null].filter(Boolean);
     /* El rango es de los días de carga del pedido (T.rango también cuenta los días de producción del programa). */
-    const sub = (t) => { const cs0 = (t.lineas || []).map((l) => l.carga).filter(Boolean).sort(), r = cs0.length ? { desde: cs0[0], hasta: cs0[cs0.length - 1] } : null; return (t.cadena && t.nombre !== t.cadena ? t.nombre + ' · ' : '') + (r ? 'carga ' + T.corta(r.desde) + ' al ' + T.corta(r.hasta) + ' · ' : '') + new Set((t.lineas || []).map((l) => l.suc)).size + ' tiendas'; };
+    const sub = (t) => { const cs0 = (t.lineas || []).map((l) => fD(l)).filter(Boolean).sort(), r = cs0.length ? { desde: cs0[0], hasta: cs0[cs0.length - 1] } : null; return (t.cadena && t.nombre !== t.cadena ? t.nombre + ' · ' : '') + (r ? (esEnt() ? 'entrega ' : 'carga ') + T.corta(r.desde) + ' al ' + T.corta(r.hasta) + ' · ' : '') + new Set((t.lineas || []).map((l) => l.suc)).size + ' tiendas'; };
     const apDe = (t) => new Set([...(t.rutasAparte || []), t.rutaCedi].filter(Boolean));
     const cards = act.map((t) => tarjetaResumen({ apLbl: [...apDe(t)].join(', '), id: t.id, titulo: t.cadena || t.nombre, sub: sub(t), color: colorDe(t.id), L0: t.lineas || [], cs: t.claves || [], tagsRuta: tags(t),
       prodTxt: (f) => 'se produce ' + (T.desfase(t) === 1 ? 'el día anterior' : T.desfase(t) + ' días antes') + ' (' + T.corta(T.sumar(f, -T.desfase(t))) + ')' }));
@@ -945,26 +949,30 @@
       total = tarjetaResumen({ apLbl: [...new Set(act.flatMap((t) => [...apDe(t)]))].join(', '), id: '__total', titulo: 'Total de las ' + act.length + ' temporadas', sub: 'Suma lo que carga cada ruta en todas las temporadas', color: null, L0, cs,
         tagsRuta: (r) => [...new Set(act.flatMap((t) => tags(t)(r)))] });
     }
-    el.innerHTML = `<div class="rscards">${total}${cards.join('')}</div>`;
+    el.innerHTML = `<div class="card rs-modo" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px"><b>Ver por</b>
+        <div class="seg" role="group" aria-label="Ver el resumen por día de carga o de entrega"><button type="button" class="pill${esEnt() ? '' : ' on'}" data-rmodo="carga" aria-pressed="${!esEnt()}">Día de carga</button><button type="button" class="pill${esEnt() ? ' on' : ''}" data-rmodo="entrega" aria-pressed="${esEnt()}">Día de entrega</button></div>
+        <span class="muted" style="font-size:12px">${esEnt() ? 'Agrupa por el día que llega a la tienda (el PDF también).' : 'Agrupa por el día que sale de la planta (el PDF también).'}</span></div><div class="rscards">${total}${cards.join('')}</div>`;
     const re = () => rzSinSaltos($('#t-resumen'), pintarResumen);
     el.onclick = (e) => {
       const pd = e.target.closest('[data-rpdf]');
       if (pd) {
         const id = pd.dataset.rpdf, ts = id === '__total' ? act : act.filter((t) => t.id === id);
         const L0 = ts.flatMap((t) => (t.lineas || []).map((l) => ({ ...l, _tn: id === '__total' ? (t.cadena || t.nombre) : '' })));
-        const dias = [...new Set(L0.map((l) => l.carga).filter(Boolean))].sort();
+        const dias = [...new Set(L0.map((l) => fD(l)).filter(Boolean))].sort();
         const d = dias.includes((UI.rDia || {})[id]) || (UI.rDia || {})[id] === '__todo' ? UI.rDia[id] : diaInicial(dias);
         const ap = new Set(ts.flatMap((t) => [...apDe(t)]));
         if (pd.dataset.modo === 'dias') { pdfDias({ titulo: id === '__total' ? 'Total de las temporadas' : ((ts[0].cadena || ts[0].nombre) + (ts[0].cadena && ts[0].nombre !== ts[0].cadena ? ' · ' + ts[0].nombre : '')), L0, cs: [...new Set(ts.flatMap((t) => t.claves || []))], ap }); return; }
         pdfCarga({ titulo: id === '__total' ? 'Total de las temporadas' : ((ts[0].cadena || ts[0].nombre) + (ts[0].cadena && ts[0].nombre !== ts[0].cadena ? ' · ' + ts[0].nombre : '')), L0, cs: [...new Set(ts.flatMap((t) => t.claves || []))], dias: d === '__todo' ? dias : [d], ap });
         return;
       }
+      const mo = e.target.closest('[data-rmodo]');
+      if (mo) { if ((UI.rModo || 'carga') !== mo.dataset.rmodo) { UI.rModo = mo.dataset.rmodo; UI.rDia = {}; guardaUI(); re(); } return; }
       const a = e.target.closest('[data-rd],[data-rnav],[data-rruta]'); if (!a) return;
       UI.rDia = UI.rDia || {}; UI.rAb = UI.rAb || {};
       if (a.dataset.rd) { UI.rDia[a.dataset.rd] = a.dataset.f; }
       else if (a.dataset.rnav) {
         const id = a.dataset.rnav, L0 = id === '__total' ? act.flatMap((t) => t.lineas || []) : (act.find((t) => t.id === id) || {}).lineas || [];
-        const dias = [...new Set(L0.map((l) => l.carga).filter(Boolean))].sort();
+        const dias = [...new Set(L0.map((l) => fD(l)).filter(Boolean))].sort();
         const cur = dias.includes(UI.rDia[id]) ? UI.rDia[id] : diaInicial(dias), k = dias.indexOf(cur) + +a.dataset.k;
         if (k >= 0 && k < dias.length) UI.rDia[id] = dias[k];
       } else { const k = a.dataset.rruta + '|' + a.dataset.r; UI.rAb[k] = !UI.rAb[k]; }
