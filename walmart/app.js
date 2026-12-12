@@ -118,6 +118,16 @@
   }
 
   /* ---------- lectura del crudo OH diario ---------- */
+  /** Fecha en que se pidió el reporte de Retail Link («Requested …: (K1) 2026 12 12, 08:26»), o null. */
+  function pedidoDe(buf) {
+    try {
+      const wb = XLSX.read(buf, { type: 'array', dense: true, sheetRows: 12 });
+      const filas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
+      const t = filas.map((f) => (f || []).filter((c) => c != null).join(' ')).join(' ');
+      const m = t.match(/Requested[^:]*:\s*\([^)]*\)\s*(\d{4})\s+(\d{2})\s+(\d{2})/i);
+      return m ? m[1] + '-' + m[2] + '-' + m[3] : null;
+    } catch (_) { return null; }
+  }
   function leerOH(buf) {
     const wb = XLSX.read(buf, { type: 'array', dense: true });
     const filas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
@@ -258,7 +268,7 @@
       const ver = async (dh) => { for await (const [n, h] of dh.entries()) {
         if (h.kind === 'directory') { if (recursivo) await ver(h); continue; }
         const m = n.match(rx); if (!m) continue;
-        const f = await h.getFile(), key = tipo === 'oh' ? n : tipo + ':' + n, sello = f.lastModified + '|' + f.size;
+        const f = await h.getFile(), key = tipo === 'oh' ? n : (tipo === 'sem' ? 'sem2' : tipo) + ':' + n,  /* sem2: se vuelven a leer una vez para sacar el OH del viernes */ sello = f.lastModified + '|' + f.size;
         if (proc[key] === sello) continue;
         lista.push({ tipo, id: m[1], n, h, key, sello });
       } };
@@ -283,8 +293,17 @@
           const r = await procesarOH(x.id, x.n, filas, desp);
           res.push(`${corta(x.id)}: ${n0(r.combos)} combinaciones${r.repetido ? ` · Walmart repitió el OH en ${pc(r.repetido)}: se recalculó` : ''} · ${r.cruces} cruces regularizados${r.calc ? ' · ' + r.calc + ' OH calculados' : ''}${r.est ? ' · ' + r.est + ' OH estimados' : ''}${desp ? '' : ' · sin crudo de despacho de ese día'}`);
         } else if (x.tipo === 'sem') {
-          const n = await procesarVentaSemana(x.id, x.n, leerOH(buf));
+          const filasS = leerOH(buf);
+          const n = await procesarVentaSemana(x.id, x.n, filasS);
           res.push(`Semana ${x.id}: venta de sábado a viernes cerrada con «Inv Semana Anterior» (${n0(n)} combinaciones)`);
+          /* El sábado no hay OH diario (la semana nueva empieza): el OH al cierre del viernes sale de este
+             mismo reporte (Curr Str On Hand Qty), si se pidió el sábado y no hay un OH diario de ese viernes. */
+          const vie = rangoWM(x.id).hasta, ped = pedidoDe(buf), yaVie = DIAS.get(vie);
+          if (ped === sumarIso(vie, 1) && !(yaVie && yaVie.fuente === 'crudo' && !yaVie.deSemana)) {
+            const r = await procesarOH(vie, x.n, filasS, await despachosDe(crudos, vie));
+            const g = DIAS.get(vie); if (g) { await guardarDias([{ ...g, deSemana: true }]); }
+            res.push(`${corta(vie)}: OH al cierre tomado del «Inv Semana Anterior» (${n0(r.combos)} combinaciones${r.repetido ? ` · Walmart repitió el OH en ${pc(r.repetido)}: se recalculó` : ''})`);
+          }
         } else {
           const n = await procesarDev(x.id, x.n, leerDev(buf));
           res.push(`Semana ${x.id}: ${n0(n)} líneas de devoluciones`);
