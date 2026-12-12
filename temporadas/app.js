@@ -1072,7 +1072,8 @@
   function pintarTodas() {
     const el = $('#t-todas'), D = datosTodas();
     if (!D.act.length) { el.innerHTML = '<div class="card"><p class="muted">No hay temporadas activas con pedido.</p></div>'; return; }
-    const sel = D.claves.includes(UI.tProd) ? UI.tProd : '__todos', enQQ = sel === '__todos' ? true : UI.tUni === 'q';
+    /* Un solo switch QQ | Unidades para la gráfica y todas las tarjetas (también con «Todos»). */
+    const sel = D.claves.includes(UI.tProd) ? UI.tProd : '__todos', enQQ = UI.tUni !== 'u';
     const val = (c, n) => (enQQ ? n / D.uq(c) : n);
     const sumaDia = (m) => (sel === '__todos' ? D.claves.reduce((a, c) => a + val(c, (m || {})[c] || 0), 0) : val(sel, (m || {})[sel] || 0));
     const fmtV = (v) => (enQQ ? fmt(v, 1) : fmt(v, 0));
@@ -1081,22 +1082,22 @@
     const dias = []; for (let f = D.fs[0]; f <= D.fs[D.fs.length - 1]; f = T.sumar(f, 1)) dias.push(f);
     const serie = D.porT.map(({ t, d }) => ({ id: t.id, nombre: t.cadena || t.nombre, nom2: t.nombre, color: colorDe(t.id), v: dias.map((f) => sumaDia(d[f])) }));
     const tot = dias.map((_, i) => serie.reduce((a, s) => a + s.v[i], 0));
-    const chips = `<div class="seg" id="tdProd"><button data-p="__todos" class="${sel === '__todos' ? 'on' : ''}">Todos (QQ)</button>${D.claves.map((c) => `<button data-p="${esc(c)}" class="${sel === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
-      ${sel === '__todos' ? '' : `<div class="seg" id="tdUni"><button data-u="u" class="${!enQQ ? 'on' : ''}">Unidades</button><button data-u="q" class="${enQQ ? 'on' : ''}">QQ</button></div>`}`;
+    const chips = `<div class="seg" id="tdProd"><button data-p="__todos" class="${sel === '__todos' ? 'on' : ''}">Todos</button>${D.claves.map((c) => `<button data-p="${esc(c)}" class="${sel === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
+      <div class="seg" id="tdUni" title="Cambia la gráfica y todas las tarjetas"><button data-u="q" class="${enQQ ? 'on' : ''}">QQ</button><button data-u="u" class="${!enQQ ? 'on' : ''}">Unidades</button></div>`;
     // Tarjetas: una por temporada y la del total.
     const tarjeta = (titulo, sub, color, mapDia) => {
       const fsT = D.fs.filter((f) => mapDia(f));
       const totC = {}; fsT.forEach((f) => { const m = mapDia(f); D.claves.forEach((c) => { if (m[c]) totC[c] = (totC[c] || 0) + m[c]; }); });
       const cs = D.claves.filter((c) => totC[c]);
-      const vc = (c, n) => (sel === '__todos' || enQQ ? fmt(n / D.uq(c), 1) : fmt(n, 0));
+      const vc = (c, n) => (enQQ ? fmt(n / D.uq(c), 1) : fmt(n, 0));
       return `<div class="card tdc"><div class="tdh">${color ? `<span class="sw" style="background:${color}"></span>` : ''}<div><h2>${esc(titulo)}</h2>${sub ? `<p class="sub" style="margin:0">${esc(sub)}</p>` : ''}</div></div>
         <div class="kpis kp-mini">${cs.map((c) => `<div class="kpi"><small>${esc(c)}</small><b>${vc(c, totC[c])}</b></div>`).join('')}</div>
-        <div class="tbox" style="max-height:340px"><table class="tb"><thead><tr><th>Carga</th>${cs.map((c) => `<th class="r">${esc(c)}</th>`).join('')}${sel === '__todos' || enQQ ? '<th class="r">Total QQ</th>' : ''}</tr></thead><tbody>
-          ${fsT.map((f) => { const m = mapDia(f); return `<tr class="${f === T.hoy() ? 'hoy' : ''}"><td>${T.corta(f)}</td>${cs.map((c) => `<td class="r">${m[c] ? vc(c, m[c]) : ''}</td>`).join('')}${sel === '__todos' || enQQ ? `<td class="r b">${fmt(cs.reduce((a, c) => a + (m[c] || 0) / D.uq(c), 0), 1)}</td>` : ''}</tr>`; }).join('')}
+        <div class="tbox" style="max-height:340px"><table class="tb"><thead><tr><th>Carga</th>${cs.map((c) => `<th class="r">${esc(c)}</th>`).join('')}<th class="r">Total ${enQQ ? 'QQ' : 'unidades'}</th></tr></thead><tbody>
+          ${fsT.map((f) => { const m = mapDia(f); return `<tr class="${f === T.hoy() ? 'hoy' : ''}"><td>${T.corta(f)}</td>${cs.map((c) => `<td class="r">${m[c] ? vc(c, m[c]) : ''}</td>`).join('')}<td class="r b">${enQQ ? fmt(cs.reduce((a, c) => a + (m[c] || 0) / D.uq(c), 0), 1) : fmt(cs.reduce((a, c) => a + (m[c] || 0), 0), 0)}</td></tr>`; }).join('')}
         </tbody></table></div></div>`;
     };
     const totDia = (f) => { const m = {}; D.porT.forEach(({ d }) => Object.entries(d[f] || {}).forEach(([c, n]) => { m[c] = (m[c] || 0) + n; })); return Object.keys(m).length ? m : null; };
-    const unidadTarj = sel === '__todos' || enQQ ? 'QQ' : 'unidades';
+    const unidadTarj = enQQ ? 'QQ' : 'unidades';
     el.innerHTML = `<div class="card">
         <div class="evhead" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
           <div><h2>Cómo se traslapan las temporadas</h2><p class="sub" style="margin:0">Carga por día (día que sale de planta), en ${unidad}${sel === '__todos' ? ' de todos los productos' : ' de ' + esc(sel)}.</p></div>
@@ -1112,7 +1113,7 @@
     graficaTodas($('#tdChart'), dias, serie, tot, fmtV, unidad);
     $$('#tdProd button', el).forEach((b) => { b.onclick = () => { UI.tProd = b.dataset.p; guardaUI(); rzSinSaltos($('#t-todas'), pintarTodas); }; });
     $$('#tdUni button', el).forEach((b) => { b.onclick = () => { UI.tUni = b.dataset.u; guardaUI(); rzSinSaltos($('#t-todas'), pintarTodas); }; });
-    $('#tdShare').onclick = () => compartirSvg($('#tdChart svg'), 'Traslape de temporadas ' + (sel === '__todos' ? 'QQ' : sel));
+    $('#tdShare').onclick = () => compartirSvg($('#tdChart svg'), 'Traslape de temporadas ' + (sel === '__todos' ? '' : sel + ' ') + (enQQ ? 'QQ' : 'unidades'));
   }
   /* Barras apiladas por día (una barra por día de carga, un segmento por temporada), con 2 px de separación
      entre segmentos, puntas redondeadas arriba y una sola escala. Tooltip por día. */
