@@ -1046,8 +1046,8 @@
   function guardarTienda(s, datos) { const w = lsGet('wm.tiendas', {}) || {}; w[s] = { ...(w[s] && !w[s]._quitada ? w[s] : {}), ...datos }; delete w[s]._quitada; lsSet('wm.tiendas', w); cargarTiendas(); }
   function quitarTienda(s) { const w = lsGet('wm.tiendas', {}) || {}; if ((window.TIENDAS_INICIAL || {})[s]) w[s] = { _quitada: true }; else delete w[s]; lsSet('wm.tiendas', w); cargarTiendas(); }
 
-  function dlgTienda(s) {
-    const t = s ? { ...tienda(s), s } : { s: '', tipo: 37, canal: 'Directo', formato: '', nombre: '', gln: '', estado: 'Activa', direccion: '', nota: '' };
+  function dlgTienda(s, pre, despues) {
+    const t = s ? { ...tienda(s), s } : { s: '', tipo: 37, canal: 'Directo', formato: '', nombre: '', gln: '', estado: 'Activa', direccion: '', nota: '', ...(pre || {}) };
     const formatos = [...new Set([...TI.values()].map((x) => x.formato).filter(Boolean))].sort();
     const d = document.createElement('dialog'); d.className = 'dlgT';
     d.innerHTML = `<form method="dialog"><h2 style="margin:0 0 12px">${s ? 'Tienda ' + esc(s) : 'Nueva tienda'}</h2>
@@ -1077,7 +1077,7 @@
       if (!s && TI.has(nb)) { d.querySelector('#tErr').textContent = `La tienda ${nb} ya existe: búscala en la lista para editarla.`; return; }
       const tipo = +f.tipo;
       guardarTienda(nb, { tipo, canal: tipo === 33 ? 'CrossDock' : 'Directo', formato: f.formato.trim(), nombre: f.nombre.trim().toUpperCase(), gln: f.gln.trim(), estado: f.estado, direccion: f.direccion.trim(), nota: f.nota.trim() });
-      cerrar(); pintarTiendas();
+      cerrar(); pintarTiendas(); if (despues) despues();
     };
   }
   function pintarTiendas() {
@@ -1149,7 +1149,14 @@
     trait: { t: 'Sin trait', a: 'Pedir activar trait', c: 'cero' },
     seq: { t: 'Proveedor no corresponde', a: 'Corregir secuencia del proveedor', c: 'cero' },
     ok: { t: 'Correcta', a: '', c: 'pos' },
+    na: { t: 'No aplica', a: '', c: 'muted' },
   };
+  /* «No aplica»: claves que no se surten en un formato (S13/SR16 dadas de baja, 1CHD/S25/5CHD sólo en
+     ciertos formatos) y excepciones por tienda. Sólo afecta esta pestaña. wm.cmbNA = { f: {'clave|formato': 1},
+     t: {'tienda|clave': 1 no aplica · 0 sí aplica aunque el formato diga que no} } (clave sin «CD»). */
+  const naGet = () => { const o = lsGet('wm.cmbNA', null) || {}; return { f: o.f || {}, t: o.t || {} }; };
+  const naSet = (o) => { lsSet('wm.cmbNA', o); MEMO.delete('cmbA'); };
+  function noAplica(s, formato, cb, NA) { const t = NA.t[s + '|' + cb]; if (t != null) return !!t; return !!NA.f[cb + '|' + formato]; }
   const SEQ_TXT = { 0: 'Directas', 1: 'CEDI Panisa 1', 2: 'CEDI Panisa 2' };
   const provTxt = (q) => (q == null || q === '' ? '—' : `240502-81-${q}`);
   let CST = null; // { fecha, archivo, m: { 's|it': {...} } }
@@ -1176,7 +1183,7 @@
     if (CST.fecha && fecha < CST.fecha) return false;
     CST = { fecha, archivo, filas }; await metaSet('combStatus', { fecha, archivo, filas });
     CST.m = new Map(filas.map((r) => [r.s + '|' + r.it, r])); MEMO.delete('cmbA');
-    await guardarStatus(fecha, 'Combination Status ' + archivo, filas.map((r) => ({ s: r.s, it: r.it, st: r.st, tr: r.tr, va: r.va, ty: r.ty }))).catch(() => {});
+    /* Informativo: no toca el Item Status ni las combinaciones que usan las otras pantallas y apps. */
     return true;
   }
   /* Secuencia de CEDI de la tienda: la que más usan sus combinaciones CrossDock en el reporte. */
@@ -1189,7 +1196,7 @@
   function combAnalisisCalc() {
     const m = CST.m, usadas = new Set(), acordadas = [];
     const seqCache = new Map(), sqT = (s) => { if (!seqCache.has(s)) seqCache.set(s, seqTienda(s)); return seqCache.get(s); };
-    const its = items().filter((x) => x.activo !== false);
+    const its = items().filter((x) => x.activo !== false), NA = naGet(), naCon = [];
     for (const [s, t] of TI) {
       if (!tiendaActiva(t)) continue;
       const tipo = String(t.tipo || (/cross/i.test(t.canal) ? 33 : 37)), cd = tipo === '33';
@@ -1200,20 +1207,24 @@
         if (r) usadas.add(r.s + '|' + r.it);
         const esperada = cd ? ((r && (r.q === '1' || r.q === '2') ? r.q : sqT(s)) || '1/2') : '0';
         let cat;
-        if (!r) cat = 'falta';
+        const na = noAplica(s, t.formato || '', x.clave, NA);
+        if (na) cat = 'na';
+        else if (!r) cat = 'falta';
         else if (de) cat = 'otro';
         else if (r.st !== 'A') cat = 'status';
         else if (r.tr === 0 || r.va === 0) cat = 'trait';
         else if (cd ? !(r.q === '1' || r.q === '2') : r.q !== '0') cat = 'seq';
         else cat = 'ok';
         const seqMal = !!r && (cd ? !(r.q === '1' || r.q === '2') : r.q !== '0');
-        acordadas.push({ ...base, cat, de, st: r ? r.st : '', tr: r ? r.tr : null, oh: r ? r.oh : null, q: r ? r.q : '', esperada, seqMal, ef: r ? r.ef : '' });
+        acordadas.push({ ...base, cb: x.clave, cat, de, st: r ? r.st : '', tr: r ? r.tr : null, oh: r ? r.oh : null, q: r ? r.q : '', esperada, seqMal, ef: r ? r.ef : '' });
+        if (na && r && r.tr) naCon.push({ ...base, it: r.it, clave: claveVis(r.it), st: r.st, tr: r.tr, oh: r.oh, q: r.q, motivo: 'Marcada «No aplica» y Walmart la tiene con trait' });
       });
     }
-    const fuera = [];
+    const fuera = naCon.slice(), nuevas = new Map();
     for (const r of CST.filas) {
       if (usadas.has(r.s + '|' + r.it)) continue;
       const t = TI.get(r.s), x = IT.get(r.it);
+      if (!t) { const n = nuevas.get(r.s) || { s: +r.s, sk: r.s, nombre: r.sn, combos: 0, trait: 0, oh: 0, q: { 0: 0, 1: 0, 2: 0 } }; n.combos++; if (r.tr) n.trait++; n.oh += r.oh > 0 ? r.oh : 0; if (n.q[r.q] != null) n.q[r.q]++; nuevas.set(r.s, n); continue; }
       const motivo = !t ? 'Tienda fuera del maestro' : !tiendaActiva(t) ? 'Tienda inactiva' : !x ? 'Ítem fuera de Item NBR' : x.activo === false ? 'Ítem dado de baja' : 'Ítem de otro canal';
       fuera.push({ k: r.s + '|' + r.it, s: +r.s, sk: r.s, it: r.it, nombre: t ? t.nombre || '' : r.sn, formato: t ? t.formato || '' : '', canal: t ? t.canal || '' : '', clave: x ? claveVis(r.it) : r.d, st: r.st, tr: r.tr, oh: r.oh, q: r.q, motivo });
     }
@@ -1221,7 +1232,8 @@
       const t = TI.get(r.s), x = IT.get(r.it), a = acordadas.find((z) => z.sk === r.s && (z.it === r.it || z.de === r.it));
       return { k: r.s + '|' + r.it, s: +r.s, sk: r.s, it: r.it, nombre: t ? t.nombre || '' : r.sn, formato: t ? t.formato || '' : '', canal: t ? t.canal || '' : '', clave: x ? claveVis(r.it) : r.d, oh: r.oh, q: r.q, acordada: !!a && !a.de };
     });
-    return { acordadas, fuera, sinTraitOH };
+    const tNuevas = [...nuevas.values()].map((n) => { const q = n.q[0] >= n.q[1] + n.q[2] ? '0' : n.q[2] > n.q[1] ? '2' : '1'; return { ...n, seq: q, tipo: q === '0' ? 37 : 33, canal: q === '0' ? 'Directo' : 'CrossDock' }; });
+    return { acordadas, fuera, sinTraitOH, tNuevas };
   }
   async function pintarComb() {
     await cargarCST();
@@ -1232,9 +1244,9 @@
       wireCombFile(); return;
     }
     const A = combAnalisis(), ac = A.acordadas;
-    const cnt = (c) => ac.filter((r) => r.cat === c).length, pend = ac.filter((r) => r.cat !== 'ok').length;
+    const cnt = (c) => ac.filter((r) => r.cat === c).length, pend = ac.filter((r) => r.cat !== 'ok' && r.cat !== 'na').length, acu = ac.length - cnt('na');
     const filtro = (r) => (!F.canal || r.canal === F.canal) && (!F.formato || r.formato === F.formato) && (!F.clave || r.clave === F.clave) && (!F.q || (r.s + ' ' + r.nombre).toLowerCase().includes(F.q.toLowerCase()));
-    const fil = ac.filter((r) => (F.cat === 'todas' || (F.cat === 'pend' ? r.cat !== 'ok' : r.cat === F.cat)) && filtro(r));
+    const fil = ac.filter((r) => (F.cat === 'todas' || (F.cat === 'pend' ? r.cat !== 'ok' && r.cat !== 'na' : r.cat === F.cat)) && filtro(r));
     const opts = (k, l) => [...new Set(l.map((r) => r[k]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true }));
     const sel = (id, v, l, ops) => `<select id="${id}"><option value="">${l}</option>${ops.map((x) => `<option${String(x) === String(v) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
     const kpi = (cat, t, n, s) => `<button class="kpi kpiBtn" data-cat="${cat}" style="${F.cat === cat ? 'border-color:var(--tx3,#888)' : ''}"><small>${t}</small><b class="${CAT[cat] ? CAT[cat].c : ''}">${n0(n)}</b><span>${s}</span></button>`;
@@ -1246,35 +1258,42 @@
       { k: 'q', t: 'Proveedor', v: (r) => (r.q !== '' ? `<span class="${r.seqMal ? 'cero' : ''}" title="${esc(SEQ_TXT[r.q] || '')}">${provTxt(r.q)}</span>` : '<span class="muted">—</span>'), o: (r) => r.q },
       { k: 'esp', t: 'Debe ser', v: (r) => `<span title="${esc(SEQ_TXT[r.esperada] || 'CEDI Panisa 1 o 2')}">${provTxt(r.esperada)}</span>`, o: (r) => r.esperada },
       { k: 'oh', t: 'OH', r: 1, v: (r) => (r.oh == null ? '—' : n0(r.oh)), o: (r) => (r.oh == null ? -1e9 : r.oh) },
-      { k: 'acc', t: 'Acción', v: (r) => esc(CAT[r.cat].a), o: (r) => CAT[r.cat].a }];
+      { k: 'acc', t: 'Acción', v: (r) => esc(CAT[r.cat].a), o: (r) => CAT[r.cat].a },
+      { k: 'na', t: '', v: (r) => `<button class="btn sec mini" data-na="${r.sk}|${esc(r.cb)}|${r.cat === 'na' ? 0 : 1}" title="Sólo en esta tienda y esta clave (los dos canales)">${r.cat === 'na' ? 'Sí aplica aquí' : 'No aplica aquí'}</button>` }];
     /* Resumen por clave: cuántas tiendas acordadas y cómo están. */
     const porClave = new Map();
-    ac.filter(filtro).forEach((r) => { const p = porClave.get(r.clave) || { clave: r.clave, tot: 0, falta: 0, otro: 0, status: 0, trait: 0, seq: 0, ok: 0 }; p.tot++; p[r.cat]++; porClave.set(r.clave, p); });
+    ac.filter(filtro).forEach((r) => { const p = porClave.get(r.clave) || { clave: r.clave, tot: 0, falta: 0, otro: 0, status: 0, trait: 0, seq: 0, ok: 0, na: 0 }; p[r.cat]++; if (r.cat !== 'na') p.tot++; porClave.set(r.clave, p); });
     const nz = (v, c) => (v ? `<span class="${c}">${n0(v)}</span>` : '<span class="muted">0</span>');
     const colsK = [{ k: 'clave', t: 'Clave', v: (r) => `<b>${esc(r.clave)}</b>`, o: (r) => r.clave }, { k: 'tot', t: 'Acordadas', r: 1, v: (r) => n0(r.tot), o: (r) => r.tot },
-      { k: 'ok', t: 'Correctas', r: 1, v: (r) => nz(r.ok, 'pos'), o: (r) => r.ok }, { k: 'pc', t: '% correctas', r: 1, v: (r) => pc(r.ok / r.tot), o: (r) => r.ok / r.tot },
-      ...['falta', 'otro', 'status', 'trait', 'seq'].map((c) => ({ k: c, t: CAT[c].t, r: 1, v: (r) => nz(r[c], CAT[c].c), o: (r) => r[c] }))];
+      { k: 'ok', t: 'Correctas', r: 1, v: (r) => nz(r.ok, 'pos'), o: (r) => r.ok }, { k: 'pc', t: '% correctas', r: 1, v: (r) => pc(r.tot ? r.ok / r.tot : null), o: (r) => (r.tot ? r.ok / r.tot : -1) },
+      ...['falta', 'otro', 'status', 'trait', 'seq', 'na'].map((c) => ({ k: c, t: CAT[c].t, r: 1, v: (r) => nz(r[c], CAT[c].c), o: (r) => r[c] }))];
     const colsF = [...STD, { k: 'motivo', t: 'Por qué está fuera', v: (r) => esc(r.motivo), o: (r) => r.motivo }, { k: 'st', t: 'Item Status', v: (r) => esc(r.st), o: (r) => r.st },
       { k: 'tr', t: 'Trait', v: trTxt, o: (r) => (r.tr == null ? 2 : r.tr) }, { k: 'q', t: 'Proveedor', v: (r) => provTxt(r.q), o: (r) => r.q }, { k: 'oh', t: 'OH', r: 1, v: (r) => (r.oh == null ? '—' : n0(r.oh)), o: (r) => (r.oh == null ? -1e9 : r.oh) },
       { k: 'acc', t: 'Acción', v: (r) => (r.tr ? 'Pedir baja' : '<span class="muted">Sin trait: no se surte</span>'), o: (r) => (r.tr ? 0 : 1) }];
     const colsS = [...STD, { k: 'acordada', t: 'Surtido', v: (r) => (r.acordada ? 'Acordada' : '<span class="cero">Fuera de surtido</span>'), o: (r) => (r.acordada ? 0 : 1) }, { k: 'q', t: 'Proveedor', v: (r) => provTxt(r.q), o: (r) => r.q }, { k: 'oh', t: 'OH', r: 1, v: (r) => n0(r.oh), o: (r) => r.oh },
       { k: 'acc', t: 'Seguimiento', v: (r) => (r.acordada ? 'Pedir activar trait antes de que se agote' : 'Producto que ya no se repone: vigilar devolución'), o: (r) => (r.acordada ? 0 : 1) }];
     const fueraF = A.fuera.filter(filtro), sinF = A.sinTraitOH.filter(filtro);
-    el.innerHTML = `<div class="card"><div class="fila" style="justify-content:space-between"><div><h2>Combinaciones</h2><p class="sub" style="margin:0">Surtido acordado (cada tienda activa × los ítems activos de su canal, como DB 2026 › Combinaciones) contra el <b>Combination Status</b> de Walmart del ${esc(corta(CST.fecha))}/${CST.fecha.slice(0, 4)} (${n0(CST.filas.length)} combinaciones en el reporte).<br>Proveedor 240502-81-<b>0</b> Directas · <b>1</b> CEDI Panisa 1 · <b>2</b> CEDI Panisa 2.</p></div>
+    el.innerHTML = `<div class="card"><div class="fila" style="justify-content:space-between"><div><h2>Combinaciones</h2><p class="sub" style="margin:0">Surtido acordado (cada tienda activa × los ítems activos de su canal, como DB 2026 › Combinaciones) contra el <b>Combination Status</b> de Walmart del ${esc(corta(CST.fecha))}/${CST.fecha.slice(0, 4)} (${n0(CST.filas.length)} combinaciones en el reporte).<br>Proveedor 240502-81-<b>0</b> Directas · <b>1</b> CEDI Panisa 1 · <b>2</b> CEDI Panisa 2. <b>Informativo</b>: esta pestaña no cambia nada en las otras apps.</p></div>
       <div class="fila"><label class="btn sec" style="cursor:pointer">Cargar Combination Status…<input type="file" id="cbFile" accept=".xlsx,.xls" hidden></label><button class="btn" id="cbXls">Excel para Walmart</button></div></div>
       <p class="msg" id="cbMsg"></p>
       <div class="kpis" style="margin-top:12px">
-        ${kpi('todas', 'Acordadas', ac.length, n0(TI ? [...TI.values()].filter(tiendaActiva).length : 0) + ' tiendas activas')}
-        ${kpi('ok', 'Correctas', cnt('ok'), pc(ac.length ? cnt('ok') / ac.length : null) + ' del surtido')}
+        ${kpi('todas', 'Acordadas', acu, n0(TI ? [...TI.values()].filter(tiendaActiva).length : 0) + ' tiendas activas')}
+        ${kpi('ok', 'Correctas', cnt('ok'), pc(acu ? cnt('ok') / acu : null) + ' del surtido')}
         ${kpi('pend', 'Por corregir', pend, 'todo lo que no está correcto')}
         ${kpi('falta', 'No existen', cnt('falta'), 'pedir alta')}
         ${kpi('otro', 'Con ítem del otro canal', cnt('otro'), 'la tienda tiene el ítem Directo/CD equivocado')}
         ${kpi('trait', 'Sin trait', cnt('trait'), 'existen pero no se surten')}
         ${kpi('status', 'Status no A', cnt('status'), 'pedir reactivar')}
         ${kpi('seq', 'Proveedor no corresponde', cnt('seq'), 'Directa con CEDI o al revés')}
+        ${kpi('na', 'No aplica', cnt('na'), 'marcadas por formato o tienda')}
       </div>
-      <div class="fila" style="margin:4px 0 10px"><input type="search" id="cbQ" placeholder="Tienda…" value="${esc(F.q)}">${sel('cbCanal', F.canal, 'Todos los canales', opts('canal', ac))}${sel('cbFmt', F.formato, 'Todos los formatos', opts('formato', ac))}${sel('cbClave', F.clave, 'Todas las claves', opts('clave', ac))}<span class="muted">${n0(fil.length)} combinaciones · ${F.cat === 'pend' ? 'por corregir' : F.cat === 'todas' ? 'todas' : CAT[F.cat].t.toLowerCase()}</span></div>
+      <div class="fila" style="margin:4px 0 10px"><input type="search" id="cbQ" placeholder="Tienda…" value="${esc(F.q)}">${sel('cbCanal', F.canal, 'Todos los canales', opts('canal', ac))}${sel('cbFmt', F.formato, 'Todos los formatos', opts('formato', ac))}${sel('cbClave', F.clave, 'Todas las claves', opts('clave', ac))}<span class="muted">${n0(fil.length)} combinaciones · ${F.cat === 'pend' ? 'por corregir' : F.cat === 'todas' ? 'todas (con las que no aplican)' : CAT[F.cat].t.toLowerCase()}</span></div>
       ${tablaHTML('cmbA', cols, fil, { orden: { k: 's', d: 1 }, limite: 500, alto: '520px' })}</div>
+      ${naMatriz(ac)}
+      ${A.tNuevas.length ? `<div class="card"><h2>Tiendas nuevas</h2><p class="sub" style="margin:0 0 10px">Walmart ya tiene combinaciones en estas tiendas y no están en el maestro. El canal sale del proveedor de sus combinaciones (0 Directas, 1/2 CEDI). Nada se agrega solo: «Agregar al maestro» abre la ficha para que completes formato y GLN; al guardarla, la tienda queda en el maestro que usan todas las apps.</p>
+        ${tablaHTML('cmbN', [{ k: 's', t: 'Tienda', v: (r) => r.s, o: (r) => r.s }, { k: 'nombre', t: 'Nombre (Walmart)', v: (r) => esc(r.nombre), o: (r) => r.nombre }, { k: 'canal', t: 'Canal sugerido', v: (r) => `${r.canal} · ${r.tipo}${r.seq !== '0' ? ' · ' + SEQ_TXT[r.seq] : ''}`, o: (r) => r.tipo },
+          { k: 'combos', t: 'Combinaciones', r: 1, v: (r) => n0(r.combos), o: (r) => r.combos }, { k: 'trait', t: 'Con trait', r: 1, v: (r) => n0(r.trait), o: (r) => r.trait }, { k: 'oh', t: 'OH', r: 1, v: (r) => n0(r.oh), o: (r) => r.oh },
+          { k: 'add', t: '', v: (r) => `<button class="btn mini" data-addt="${r.sk}">Agregar al maestro…</button>` }], A.tNuevas, { orden: { k: 's', d: 1 } })}</div>` : ''}
       <div class="card"><h2>Por clave</h2><p class="sub" style="margin:0 0 10px">Con los filtros de canal, formato y tienda de arriba.</p>${tablaHTML('cmbK', colsK, [...porClave.values()], { orden: { k: 'clave', d: 1 } })}</div>
       <div class="card"><h2>Fuera del surtido</h2><p class="sub" style="margin:0 0 10px">Combinaciones que Walmart tiene y que no están en el surtido acordado (ítem del otro canal, ítem dado de baja, tienda inactiva o fuera del maestro). ${n0(fueraF.length)} · ${n0(fueraF.filter((r) => r.tr).length)} con trait.</p>${tablaHTML('cmbF', colsF, fueraF, { orden: { k: 's', d: 1 }, alto: '420px' })}</div>
       <div class="card"><h2>Sin trait con OH</h2><p class="sub" style="margin:0 0 10px">Lista de seguimiento: combinaciones sin trait que todavía tienen inventario en la tienda (${n0(sinF.length)} · ${n0(sinF.reduce((t, r) => t + r.oh, 0))} unidades). Walmart ya no las repone.</p>${tablaHTML('cmbS', colsS, sinF, { orden: { k: 'oh', d: -1 }, alto: '420px' })}</div>`;
@@ -1285,12 +1304,15 @@
     $('#cbFmt').onchange = (e) => { F.formato = e.target.value; pintarComb(); };
     $('#cbClave').onchange = (e) => { F.clave = e.target.value; pintarComb(); };
     el.querySelectorAll('[data-cat]').forEach((b) => { b.onclick = () => { F.cat = b.dataset.cat; pintarComb(); }; });
+    el.querySelectorAll('[data-na]').forEach((b) => { b.onclick = () => { const [st, cb, v] = b.dataset.na.split('|'); const NA = naGet(); const tf = TI.get(st); const porF = !!NA.f[cb + '|' + ((tf && tf.formato) || '')]; if ((v === '1') === porF) delete NA.t[st + '|' + cb]; else NA.t[st + '|' + cb] = +v; naSet(NA); pintarComb(); }; });
+    el.querySelectorAll('[data-naf]').forEach((b) => { b.onclick = () => { const NA = naGet(); const k = b.dataset.naf; if (NA.f[k]) delete NA.f[k]; else NA.f[k] = 1; naSet(NA); pintarComb(); }; });
+    el.querySelectorAll('[data-addt]').forEach((b) => { b.onclick = () => { const n = A.tNuevas.find((x) => x.sk === b.dataset.addt); dlgTienda(null, { s: n.sk, tipo: n.tipo, canal: n.canal, nombre: String(n.nombre || '').toUpperCase(), nota: n.seq !== '0' ? SEQ_TXT[n.seq] : '' }, () => { MEMO.delete('cmbA'); pintarComb(); }); }; });
     wireCombFile();
     $('#cbXls').onclick = () => {
       const fecha = CST.fecha;
       const h = ['STR NBR', 'STR NAME', 'FORMATO', 'CANAL', 'ITEM NBR', 'CLAVE', 'SITUACION', 'ITEM STATUS', 'TRAITED', 'PROVEEDOR ACTUAL', 'PROVEEDOR CORRECTO', 'OH', 'ACCION'];
       const fila = (r) => [r.s, r.nombre, r.formato, r.canal, +r.it, r.clave, CAT[r.cat].t + (r.de ? ` (tiene ${r.de})` : ''), r.st || '------', r.tr == null ? '' : r.tr, r.q !== '' ? '24050281' + r.q : '', r.esperada.length === 1 ? '24050281' + r.esperada : '240502811 / 240502812', r.oh == null ? '' : r.oh, CAT[r.cat].a];
-      const sol = ac.filter((r) => r.cat !== 'ok' && filtro(r)).sort((a, b) => a.s - b.s || a.clave.localeCompare(b.clave));
+      const sol = ac.filter((r) => r.cat !== 'ok' && r.cat !== 'na' && filtro(r)).sort((a, b) => a.s - b.s || a.clave.localeCompare(b.clave));
       const hoja = (aoa, w) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = w.map((x) => ({ wch: x })); ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: aoa[0].length - 1 } }) }; return ws; };
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, hoja([h].concat(sol.map(fila)), [8, 26, 10, 10, 11, 9, 24, 7, 7, 13, 22, 7, 30]), 'Por corregir');
@@ -1298,6 +1320,20 @@
       XLSX.utils.book_append_sheet(wb, hoja([['STR NBR', 'STR NAME', 'FORMATO', 'CANAL', 'ITEM NBR', 'CLAVE', 'SURTIDO', 'PROVEEDOR', 'OH']].concat(sinF.map((r) => [r.s, r.nombre, r.formato, r.canal, +r.it, r.clave, r.acordada ? 'Acordada' : 'Fuera de surtido', r.q !== '' ? '24050281' + r.q : '', r.oh])), [8, 26, 10, 10, 11, 9, 16, 11, 7]), 'Sin trait con OH');
       guardarLibro(wb, `Combinaciones_${fecha}.xlsx`);
     };
+  }
+  /* Matriz clave × formato: qué se surte en cada formato. Cada celda dice cuántas combinaciones del
+     formato están correctas en Walmart, para decidir con datos. */
+  function naMatriz(ac) {
+    const NA = naGet();
+    const fmts = [...new Set(ac.map((r) => r.formato).filter(Boolean))].sort();
+    const cbs = [...new Set(ac.map((r) => r.cb))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+    const st = new Map(); ac.forEach((r) => { const k = r.cb + '|' + r.formato, v = st.get(k) || { tot: 0, ok: 0 }; v.tot++; if (r.st === 'A' && r.tr && !r.de) v.ok++; st.set(k, v); });
+    const exc = Object.keys(NA.t).length;
+    return `<div class="card"><h2>Surtido por formato</h2><p class="sub" style="margin:0 0 10px">Clic en una celda para marcar la clave como <b>No aplica</b> en ese formato (los dos canales). Sólo cambia esta pestaña. El número es cuántas combinaciones del formato tiene Walmart activas y con trait, de las que da la regla.${exc ? ` Además hay ${n0(exc)} excepciones por tienda (botón en la tabla de arriba).` : ''}</p>
+      <div class="tbox"><table class="tb"><thead><tr><th>Clave</th>${fmts.map((f) => `<th class="r">${esc(f)}</th>`).join('')}</tr></thead><tbody>
+      ${cbs.map((cb) => `<tr><td><b>${esc(cb)}</b></td>${fmts.map((f) => { const k = cb + '|' + f, v = st.get(k) || { tot: 0, ok: 0 }, na = !!NA.f[k];
+        return `<td class="r"><button class="btn ${na ? 'sec' : ''} mini" data-naf="${esc(k)}" style="min-width:124px${na ? ';opacity:.75' : ''}" title="${na ? 'Marcada No aplica: clic para que aplique' : 'Aplica: clic para marcar No aplica'}">${na ? 'No aplica' : 'Aplica'} · ${n0(v.ok)}/${n0(v.tot)}</button></td>`; }).join('')}</tr>`).join('')}
+      </tbody></table></div></div>`;
   }
   function wireCombFile() {
     const i = $('#cbFile'); if (!i) return;
