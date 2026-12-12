@@ -133,7 +133,7 @@
     despacho: { nombre: 'Crudo semanal de despacho', corto: 'Semanal despacho', carpeta: 'Semanal despacho', cada: 'semanal', usa: 'Pedidos y Producción (promedios PROM_VD)' },
     diario: { nombre: 'Crudo diario de despachos', corto: 'Despacho diario', carpeta: 'Despachos diarios', cada: 'diario', usa: 'Resumen de Rutas' },
     ohd: { nombre: 'OH diario Walmart (semana en curso)', corto: 'OH diario WM', carpeta: 'Walmart OH diario', cada: 'diario', usa: 'Walmart Análisis (inventario, venta diaria, instock y promedios)' },
-    oh: { nombre: 'OH Semana Ant (venta Walmart)', corto: 'Venta Walmart', carpeta: 'Walmart venta', cada: 'semanal', usa: 'Devoluciones contra venta' },
+    oh: { nombre: 'OH semanal Walmart (Inv Semana Anterior: OH y venta)', corto: 'OH semanal WM', carpeta: 'Walmart venta', cada: 'semanal', usa: 'Devoluciones contra venta' },
     ocent: { nombre: 'OC y Entregas Walmart (unidades ordenadas y recibidas, semana anterior)', corto: 'OC y Entregas WM', carpeta: 'Walmart OC y entregas', cada: 'semanal', usa: 'DB Walmart' },
     dev: { nombre: 'Devoluciones Walmart', corto: 'Devoluciones WM', carpeta: 'Devoluciones Walmart', cada: 'semanal', usa: 'Devoluciones contra venta' },
     rtl: { nombre: 'RTL / DSS de Walmart (inventario)', corto: 'RTL Walmart', carpeta: 'Walmart RTL', cada: 'diario', usa: 'Desviaciones (inventario, quiebres y OC manuales)', pref: 'RTL' },
@@ -730,7 +730,7 @@
     if (w === 6) {
       out.push({ id: 'bodega', nombre: 'Crudo semanal de bodega (al ' + corta(ayer) + ')', ok: hay((x) => x.t === 'bodega' && x.h >= ayer) });
       out.push({ id: 'despacho', nombre: 'Crudo semanal de despacho (al ' + corta(ayer) + ')', ok: hay((x) => x.t === 'despacho' && x.h >= ayer) });
-      out.push({ id: 'oh', nombre: 'OH Semana Ant (venta Walmart)', ok: hay((x) => x.t === 'oh' && x.h >= ayer) });
+      out.push({ id: 'oh', nombre: 'OH semanal Walmart (Inv Semana Anterior)', ok: hay((x) => x.t === 'oh' && x.h >= ayer) });
       out.push({ id: 'dev', nombre: 'Devoluciones Walmart (Dev SMWM)', ok: hay((x) => x.t === 'dev' && x.h >= ayer) });
       out.push({ id: 'ocent', nombre: 'OC y Entregas Walmart (semana anterior)', ok: hay((x) => x.t === 'ocent' && x.h >= ayer) });
     }
