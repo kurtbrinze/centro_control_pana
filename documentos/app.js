@@ -141,6 +141,7 @@
     instock: { nombre: 'Instock 35 días', corto: 'Instock 35 días', carpeta: 'Walmart Instock', cada: null, usa: 'Desviaciones (demanda de respaldo)', pref: 'Instock' },
     ocd: { nombre: 'OC Walmart a tiendas (PDF)', corto: 'OC Walmart D', carpeta: 'OC Walmart D', cada: 'diario', usa: 'Resumen de Rutas (Fill Rate) y Desviaciones (análisis de OC)' },
     occd: { nombre: 'OC Walmart a CEDI (PDF)', corto: 'OC Walmart CD', carpeta: 'OC Walmart CD', cada: null, usa: 'Entregas a CEDI (Ingreso de pedidos) y Desviaciones' },
+    cst: { nombre: 'Combination Status Walmart (Item Status, trait y proveedor por tienda)', corto: 'Combination Status WM', carpeta: 'Walmart Item Status', cada: null, usa: 'Walmart Análisis › Combinaciones (surtido acordado)', pref: 'CombStatus' },
     items: { nombre: 'Tabla Item NBR (Walmart → clave)', corto: 'Tabla Item NBR', carpeta: 'Tablas', cada: null, usa: 'Documentos, Desviaciones' },
     promo: { nombre: 'Crudo Promotoría Walmart (Retail Link, mensual)', corto: 'Promotoría crudo', carpeta: 'Promotoria Eficiente/Reportes', cada: 'mensual', usa: 'Walmart Análisis › Promotoría' },
     fpromo: { nombre: 'Facturas Promotoría Walmart (PDF, 2 al mes)', corto: 'Factura Promotoría', carpeta: 'Promotoria Eficiente/Reportes', cada: 'mensual', usa: 'Walmart Análisis › Promotoría' },
@@ -177,6 +178,14 @@
       const hi = filaEnc(['storenbr']);
       const lineas = hi >= 0 ? filas.slice(hi + 1).filter((r) => r && r.some((c) => c != null)).length : 0;
       return { file, tipo: rl, desde: d, hasta: d, lineas, periodo: (pedido ? 'Pedido ' : 'Archivo del ') + corta(d), ruta: `${TIPOS[rl].carpeta}/${TIPOS[rl].pref}_${d}.xlsx` };
+    }
+    /* «PANISA Combination Status»: qué combinaciones tiene Walmart (Item Status, trait, proveedor). */
+    if (/Combination Status/i.test(arriba) || filaEnc(['storenbr', 'itemnbr', 'itemstatus', 'vendorsequencenbr', 'createdate']) >= 0) {
+      const f = pedido ? new Date(+pedido[1], +pedido[2] - 1, +pedido[3], 12) : new Date(file.lastModified);
+      const d = iso(new Date(f.getFullYear(), f.getMonth(), f.getDate(), 12));
+      const hi = filaEnc(['storenbr', 'itemnbr']);
+      const lineas = hi >= 0 ? filas.slice(hi + 1).filter((r) => r && r[1] != null && r[3] != null).length : 0;
+      return { file, tipo: 'cst', desde: d, hasta: d, lineas, periodo: (pedido ? 'Pedido ' : 'Archivo del ') + corta(d), ruta: `${TIPOS.cst.carpeta}/CombStatus_${d}.xlsx` };
     }
     if (/Devoluciones/i.test(arriba) || filaEnc(['storenbr', 'itemnbr', 'devtotal']) >= 0) {
       return walmart('dev', file, filas, pedido, filaEnc(['storenbr', 'itemnbr']));

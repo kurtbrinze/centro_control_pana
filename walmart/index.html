@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.36';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.37';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Walmart Análisis · Centro de Control</title>
@@ -138,6 +138,7 @@ label.f{display:inline-flex;gap:6px;align-items:center;color:var(--tx2);font-siz
     <button role="tab" data-v="devol" aria-selected="false">Devoluciones</button>
     <button role="tab" data-v="promo" aria-selected="false">Promotoría</button>
     <button role="tab" data-v="tiendas" aria-selected="false">Tiendas</button>
+    <button role="tab" data-v="comb" aria-selected="false">Combinaciones</button>
     <button role="tab" data-v="exportar" aria-selected="false">Exportar Excel</button>
     <button role="tab" data-v="base" aria-selected="false">Base de datos</button>
   </div>
@@ -151,6 +152,7 @@ label.f{display:inline-flex;gap:6px;align-items:center;color:var(--tx2);font-siz
   <section id="v-devol" class="oculto"></section>
   <section id="v-promo" class="oculto"></section>
   <section id="v-tiendas" class="oculto"></section>
+  <section id="v-comb" class="oculto"></section>
   <section id="v-exportar" class="oculto"></section>
   <section id="v-base" class="oculto"></section>
 </div>

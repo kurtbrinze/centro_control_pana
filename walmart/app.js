@@ -277,8 +277,9 @@
     await juntar('Walmart OH diario', /^OH_(\d{4}-\d{2}-\d{2})\.xlsx$/i, 'oh', true);
     await juntar('Walmart venta', /^OH_WM(\d{6})\.xlsx$/i, 'sem', false);
     await juntar('Devoluciones Walmart', /^Dev_SMWM_(\d{6})\.xlsx$/i, 'dev', false);
+    await juntar('Walmart Item Status', /^CombStatus_(\d{4}-\d{2}-\d{2})\.xlsx$/i, 'cst', false);
     /* Primero los OH diarios en orden; luego el cierre de cada semana (manda en la venta) y las devoluciones. */
-    const pri = { oh: 0, sem: 1, dev: 2 };
+    const pri = { oh: 0, sem: 1, dev: 2, cst: 3 };
     lista.sort((a, b) => pri[a.tipo] - pri[b.tipo] || a.id.localeCompare(b.id));
     if (!lista.length) { msg.textContent = 'La base ya está al día con los crudos de la carpeta.'; pintarTodo(); return; }
     const res = [];
@@ -304,6 +305,10 @@
             const g = DIAS.get(vie); if (g) { await guardarDias([{ ...g, deSemana: true }]); }
             res.push(`${corta(vie)}: OH al cierre tomado del «Inv Semana Anterior» (${n0(r.combos)} combinaciones${r.repetido ? ` · Walmart repitió el OH en ${pc(r.repetido)}: se recalculó` : ''})`);
           }
+        } else if (x.tipo === 'cst') {
+          const filasC = leerCombStatus(buf);
+          const ok = await guardarCST(x.id, x.n, filasC);
+          res.push(ok ? `Combination Status del ${corta(x.id)}: ${n0(filasC.length)} combinaciones (pestaña Combinaciones)` : `${x.n}: hay uno más reciente, no se tomó`);
         } else {
           const n = await procesarDev(x.id, x.n, leerDev(buf));
           res.push(`Semana ${x.id}: ${n0(n)} líneas de devoluciones`);
@@ -1130,6 +1135,184 @@
     };
   }
 
+
+  /* ---------- Combinaciones: surtido acordado contra el «Combination Status» de Walmart ----------
+     Surtido acordado (la regla de DB 2026 › Combinaciones): cada tienda activa del maestro × cada ítem
+     activo de su canal (Item NBR). El reporte «PANISA Combination Status» de Retail Link dice qué
+     combinaciones existen en Walmart: Item Status, Traited/Valid, OH y el proveedor
+     240502-81-<secuencia> (0 Directas · 1 CEDI Panisa 1 · 2 CEDI Panisa 2).
+     Llega de Documentos a Crudos/Walmart Item Status/CombStatus_<día>.xlsx o se carga aquí. */
+  const CAT = {
+    falta: { t: 'No existe', a: 'Pedir alta', c: 'neg' },
+    otro: { t: 'Con ítem del otro canal', a: 'Pedir alta con el ítem del canal', c: 'neg' },
+    status: { t: 'Item Status no A', a: 'Pedir reactivar', c: 'neg' },
+    trait: { t: 'Sin trait', a: 'Pedir activar trait', c: 'cero' },
+    seq: { t: 'Proveedor no corresponde', a: 'Corregir secuencia del proveedor', c: 'cero' },
+    ok: { t: 'Correcta', a: '', c: 'pos' },
+  };
+  const SEQ_TXT = { 0: 'Directas', 1: 'CEDI Panisa 1', 2: 'CEDI Panisa 2' };
+  const provTxt = (q) => (q == null || q === '' ? '—' : `240502-81-${q}`);
+  let CST = null; // { fecha, archivo, m: { 's|it': {...} } }
+  async function cargarCST() { if (CST) return CST; const g = await metaGet('combStatus').catch(() => null); CST = g || { fecha: '', archivo: '', filas: [] }; CST.m = new Map(CST.filas.map((r) => [r.s + '|' + r.it, r])); return CST; }
+  function leerCombStatus(buf) {
+    const wb = XLSX.read(buf, { type: 'array', dense: true });
+    const filas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
+    const hi = filas.findIndex((f, i) => i < 40 && f && ['storenbr', 'itemnbr', 'itemstatus', 'vendorsequencenbr'].every((k) => f.map(norm).includes(k)));
+    if (hi < 0) throw new Error('No es el reporte Combination Status (faltan Store Nbr, Item Nbr, Item Status o Vendor Sequence Nbr).');
+    const e = filas[hi].map(norm), ix = (n) => e.indexOf(n), num = (v) => (v == null || v === '' ? null : +v);
+    const c = { s: ix('storenbr'), sn: ix('storename'), i: ix('itemnbr'), d: ix('itemdesc1'), cr: ix('createdate'), ef: ix('effectivedate'), st: ix('itemstatus'), tr: ix('currtraitedstoreitemcomb'), va: ix('currvalidstoreitemcomb'), ty: ix('itemtype'), oh: ix('currstronhandqty'), q: ix('vendorsequencenbr') };
+    const txt = (f, j) => (j < 0 || f[j] == null ? '' : String(f[j]).trim());
+    const out = [];
+    for (let r = hi + 1; r < filas.length; r++) {
+      const f = filas[r]; if (!f || f[c.s] == null || f[c.i] == null) continue;
+      const s = String(f[c.s]).replace(/\.0+$/, ''), it = String(f[c.i]).replace(/\.0+$/, ''); if (!/^\d+$/.test(s)) continue;
+      out.push({ s, it, sn: txt(f, c.sn), d: txt(f, c.d), cr: txt(f, c.cr), ef: txt(f, c.ef), st: txt(f, c.st).toUpperCase(), tr: c.tr < 0 ? null : num(f[c.tr]), va: c.va < 0 ? null : num(f[c.va]), ty: txt(f, c.ty).replace(/\.0+$/, ''), oh: c.oh < 0 ? null : num(f[c.oh]), q: txt(f, c.q).replace(/\.0+$/, '') });
+    }
+    if (!out.length) throw new Error('El reporte no trae combinaciones.');
+    return out;
+  }
+  async function guardarCST(fecha, archivo, filas) {
+    await cargarCST();
+    if (CST.fecha && fecha < CST.fecha) return false;
+    CST = { fecha, archivo, filas }; await metaSet('combStatus', { fecha, archivo, filas });
+    CST.m = new Map(filas.map((r) => [r.s + '|' + r.it, r])); MEMO.delete('cmbA');
+    await guardarStatus(fecha, 'Combination Status ' + archivo, filas.map((r) => ({ s: r.s, it: r.it, st: r.st, tr: r.tr, va: r.va, ty: r.ty }))).catch(() => {});
+    return true;
+  }
+  /* Secuencia de CEDI de la tienda: la que más usan sus combinaciones CrossDock en el reporte. */
+  function seqTienda(s) {
+    const n = { 1: 0, 2: 0 };
+    for (const r of CST.filas) if (r.s === s && (r.q === '1' || r.q === '2')) n[r.q]++;
+    return n[1] || n[2] ? (n[2] > n[1] ? '2' : '1') : '';
+  }
+  function combAnalisis() { return memo('cmbA', combAnalisisCalc); }
+  function combAnalisisCalc() {
+    const m = CST.m, usadas = new Set(), acordadas = [];
+    const seqCache = new Map(), sqT = (s) => { if (!seqCache.has(s)) seqCache.set(s, seqTienda(s)); return seqCache.get(s); };
+    const its = items().filter((x) => x.activo !== false);
+    for (const [s, t] of TI) {
+      if (!tiendaActiva(t)) continue;
+      const tipo = String(t.tipo || (/cross/i.test(t.canal) ? 33 : 37)), cd = tipo === '33';
+      its.filter((x) => x.tipo === tipo).forEach((x) => {
+        const base = { k: s + '|' + x.item, s: +s, sk: s, it: x.item, nombre: t.nombre || '', formato: t.formato || '', canal: t.canal || '', tipo: +tipo, clave: claveVis(x.item) };
+        let r = m.get(s + '|' + x.item), de = '';
+        if (!r) { const otro = CONTRA.get(x.clave + '|' + (cd ? '37' : '33')); const o = otro && m.get(s + '|' + otro); if (o) { r = o; de = otro; } }
+        if (r) usadas.add(r.s + '|' + r.it);
+        const esperada = cd ? ((r && (r.q === '1' || r.q === '2') ? r.q : sqT(s)) || '1/2') : '0';
+        let cat;
+        if (!r) cat = 'falta';
+        else if (de) cat = 'otro';
+        else if (r.st !== 'A') cat = 'status';
+        else if (r.tr === 0 || r.va === 0) cat = 'trait';
+        else if (cd ? !(r.q === '1' || r.q === '2') : r.q !== '0') cat = 'seq';
+        else cat = 'ok';
+        const seqMal = !!r && (cd ? !(r.q === '1' || r.q === '2') : r.q !== '0');
+        acordadas.push({ ...base, cat, de, st: r ? r.st : '', tr: r ? r.tr : null, oh: r ? r.oh : null, q: r ? r.q : '', esperada, seqMal, ef: r ? r.ef : '' });
+      });
+    }
+    const fuera = [];
+    for (const r of CST.filas) {
+      if (usadas.has(r.s + '|' + r.it)) continue;
+      const t = TI.get(r.s), x = IT.get(r.it);
+      const motivo = !t ? 'Tienda fuera del maestro' : !tiendaActiva(t) ? 'Tienda inactiva' : !x ? 'Ítem fuera de Item NBR' : x.activo === false ? 'Ítem dado de baja' : 'Ítem de otro canal';
+      fuera.push({ k: r.s + '|' + r.it, s: +r.s, sk: r.s, it: r.it, nombre: t ? t.nombre || '' : r.sn, formato: t ? t.formato || '' : '', canal: t ? t.canal || '' : '', clave: x ? claveVis(r.it) : r.d, st: r.st, tr: r.tr, oh: r.oh, q: r.q, motivo });
+    }
+    const sinTraitOH = CST.filas.filter((r) => (r.tr === 0 || r.va === 0) && r.oh > 0).map((r) => {
+      const t = TI.get(r.s), x = IT.get(r.it), a = acordadas.find((z) => z.sk === r.s && (z.it === r.it || z.de === r.it));
+      return { k: r.s + '|' + r.it, s: +r.s, sk: r.s, it: r.it, nombre: t ? t.nombre || '' : r.sn, formato: t ? t.formato || '' : '', canal: t ? t.canal || '' : '', clave: x ? claveVis(r.it) : r.d, oh: r.oh, q: r.q, acordada: !!a && !a.de };
+    });
+    return { acordadas, fuera, sinTraitOH };
+  }
+  async function pintarComb() {
+    await cargarCST();
+    const el = $('#v-comb'); const F = UI.fc || (UI.fc = { cat: 'pend', canal: '', formato: '', clave: '', q: '' });
+    if (!CST.filas.length) {
+      el.innerHTML = `<div class="card"><h2>Combinaciones</h2><p class="sub">Todavía no hay un reporte <b>PANISA Combination Status</b>. Súbelo en Documentos (se guarda en Crudos › Walmart Item Status) y pulsa «Actualizar» en Base de datos, o cárgalo aquí.</p>
+        <label class="btn" style="cursor:pointer">Cargar Combination Status…<input type="file" id="cbFile" accept=".xlsx,.xls" hidden></label><p class="msg" id="cbMsg"></p></div>`;
+      wireCombFile(); return;
+    }
+    const A = combAnalisis(), ac = A.acordadas;
+    const cnt = (c) => ac.filter((r) => r.cat === c).length, pend = ac.filter((r) => r.cat !== 'ok').length;
+    const filtro = (r) => (!F.canal || r.canal === F.canal) && (!F.formato || r.formato === F.formato) && (!F.clave || r.clave === F.clave) && (!F.q || (r.s + ' ' + r.nombre).toLowerCase().includes(F.q.toLowerCase()));
+    const fil = ac.filter((r) => (F.cat === 'todas' || (F.cat === 'pend' ? r.cat !== 'ok' : r.cat === F.cat)) && filtro(r));
+    const opts = (k, l) => [...new Set(l.map((r) => r[k]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true }));
+    const sel = (id, v, l, ops) => `<select id="${id}"><option value="">${l}</option>${ops.map((x) => `<option${String(x) === String(v) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
+    const kpi = (cat, t, n, s) => `<button class="kpi kpiBtn" data-cat="${cat}" style="${F.cat === cat ? 'border-color:var(--tx3,#888)' : ''}"><small>${t}</small><b class="${CAT[cat] ? CAT[cat].c : ''}">${n0(n)}</b><span>${s}</span></button>`;
+    const trTxt = (r) => (r.tr == null ? '—' : r.tr ? 'Sí' : '<span class="cero">No</span>');
+    const cols = [...STD,
+      { k: 'cat', t: 'Situación', v: (r) => `<span class="${CAT[r.cat].c}">${CAT[r.cat].t}</span>${r.de ? ` <span class="muted">(${esc(claveVis(r.de))} · ${r.de})</span>` : ''}`, o: (r) => Object.keys(CAT).indexOf(r.cat) },
+      { k: 'st', t: 'Item Status', v: (r) => (r.st ? esc(r.st) : '<span class="muted">------</span>'), o: (r) => r.st || '~' },
+      { k: 'tr', t: 'Trait', v: trTxt, o: (r) => (r.tr == null ? 2 : r.tr) },
+      { k: 'q', t: 'Proveedor', v: (r) => (r.q !== '' ? `<span class="${r.seqMal ? 'cero' : ''}" title="${esc(SEQ_TXT[r.q] || '')}">${provTxt(r.q)}</span>` : '<span class="muted">—</span>'), o: (r) => r.q },
+      { k: 'esp', t: 'Debe ser', v: (r) => `<span title="${esc(SEQ_TXT[r.esperada] || 'CEDI Panisa 1 o 2')}">${provTxt(r.esperada)}</span>`, o: (r) => r.esperada },
+      { k: 'oh', t: 'OH', r: 1, v: (r) => (r.oh == null ? '—' : n0(r.oh)), o: (r) => (r.oh == null ? -1e9 : r.oh) },
+      { k: 'acc', t: 'Acción', v: (r) => esc(CAT[r.cat].a), o: (r) => CAT[r.cat].a }];
+    /* Resumen por clave: cuántas tiendas acordadas y cómo están. */
+    const porClave = new Map();
+    ac.filter(filtro).forEach((r) => { const p = porClave.get(r.clave) || { clave: r.clave, tot: 0, falta: 0, otro: 0, status: 0, trait: 0, seq: 0, ok: 0 }; p.tot++; p[r.cat]++; porClave.set(r.clave, p); });
+    const nz = (v, c) => (v ? `<span class="${c}">${n0(v)}</span>` : '<span class="muted">0</span>');
+    const colsK = [{ k: 'clave', t: 'Clave', v: (r) => `<b>${esc(r.clave)}</b>`, o: (r) => r.clave }, { k: 'tot', t: 'Acordadas', r: 1, v: (r) => n0(r.tot), o: (r) => r.tot },
+      { k: 'ok', t: 'Correctas', r: 1, v: (r) => nz(r.ok, 'pos'), o: (r) => r.ok }, { k: 'pc', t: '% correctas', r: 1, v: (r) => pc(r.ok / r.tot), o: (r) => r.ok / r.tot },
+      ...['falta', 'otro', 'status', 'trait', 'seq'].map((c) => ({ k: c, t: CAT[c].t, r: 1, v: (r) => nz(r[c], CAT[c].c), o: (r) => r[c] }))];
+    const colsF = [...STD, { k: 'motivo', t: 'Por qué está fuera', v: (r) => esc(r.motivo), o: (r) => r.motivo }, { k: 'st', t: 'Item Status', v: (r) => esc(r.st), o: (r) => r.st },
+      { k: 'tr', t: 'Trait', v: trTxt, o: (r) => (r.tr == null ? 2 : r.tr) }, { k: 'q', t: 'Proveedor', v: (r) => provTxt(r.q), o: (r) => r.q }, { k: 'oh', t: 'OH', r: 1, v: (r) => (r.oh == null ? '—' : n0(r.oh)), o: (r) => (r.oh == null ? -1e9 : r.oh) },
+      { k: 'acc', t: 'Acción', v: (r) => (r.tr ? 'Pedir baja' : '<span class="muted">Sin trait: no se surte</span>'), o: (r) => (r.tr ? 0 : 1) }];
+    const colsS = [...STD, { k: 'acordada', t: 'Surtido', v: (r) => (r.acordada ? 'Acordada' : '<span class="cero">Fuera de surtido</span>'), o: (r) => (r.acordada ? 0 : 1) }, { k: 'q', t: 'Proveedor', v: (r) => provTxt(r.q), o: (r) => r.q }, { k: 'oh', t: 'OH', r: 1, v: (r) => n0(r.oh), o: (r) => r.oh },
+      { k: 'acc', t: 'Seguimiento', v: (r) => (r.acordada ? 'Pedir activar trait antes de que se agote' : 'Producto que ya no se repone: vigilar devolución'), o: (r) => (r.acordada ? 0 : 1) }];
+    const fueraF = A.fuera.filter(filtro), sinF = A.sinTraitOH.filter(filtro);
+    el.innerHTML = `<div class="card"><div class="fila" style="justify-content:space-between"><div><h2>Combinaciones</h2><p class="sub" style="margin:0">Surtido acordado (cada tienda activa × los ítems activos de su canal, como DB 2026 › Combinaciones) contra el <b>Combination Status</b> de Walmart del ${esc(corta(CST.fecha))}/${CST.fecha.slice(0, 4)} (${n0(CST.filas.length)} combinaciones en el reporte).<br>Proveedor 240502-81-<b>0</b> Directas · <b>1</b> CEDI Panisa 1 · <b>2</b> CEDI Panisa 2.</p></div>
+      <div class="fila"><label class="btn sec" style="cursor:pointer">Cargar Combination Status…<input type="file" id="cbFile" accept=".xlsx,.xls" hidden></label><button class="btn" id="cbXls">Excel para Walmart</button></div></div>
+      <p class="msg" id="cbMsg"></p>
+      <div class="kpis" style="margin-top:12px">
+        ${kpi('todas', 'Acordadas', ac.length, n0(TI ? [...TI.values()].filter(tiendaActiva).length : 0) + ' tiendas activas')}
+        ${kpi('ok', 'Correctas', cnt('ok'), pc(ac.length ? cnt('ok') / ac.length : null) + ' del surtido')}
+        ${kpi('pend', 'Por corregir', pend, 'todo lo que no está correcto')}
+        ${kpi('falta', 'No existen', cnt('falta'), 'pedir alta')}
+        ${kpi('otro', 'Con ítem del otro canal', cnt('otro'), 'la tienda tiene el ítem Directo/CD equivocado')}
+        ${kpi('trait', 'Sin trait', cnt('trait'), 'existen pero no se surten')}
+        ${kpi('status', 'Status no A', cnt('status'), 'pedir reactivar')}
+        ${kpi('seq', 'Proveedor no corresponde', cnt('seq'), 'Directa con CEDI o al revés')}
+      </div>
+      <div class="fila" style="margin:4px 0 10px"><input type="search" id="cbQ" placeholder="Tienda…" value="${esc(F.q)}">${sel('cbCanal', F.canal, 'Todos los canales', opts('canal', ac))}${sel('cbFmt', F.formato, 'Todos los formatos', opts('formato', ac))}${sel('cbClave', F.clave, 'Todas las claves', opts('clave', ac))}<span class="muted">${n0(fil.length)} combinaciones · ${F.cat === 'pend' ? 'por corregir' : F.cat === 'todas' ? 'todas' : CAT[F.cat].t.toLowerCase()}</span></div>
+      ${tablaHTML('cmbA', cols, fil, { orden: { k: 's', d: 1 }, limite: 500, alto: '520px' })}</div>
+      <div class="card"><h2>Por clave</h2><p class="sub" style="margin:0 0 10px">Con los filtros de canal, formato y tienda de arriba.</p>${tablaHTML('cmbK', colsK, [...porClave.values()], { orden: { k: 'clave', d: 1 } })}</div>
+      <div class="card"><h2>Fuera del surtido</h2><p class="sub" style="margin:0 0 10px">Combinaciones que Walmart tiene y que no están en el surtido acordado (ítem del otro canal, ítem dado de baja, tienda inactiva o fuera del maestro). ${n0(fueraF.length)} · ${n0(fueraF.filter((r) => r.tr).length)} con trait.</p>${tablaHTML('cmbF', colsF, fueraF, { orden: { k: 's', d: 1 }, alto: '420px' })}</div>
+      <div class="card"><h2>Sin trait con OH</h2><p class="sub" style="margin:0 0 10px">Lista de seguimiento: combinaciones sin trait que todavía tienen inventario en la tienda (${n0(sinF.length)} · ${n0(sinF.reduce((t, r) => t + r.oh, 0))} unidades). Walmart ya no las repone.</p>${tablaHTML('cmbS', colsS, sinF, { orden: { k: 'oh', d: -1 }, alto: '420px' })}</div>`;
+    wireTablas(el, pintarComb);
+    const re = () => { clearTimeout(re.t); re.t = setTimeout(() => { pintarComb().then(() => { const i = $('#cbQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 250); };
+    $('#cbQ').oninput = (e) => { F.q = e.target.value; re(); };
+    $('#cbCanal').onchange = (e) => { F.canal = e.target.value; pintarComb(); };
+    $('#cbFmt').onchange = (e) => { F.formato = e.target.value; pintarComb(); };
+    $('#cbClave').onchange = (e) => { F.clave = e.target.value; pintarComb(); };
+    el.querySelectorAll('[data-cat]').forEach((b) => { b.onclick = () => { F.cat = b.dataset.cat; pintarComb(); }; });
+    wireCombFile();
+    $('#cbXls').onclick = () => {
+      const fecha = CST.fecha;
+      const h = ['STR NBR', 'STR NAME', 'FORMATO', 'CANAL', 'ITEM NBR', 'CLAVE', 'SITUACION', 'ITEM STATUS', 'TRAITED', 'PROVEEDOR ACTUAL', 'PROVEEDOR CORRECTO', 'OH', 'ACCION'];
+      const fila = (r) => [r.s, r.nombre, r.formato, r.canal, +r.it, r.clave, CAT[r.cat].t + (r.de ? ` (tiene ${r.de})` : ''), r.st || '------', r.tr == null ? '' : r.tr, r.q !== '' ? '24050281' + r.q : '', r.esperada.length === 1 ? '24050281' + r.esperada : '240502811 / 240502812', r.oh == null ? '' : r.oh, CAT[r.cat].a];
+      const sol = ac.filter((r) => r.cat !== 'ok' && filtro(r)).sort((a, b) => a.s - b.s || a.clave.localeCompare(b.clave));
+      const hoja = (aoa, w) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = w.map((x) => ({ wch: x })); ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: aoa[0].length - 1 } }) }; return ws; };
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, hoja([h].concat(sol.map(fila)), [8, 26, 10, 10, 11, 9, 24, 7, 7, 13, 22, 7, 30]), 'Por corregir');
+      XLSX.utils.book_append_sheet(wb, hoja([['STR NBR', 'STR NAME', 'FORMATO', 'CANAL', 'ITEM NBR', 'CLAVE', 'MOTIVO', 'ITEM STATUS', 'TRAITED', 'PROVEEDOR', 'OH', 'ACCION']].concat(fueraF.map((r) => [r.s, r.nombre, r.formato, r.canal, +r.it, r.clave, r.motivo, r.st, r.tr == null ? '' : r.tr, r.q !== '' ? '24050281' + r.q : '', r.oh == null ? '' : r.oh, r.tr ? 'Pedir baja' : ''])), [8, 26, 10, 10, 11, 9, 24, 7, 7, 11, 7, 12]), 'Fuera de surtido');
+      XLSX.utils.book_append_sheet(wb, hoja([['STR NBR', 'STR NAME', 'FORMATO', 'CANAL', 'ITEM NBR', 'CLAVE', 'SURTIDO', 'PROVEEDOR', 'OH']].concat(sinF.map((r) => [r.s, r.nombre, r.formato, r.canal, +r.it, r.clave, r.acordada ? 'Acordada' : 'Fuera de surtido', r.q !== '' ? '24050281' + r.q : '', r.oh])), [8, 26, 10, 10, 11, 9, 16, 11, 7]), 'Sin trait con OH');
+      guardarLibro(wb, `Combinaciones_${fecha}.xlsx`);
+    };
+  }
+  function wireCombFile() {
+    const i = $('#cbFile'); if (!i) return;
+    i.onchange = async (e) => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      const m = $('#cbMsg');
+      try {
+        const buf = await f.arrayBuffer(), filas = leerCombStatus(buf);
+        const fecha = pedidoDe(buf) || iso(new Date(f.lastModified));
+        CST = null; await cargarCST(); CST.fecha = ''; await guardarCST(fecha, f.name, filas);
+        await pintarComb(); const m2 = $('#cbMsg'); if (m2) m2.textContent = `Combination Status cargado: ${n0(filas.length)} combinaciones (${corta(fecha)}).`;
+      } catch (err) { m.className = 'msg err'; m.textContent = 'No se pudo leer: ' + (err.message || err); }
+    };
+  }
+
   /* ---------- Fase 3: Excel con las plantillas de Kurt (carpeta DataBase\Plantillas IA) ---------- */
   const PLANT = { prom: 'Promedio Venta.xlsx', ip: 'IP Diario Anual.xlsx', db: 'DB.xlsx' };
   async function carpetaPlantillas(pedir) {
@@ -1316,7 +1499,7 @@
     if (publicarInsight.ver !== VER && conOH().length) { publicarInsight.ver = VER; setTimeout(publicarInsight, 0); }
     if (soloSiCambio && PINT[UI.vista] === clave && UI.vista !== 'base' && UI.vista !== 'promo' && UI.vista !== 'fill') return;
     PINT[UI.vista] = clave;
-    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase, tiendas: pintarTiendas, devol: pintarDevol, desv: pintarDesv, promo: pintarPromo, reportes: pintarReportes, fill: pintarFill })[UI.vista]();
+    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase, tiendas: pintarTiendas, comb: pintarComb, devol: pintarDevol, desv: pintarDesv, promo: pintarPromo, reportes: pintarReportes, fill: pintarFill })[UI.vista]();
   }
   document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
     UI.vista = b.dataset.v;
