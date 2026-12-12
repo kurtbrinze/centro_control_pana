@@ -498,6 +498,16 @@ async function leerOC(bytes) {
     return { clase: cds.length && ocs.length ? 'MIX' : cds.length ? 'CD' : 'D', ocs, cds, formato: 'ingles' };
   }
   const txt = lines.join('\n');
+  /* OC a tienda (tipo 0037, Ship To «SUPERCENTER n») que el lector propio sí decodifica: se leen con el
+     formato en inglés, igual que las del PDF unido; si no, caían como OC a CEDI sin número. */
+  if (/Order Type\s*0037/.test(txt) && !/Fecha De Cancelacion/.test(txt)) {
+    const pl = await lineasPdfjs(bytes);
+    const todas = ocsIngles(pl).filter((o) => o.cancel);
+    if (todas.length) {
+      const ocs = todas.filter((o) => !esCD(o)), cds = todas.filter(esCD).map(aCD);
+      return { clase: cds.length && ocs.length ? 'MIX' : cds.length ? 'CD' : 'D', ocs, cds, formato: 'ingles' };
+    }
+  }
   if (/Fecha De Cancelacion/.test(txt) && /Purchase Order Number/.test(txt)) {
     const ocs = ocsTienda(lines);
     return { clase: 'D', ocs, cds: [], lineasPdf: lines.length };
