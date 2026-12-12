@@ -531,7 +531,7 @@
     const msg = { set textContent(v) { UI.msgSem = v; const e = $('#semMsg'); if (e) e.textContent = v; } };
     msg.textContent = 'Calculando el Fill Rate…';
     const crudos = await carpetaCrudos(pedir);
-    const fin = conOH().pop() || iso(new Date()), ini = sumarIso(fin, -7 * 26);
+    const fin = conOH().slice(-1)[0] || iso(new Date()), ini = sumarIso(fin, -7 * 26);
     const cd = await frCD(pedir, msg);
     const dir = crudos ? await frDirecto(crudos, ini, fin) : [];
     await metaSet('fr', { cd: cd.ocs || [], cdError: cd.error || '', dir, calculado: new Date().toISOString() });
@@ -697,7 +697,7 @@
   function pintarSemanal() {
     const el = $('#v-semanal'), sems = semanasConVenta();
     if (!sems.length) { el.innerHTML = '<div class="card"><p class="sub">Sin venta en la base todavía.</p></div>'; return; }
-    const completas = sems.filter((w) => rangoWM(w).hasta <= (conOH().pop() || ''));
+    const ultOH = conOH().slice(-1)[0] || ''; const completas = sems.filter((w) => rangoWM(w).hasta <= ultOH);
     if (!UI.sem || !sems.includes(UI.sem)) {
       // Por defecto: la semana WM anterior a la actual (hoy − 7 días); si no hay venta de esa semana, la más reciente antes de ella.
       const ant = semWM(new Date(Date.now() - 7 * DIA)), previas = sems.filter((w) => w <= ant);
