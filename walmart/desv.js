@@ -318,6 +318,14 @@ window.DesvWM = function (api) {
     cont.innerHTML = '<div class="dvx">' + V() + '</div>';
     if (S.vista === 'detalle') drawChart();
   }
+  /* Redibuja dejando la página y las tablas con scroll donde estaban. */
+  async function pintarQuieto(root) {
+    const y = window.scrollY, cajas = Array.from(root.querySelectorAll('*')).filter((x) => x.scrollTop > 0).map((x) => [x.className, x.scrollTop]);
+    await pintar();
+    const nuevas = Array.from(root.querySelectorAll('*'));
+    cajas.forEach(([cl, st]) => { const x = nuevas.find((n) => n.className === cl && n.scrollHeight > n.clientHeight); if (x) x.scrollTop = st; });
+    window.scrollTo(0, y);
+  }
   function enlazar(root) {
     root.addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('[data-msel]')) S.motOpen = e.target.open; }, true);
     document.addEventListener('click', (e) => { if (!e.target.isConnected) return; const d = root.querySelector('[data-msel][open]'); if (d && !d.contains(e.target)) { d.open = false; S.motOpen = false; } });
@@ -413,6 +421,23 @@ window.DesvWM = function (api) {
       }
       if (t.dataset.fcIncl) { (S.fcEdits[t.dataset.fcIncl] || (S.fcEdits[t.dataset.fcIncl] = {})).incl = t.checked; save(); pintar(); return; }
       if (t.dataset.fcBase) { (S.fcEdits[t.dataset.fcBase] || (S.fcEdits[t.dataset.fcBase] = {})).base = Math.max(0, +t.value || 0); save(); pintar(); }
+    });
+    /* OC Manuales, como el sugerido de Entregas a CEDI: Enter o Tab bajan a la cantidad de la fila de abajo
+       (con Shift suben) y las flechas ↑ ↓ suman o restan una unidad. Se redibuja sin perder el foco ni el scroll. */
+    root.addEventListener('keydown', async (e) => {
+      const t = e.target; if (!t.dataset || !t.dataset.ocQty) return;
+      const k = e.key; if (!['Enter', 'Tab', 'ArrowUp', 'ArrowDown'].includes(k)) return;
+      e.preventDefault();
+      const qs = Array.from(root.querySelectorAll('input[data-oc-qty]')), i = qs.indexOf(t);
+      let v = Math.max(0, Math.round(+t.value || 0)), destino = t.dataset.ocQty, mover = false;
+      if (k === 'ArrowUp') v += 1; else if (k === 'ArrowDown') v = Math.max(0, v - 1);
+      else { const n = qs[i + (e.shiftKey ? -1 : 1)]; if (n) { destino = n.dataset.ocQty; mover = true; } }
+      if (String(v) !== t.defaultValue) {
+        (S.ocEdits[t.dataset.ocQty] || (S.ocEdits[t.dataset.ocQty] = {})).qty = v; save();
+        await pintarQuieto(root);
+      }
+      const d = root.querySelector(`input[data-oc-qty="${CSS.escape(destino)}"]`);
+      if (d) { d.focus({ preventScroll: !mover }); if (mover) d.scrollIntoView({ block: 'nearest' }); d.select(); }
     });
     root.addEventListener('input', (e) => {
       if (e.target.dataset.filt !== 'q') return;
