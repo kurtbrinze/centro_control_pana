@@ -433,7 +433,7 @@ window.DesvWM = function (api) {
       if (k === 'ArrowUp') v += 1; else if (k === 'ArrowDown') v = Math.max(0, v - 1);
       else { const n = qs[i + (e.shiftKey ? -1 : 1)]; if (n) { destino = n.dataset.ocQty; mover = true; } }
       if (String(v) !== t.defaultValue) {
-        (S.ocEdits[t.dataset.ocQty] || (S.ocEdits[t.dataset.ocQty] = {})).qty = v; save();
+        (S.ocEdits[t.dataset.ocQty] || (S.ocEdits[t.dataset.ocQty] = {})).qty = v; ocm().saveDraft();
         await pintarQuieto(root);
       }
       const d = root.querySelector(`input[data-oc-qty="${CSS.escape(destino)}"]`);
