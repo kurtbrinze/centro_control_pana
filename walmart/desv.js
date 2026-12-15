@@ -248,7 +248,17 @@ window.DesvWM = function (api) {
 
   /* ---------- OC Manuales, Ajuste FCST, OC Walmart (desv-oc.js, generado del código de Desviaciones) ---------- */
   let OCM = null;
-  const msg = (t, err) => { const m = document.getElementById('desvMsg'); if (m) { m.textContent = t || ''; m.classList.toggle('err', !!err); } };
+  const msg = (t, err) => {
+    const m = document.getElementById('desvMsg'); if (m) { m.textContent = t || ''; m.classList.toggle('err', !!err); }
+    /* También flotante abajo: el renglón de mensajes queda arriba y no se veía con la tabla bajada (p. ej. «Guardado en…» o un error al exportar). */
+    let f = document.getElementById('desvToast');
+    if (!f) { f = document.createElement('div'); f.id = 'desvToast'; f.setAttribute('role', 'status'); f.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:9999;max-width:min(720px,92vw);padding:11px 16px;border-radius:10px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.35);display:none'; document.body.appendChild(f); }
+    clearTimeout(f._t);
+    if (!t || /^Procesando|^Armando/.test(t) && !err) { if (!t) { f.style.display = 'none'; return; } }
+    f.textContent = t; f.style.display = 'block';
+    f.style.background = err ? '#7f1d1d' : 'var(--s2, #1f2937)'; f.style.color = err ? '#fff' : 'var(--tx, #fff)'; f.style.border = '1px solid ' + (err ? '#ef4444' : 'var(--line2, #374151)');
+    f._t = setTimeout(() => { f.style.display = 'none'; }, err ? 12000 : 7000);
+  };
   const ocm = () => OCM || (OCM = window.DesvOC({ S, api, esc, fmt, pct, fdate, wkTxt, filtered, filterBar: (sinMotivo) => filterBar(sinMotivo), canalDe,
     render: () => pintar(), toast: (t) => msg(t), busy: (on, t) => msg(on ? t || 'Procesando…' : ''),
     preciosWM: () => { try { return JSON.parse(localStorage.getItem('rz.preciosWM') || 'null'); } catch (_) { return null; } } }));
