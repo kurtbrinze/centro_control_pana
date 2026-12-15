@@ -756,11 +756,21 @@
       { id: 'fomni', nombre: 'Factura Omnicanalidad · ' + nom, ok: (F.omni || []).length >= 1 },
     ].map((x) => ({ ...x, para: mes, mensual: true }));
   }
-  /** Lista de control: lo de hoy, lo mensual y lo que quedó pendiente de días anteriores. */
+  /* Pendientes que ya no se pueden recuperar (Retail Link no deja volver a generar ese día): se descartan a
+     mano, o solos a los 3 días. Descartado = no cuenta como faltante. rz.docs.descartados = { 'id|día': 'aaaa-mm-dd' }. */
+  const DESC = 'rz.docs.descartados', DIAS_PEND = 3;
+  const descartados = () => lsGet(DESC, {}) || {};
+  function descartar(lista) {
+    const D = descartados(), h = iso(hoy()), corte = iso(sumar(hoy(), -60));
+    lista.forEach((x) => { D[x.id + '|' + x.para] = h; });
+    Object.keys(D).forEach((k) => { if ((k.split('|')[1] || '') < corte) delete D[k]; });
+    lsSet(DESC, D);
+  }
+  /** Lista de control: lo de hoy, lo mensual y lo que quedó pendiente de días anteriores (hasta 3 días). */
   function control() {
-    const h = iso(hoy()), ini = inicioControl(), desde = [iso(sumar(hoy(), -7)), ini].sort().pop();
+    const h = iso(hoy()), ini = inicioControl(), desde = [iso(sumar(hoy(), -DIAS_PEND)), ini].sort().pop(), D = descartados();
     const hoyL = tocaDia(h), mes = tocaMes(h), antes = [];
-    for (let d = sumar(deIso(h), -1); iso(d) >= desde; d = sumar(d, -1)) tocaDia(iso(d)).filter((x) => !x.ok).forEach((x) => antes.push(x));
+    for (let d = sumar(deIso(h), -1); iso(d) >= desde; d = sumar(d, -1)) tocaDia(iso(d)).filter((x) => !x.ok && !D[x.id + '|' + x.para]).forEach((x) => antes.push(x));
     return { hoy: h, hoyL, mes, antes, faltan: hoyL.filter((x) => !x.ok).length + mes.filter((x) => !x.ok).length + antes.length };
   }
   /* Lo que ya está en las carpetas cuenta como subido (lo guardado antes de este control o desde otro equipo). */
@@ -862,9 +872,15 @@
       b.onclick = () => { filtroFalta = k; lsSet('docs.filtroFalta', k); pintarFalta(); };
     });
     const ver = filas.filter((f) => filtroFalta === 'todos' || (filtroFalta === 'faltan' ? !f.ok : f.ok));
+    setTimeout(() => {
+      document.querySelectorAll('#falta [data-desc]').forEach((b) => { b.onclick = () => { const [id, para] = b.dataset.desc.split('|'); descartar([{ id, para }]); pintarFalta(); }; });
+      const bt = document.querySelector('#falta [data-desc-todos]'); if (bt) bt.onclick = () => { descartar(C.antes); pintarFalta(); };
+    }, 0);
     const para = (f) => f.mensual ? 'Mes ' + f.para.slice(5) + '/' + f.para.slice(0, 4) : f.grupo === 'hoy' ? 'Hoy · ' + corta(f.para) : corta(f.para);
-    const est = (f) => f.ok ? '<span class="pill g">Subido</span>' : f.grupo === 'antes' ? '<span class="pill r">Pendiente</span>' : '<span class="pill a">Falta</span>';
-    $('#falta').innerHTML = `<p class="msg" style="margin:0 0 8px">${C.faltan ? `<span class="pill r">${C.faltan} por subir</span>` : '<span class="pill g">Todo lo de hoy está subido</span>'} · ${corta(C.hoy)}</p>
+    const est = (f) => f.ok ? '<span class="pill g">Subido</span>' : f.grupo === 'antes'
+      ? `<span class="pill r">Pendiente</span> <button class="btn mini sec" data-desc="${esc(f.id + '|' + f.para)}" title="Ya no se puede generar en Retail Link: deja de contar como pendiente">Descartar</button>` : '<span class="pill a">Falta</span>';
+    $('#falta').innerHTML = `<p class="msg" style="margin:0 0 8px">${C.faltan ? `<span class="pill r">${C.faltan} por subir</span>` : '<span class="pill g">Todo lo de hoy está subido</span>'} · ${corta(C.hoy)}${C.antes.length ? ` · <button class="btn mini sec" data-desc-todos title="Los de días anteriores dejan de contar como pendientes">Descartar ${C.antes.length === 1 ? 'el pendiente' : 'los ' + C.antes.length + ' pendientes'} de días anteriores</button>` : ''}</p>
+      <p class="muted" style="margin:0 0 8px;font-size:12px">Lo de días anteriores se deja de pedir solo a los ${DIAS_PEND} días.</p>
       <table class="tb"><thead><tr><th>Documento</th><th>Para</th><th class="r">Estado</th></tr></thead><tbody>${ver.length ? '' : `<tr><td colspan="3" class="muted">${filtroFalta === 'faltan' ? 'No falta ningún documento.' : 'Nada todavía.'}</td></tr>`}${ver.map((f) => `<tr><td>${esc(f.nombre)}</td><td>${esc(para(f))}</td><td class="r">${est(f)}</td></tr>`).join('')}</tbody></table>
       ${carpeta ? '' : '<p class="msg">Elige la carpeta Crudos para revisar también lo que ya hay guardado.</p>'}
       <details style="margin-top:12px"><summary class="muted">Lo último de cada documento en la carpeta</summary>${tablaUltimos()}</details>`;
