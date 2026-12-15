@@ -44,20 +44,39 @@ function ocLines() {
     out.push({ c, incl, qty, cancel, tab, extra: !!extra });
   };
   for (const c of A.combos) if (c.estado === 'rojo') add(c, false);
-  for (const x of S.ocExtra) { const c = A.combos.find(k => k.key === x.key); if (c && c.estado !== 'rojo') add(c, true); }
+  for (const x of S.ocExtra) { const c = A.combos.find(k => k.key === x.key) || (x.tab ? manCombo(x.key, x.tab) : null); if (c && c.estado !== 'rojo') add(c, true); }
   return out.sort((a, b) => a.c.s - b.c.s || String(a.c.item).localeCompare(String(b.c.item)));
 }
 /* Captura manual por vendor: eliges la tienda y escribes la cantidad de cada item de ese vendor; se suma a la
    OC del formato (las combinaciones que no estaban quedan «Agregada manualmente») y sale en el mismo Excel. */
 const tabDe = c => (c.st === 33 ? '33-' + (c.seq || 1) : '37');
+/* Tiendas que todavía no salen en el DSS (p. ej. recién abiertas): se toman del maestro de tiendas, con los
+   items del vendor del maestro de items, para poder capturarles la OC a mano. */
+const maestroT = () => { try { return JSON.parse(localStorage.getItem('rz.tiendasWM') || '{}') || {}; } catch (e) { return {}; } };
+const itemsVendor = tab => Object.values((S.data && S.data.masters.items) || {}).filter(it => it.activo !== false && (tab === '37' ? it.itemD : (it.itemC && String(it.seqC || 1) === tab.slice(-1))));
+function manCombo(key, tab) {
+  const [s, clave] = key.split('|'), it = ((S.data && S.data.masters.items) || {})[clave]; if (!it) return null;
+  const t = maestroT()[s] || api.tienda(+s) || {}, cd = tab !== '37';
+  return { key, s: +s, clave, item: cd ? it.itemC : it.itemD, st: cd ? 33 : 37, seq: cd ? +tab.slice(-1) : 0, canal: cd ? 'CEDI' : 'Directa',
+    name: t.nombre || '', dssName: t.nombre || '', formato: t.formato || '', desc: it.desc, descOC: it.descOC || it.desc, codigoOC: it.codigoOC, vnpk: it.vnpk || 1,
+    estado: 'manual', motivo: 'Tienda sin DSS: captura manual', lostPost: 0, demD: 0, ocQty: null, ocCancel: null, ocDate: null, synth: true };
+}
 function manTiendas(tab) {
-  const m = new Map(); for (const c of S.A.combos) if (tabDe(c) === tab && !m.has(c.s)) m.set(c.s, c);
+  const m = new Map(); for (const c of S.A.combos) if (tabDe(c) === tab && !m.has(c.s)) m.set(c.s, { s: c.s, name: c.name, dssName: c.dssName, formato: c.formato, ocCancel: c.ocCancel, ocDate: c.ocDate });
+  const quiere = tab === '37' ? /direct/i : /cross|cedi/i;
+  Object.entries(maestroT()).forEach(([s, t]) => { if (!t || /inactiv/i.test(t.estado || '') || m.has(+s)) return;
+    if (quiere.test(t.canal || '') || (tab === '37' ? +t.tipo === 37 : +t.tipo === 33)) m.set(+s, { s: +s, name: t.nombre || '', dssName: t.nombre || '', formato: t.formato || '', nuevo: true }); });
   return [...m.values()].sort((a, b) => a.s - b.s);
+}
+function combosTienda(s, tab) {
+  const ya = S.A.combos.filter(c => c.s === s && tabDe(c) === tab);
+  if (ya.length) return ya;
+  return itemsVendor(tab).map(it => manCombo(s + '|' + it.clave, tab)).filter(Boolean);
 }
 function vManual(tab, lines) {
   const M = S.ocMan || (S.ocMan = {}), s = M[tab] || '';
   const ts = manTiendas(tab), t = ts.find(c => String(c.s) === String(s));
-  const its = t ? S.A.combos.filter(c => c.s === t.s && tabDe(c) === tab).sort((a, b) => String(a.clave).localeCompare(String(b.clave), 'es', { numeric: true })) : [];
+  const its = t ? combosTienda(t.s, tab).sort((a, b) => String(a.clave).localeCompare(String(b.clave), 'es', { numeric: true })) : [];
   const enOC = new Map(lines.filter(l => l.tab === tab && l.incl).map(l => [l.c.key, l.qty]));
   const nom = c => tab === '37' ? c.name : (c.dssName || c.name);
   return `<section class="card"><div class="between pad" style="align-items:center;flex-wrap:wrap;gap:10px"><div><h2>Captura manual · ${tab === '37' ? 'Directas 810' : 'CEDI 81' + tab.slice(-1)}</h2><div class="small muted" style="margin-top:4px">Escoge la tienda, escribe las cantidades de los items de este vendor y pulsa «Agregar a la OC». Enter baja al siguiente item.</div></div>
@@ -66,7 +85,7 @@ function vManual(tab, lines) {
    ${tab === '37' && t ? `<label class="small muted">Cancel date <input type="date" data-ocman-cancel value="${esc(M.cancel || t.ocCancel || t.ocDate || '')}" style="margin-left:6px"></label>` : ''}
    ${t ? `<button class="btn" data-act="ocManAdd">Agregar a la OC</button>` : ''}<button class="btn ghost" data-act="ocSoloMan" title="Desmarca las líneas sugeridas de este formato y deja sólo las agregadas a mano">Dejar sólo lo manual</button></div></div>
    ${s && !t ? `<div class="pad small" style="color:var(--bad)">La tienda ${esc(s)} no tiene items de este vendor.</div>` : ''}
-   ${t ? `<div class="pad small muted" style="padding-top:0"><b style="color:var(--tx)">${t.s} · ${esc(nom(t))}</b> · ${esc(t.formato || '')} · ${its.length} items</div>
+   ${t ? `<div class="pad small muted" style="padding-top:0"><b style="color:var(--tx)">${t.s} · ${esc(nom(t))}</b> · ${esc(t.formato || '')} · ${its.length} items${t.nuevo ? ' · <span style="color:var(--warn)">todavía no sale en el DSS: items del maestro de este vendor</span>' : ''}</div>
    <div class="tw"><table><thead><tr><th>Item Nbr</th><th>Clave</th>${tab === '37' ? '<th>Código</th>' : ''}<th>Descripción</th><th class="r">En la OC</th><th class="r">Cantidad</th></tr></thead><tbody>
    ${its.map(c => `<tr><td>${c.item}</td><td>${esc(c.clave)}${tab === '37' ? '' : ' CD'}</td>${tab === '37' ? `<td>${esc(c.codigoOC)}</td>` : ''}<td class="desc">${esc(tab === '37' ? c.descOC : c.desc)}</td><td class="r muted">${enOC.has(c.key) ? fmt(enOC.get(c.key)) : ''}</td><td class="r"><input class="num" type="number" min="0" data-ocman-q="${esc(c.key)}" value="${enOC.has(c.key) ? enOC.get(c.key) : ''}" aria-label="Cantidad ${esc(c.clave)}"></td></tr>`).join('')}
    </tbody></table></div>` : ''}</section>`;
@@ -561,10 +580,10 @@ async function owExcel() {
     const cancel = (root.querySelector('input[data-ocman-cancel]') || {}).value || '';
     let n = 0;
     ins.forEach(i => {
-      const k = i.dataset.ocmanQ, c = S.A.combos.find(x => x.key === k); if (!c || i.value === '') return;
+      const k = i.dataset.ocmanQ, c = S.A.combos.find(x => x.key === k) || manCombo(k, tab); if (!c || i.value === '') return;
       const q = Math.max(0, Math.round(+i.value || 0)), e = S.ocEdits[k] || (S.ocEdits[k] = {});
       const ex = S.ocExtra.findIndex(x => x.key === k);
-      if (q > 0) { e.qty = q; e.incl = true; e.man = true; if (tab === '37' && cancel) e.cancel = cancel; if (c.estado !== 'rojo' && ex < 0) S.ocExtra.push({ key: k }); n++; }
+      if (q > 0) { e.qty = q; e.incl = true; e.man = true; if (tab === '37' && cancel) e.cancel = cancel; if (c.estado !== 'rojo' && ex < 0) S.ocExtra.push(c.synth ? { key: k, tab } : { key: k }); n++; }
       else { if (c.estado === 'rojo') e.incl = false; else if (ex >= 0) S.ocExtra.splice(ex, 1); }
     });
     if (tab === '37' && cancel) S.ocMan.cancel = cancel;
@@ -576,5 +595,6 @@ async function owExcel() {
     ocLines().forEach(l => { if (l.tab === tab && !l.extra && l.incl && !(S.ocEdits[l.c.key] || {}).man) { (S.ocEdits[l.c.key] || (S.ocEdits[l.c.key] = {})).incl = false; n++; } });
     saveDraft(); return n;
   }
-  return { vOC, vFcst, aplicarManual, soloManual, vOCwm, exportOC, exportFcst, exportFcstWM, owLeer, owExcel, owKpiExcel, fcLines, saveDraft };
+  const comboOC = k => S.A.combos.find(x => x.key === k) || (() => { const x = S.ocExtra.find(e => e.key === k && e.tab); return x ? manCombo(k, x.tab) : null; })();
+  return { vOC, vFcst, aplicarManual, soloManual, comboOC, vOCwm, exportOC, exportFcst, exportFcstWM, owLeer, owExcel, owKpiExcel, fcLines, saveDraft };
 };

@@ -413,7 +413,7 @@ window.DesvWM = function (api) {
       }
       if (t.dataset.ow) { S.ow[t.dataset.ow] = t.value; if (S.ow.desde > S.ow.hasta) { const x = S.ow.desde; S.ow.desde = S.ow.hasta; S.ow.hasta = x; } pintar(); return; }
       if (t.dataset.act === 'cediDate') { S.ocCediDate = t.value; pintar(); return; }
-      if (t.dataset.ocIncl) { const k = t.dataset.ocIncl, c = S.A.combos.find((x) => x.key === k); if (c.estado === 'rojo') (S.ocEdits[k] || (S.ocEdits[k] = {})).incl = t.checked; else if (!t.checked) S.ocExtra = S.ocExtra.filter((x) => x.key !== k); save(); pintar(); return; }
+      if (t.dataset.ocIncl) { const k = t.dataset.ocIncl, c = ocm().comboOC(k); if (!c) return; if (c.estado === 'rojo') (S.ocEdits[k] || (S.ocEdits[k] = {})).incl = t.checked; else if (!t.checked) S.ocExtra = S.ocExtra.filter((x) => x.key !== k); save(); pintar(); return; }
       if (t.dataset.ocQty) { (S.ocEdits[t.dataset.ocQty] || (S.ocEdits[t.dataset.ocQty] = {})).qty = Math.max(0, +t.value || 0); save(); pintar(); return; }
       if (t.dataset.ocCancel) { (S.ocEdits[t.dataset.ocCancel] || (S.ocEdits[t.dataset.ocCancel] = {})).cancel = t.value; save(); return; }
       if (t.dataset.fcMot != null) {
