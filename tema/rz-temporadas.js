@@ -88,8 +88,12 @@
      lo decidido en Control Producción si ya está, si no la venta promedio del día siguiente ÷ rendimiento. */
   function normalQQ(c, f) {
     try {
-      const dias = JSON.parse(localStorage.getItem('panprod_dias') || '{}'), r = dias[f];
-      const dec = r && r.turnos && r.turnos[c] ? Object.values(r.turnos[c]).reduce((a, b) => a + (num(b) || 0), 0) : 0;
+      /* Control Producción publica los QQ decididos por día en panprod_decididos (sus días completos
+         ya no están en localStorage). Si es una versión vieja, se lee panprod_dias. */
+      const decs = JSON.parse(localStorage.getItem('panprod_decididos') || 'null');
+      let dec = 0;
+      if (decs) dec = num((decs[f] || {})[c]) || 0;
+      else { const dias = JSON.parse(localStorage.getItem('panprod_dias') || '{}'), r = dias[f]; dec = r && r.turnos && r.turnos[c] ? Object.values(r.turnos[c]).reduce((a, b) => a + (num(b) || 0), 0) : 0; }
       if (dec > 0) return { qq: dec, de: 'decidido en Control Producción' };
       const prom = JSON.parse(localStorage.getItem('panprod_prom') || '{}')[c];
       const rend = window.RZRend && RZRend.rend(c);
