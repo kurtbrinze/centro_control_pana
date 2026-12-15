@@ -53,7 +53,13 @@ const tabDe = c => (c.st === 33 ? '33-' + (c.seq || 1) : '37');
 /* Tiendas que todavía no salen en el DSS (p. ej. recién abiertas): se toman del maestro de tiendas, con los
    items del vendor del maestro de items, para poder capturarles la OC a mano. */
 const maestroT = () => { try { return JSON.parse(localStorage.getItem('rz.tiendasWM') || '{}') || {}; } catch (e) { return {}; } };
-const itemsVendor = tab => Object.values((S.data && S.data.masters.items) || {}).filter(it => it.activo !== false && (tab === '37' ? it.itemD : (it.itemC && String(it.seqC || 1) === tab.slice(-1))));
+/* Panisa 1 o 2 de cada clave: la del maestro de items o, si no está, la que más usan las demás tiendas CEDI. */
+function seqClave(it) {
+  if (it.seqC) return String(it.seqC);
+  const n = { 1: 0, 2: 0 }; S.A.combos.forEach(c => { if (c.st === 33 && c.clave === it.clave && n[c.seq] != null) n[c.seq]++; });
+  return n[2] > n[1] ? '2' : '1';
+}
+const itemsVendor = tab => Object.values((S.data && S.data.masters.items) || {}).filter(it => it.activo !== false && (tab === '37' ? it.itemD : (it.itemC && seqClave(it) === tab.slice(-1))));
 function manCombo(key, tab) {
   const [s, clave] = key.split('|'), it = ((S.data && S.data.masters.items) || {})[clave]; if (!it) return null;
   const t = maestroT()[s] || api.tienda(+s) || {}, cd = tab !== '37';
