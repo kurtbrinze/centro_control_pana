@@ -731,7 +731,7 @@
     if (w >= 1 && w <= 6) {
       out.push({ id: 'am', nombre: 'Crudo AM (despacho del día)', ok: hay((x) => x.t === 'diario' && (x.d || x.h) <= d && x.h >= d && x.g >= d) });
       out.push({ id: 'pm', nombre: 'Crudo PM (cargas de la tarde)', ok: hay((x) => x.t === 'diario' && x.g === d && x.h > d) });
-      out.push({ id: 'ohd', nombre: 'OH diario Walmart (cierre del ' + corta(ayer) + ')', ok: hay((x) => x.t === 'ohd' && x.h === ayer) });
+      out.push({ id: 'ohd', nombre: 'OH diario Walmart (cierre del ' + corta(ayer) + ')', ok: hay((x) => x.t === 'ohd' && x.h === ayer) || (w === 6 && hay((x) => x.t === 'oh' && x.h >= ayer)) });   // el sábado, el cierre del viernes viene en el OH semanal
       out.push({ id: 'rtl', nombre: 'RTL / DSS Walmart', ok: hay((x) => x.t === 'rtl' && x.h === d) });
       out.push({ id: 'ocd', nombre: 'OC Walmart a tiendas (PDF)', ok: hay((x) => x.t === 'ocd' && (x.h === d || x.g === d)) || Object.values((lsGet('rz.ocWM.D', { ocs: {} }) || {}).ocs || {}).some((o) => o.fecha === d) });
     }
