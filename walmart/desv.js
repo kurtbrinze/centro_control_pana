@@ -364,6 +364,8 @@ window.DesvWM = function (api) {
         const act = da.dataset.act;
         if (act === 'ocReset') { if (confirm('¿Quitar todos los cambios manuales de las OC?')) { S.ocEdits = {}; S.ocExtra = []; ocm().saveDraft(); pintar(); } return; }
         if (act === 'ocExport') { exportar('exportOC'); return; }
+        if (act === 'ocManAdd') { const n = ocm().aplicarManual(root); msg(n ? n + ' líneas en la OC' : 'Escribe al menos una cantidad'); pintarQuieto(root); return; }
+        if (act === 'ocSoloMan') { const n = ocm().soloManual(); msg(n + ' líneas sugeridas desmarcadas'); pintarQuieto(root); return; }
         if (act === 'fcExport') { exportar('exportFcst'); return; }
         if (act === 'fcExportWM') { exportar('exportFcstWM'); return; }
         if (act === 'fcMotAll') { S.fcMot = null; pintar(); return; }
@@ -392,6 +394,7 @@ window.DesvWM = function (api) {
     });
     root.addEventListener('change', (e) => {
       const t = e.target;
+      if (t.dataset.ocmanT != null) { (S.ocMan || (S.ocMan = {}))[t.dataset.ocmanT] = t.value.trim().replace(/\s.*$/, ''); pintarQuieto(root).then(() => { const q = root.querySelector('input[data-ocman-q]'); if (q) { q.focus(); q.select(); } }); return; }
       if (t.matches('[data-cfcat],[data-cfp]') && cfm().cambio(t)) return;
       if (t.dataset.mot != null) { const m = t.dataset.mot, cur = new Set(S.filt.motivo || []); if (t.checked) cur.add(m); else cur.delete(m); S.filt.motivo = [...cur]; S.motOpen = !!t.closest('[data-msel]'); S.page = 1; pintar(); return; }
       if (t.dataset.filt && t.dataset.filt !== 'q') { S.filt[t.dataset.filt] = t.type === 'checkbox' ? t.checked : t.value; S.page = 1; pintar(); return; }
@@ -425,7 +428,14 @@ window.DesvWM = function (api) {
     /* OC Manuales, como el sugerido de Entregas a CEDI: Enter o Tab bajan a la cantidad de la fila de abajo
        (con Shift suben) y las flechas ↑ ↓ suman o restan una unidad. Se redibuja sin perder el foco ni el scroll. */
     root.addEventListener('keydown', async (e) => {
-      const t = e.target; if (!t.dataset || !t.dataset.ocQty) return;
+      const t = e.target;
+      if (t.dataset && t.dataset.ocmanQ != null && (e.key === 'Enter')) {   // captura manual: Enter baja al siguiente item
+        e.preventDefault(); const qs = Array.from(root.querySelectorAll('input[data-ocman-q]')), n = qs[qs.indexOf(t) + (e.shiftKey ? -1 : 1)];
+        if (n) { n.focus(); n.select(); } else { const b = root.querySelector('[data-act="ocManAdd"]'); if (b) b.focus(); }
+        return;
+      }
+      if (t.dataset && t.dataset.ocmanT != null && e.key === 'Enter') { e.preventDefault(); t.dispatchEvent(new Event('change', { bubbles: true })); return; }
+      if (!t.dataset || !t.dataset.ocQty) return;
       const k = e.key; if (!['Enter', 'Tab', 'ArrowUp', 'ArrowDown'].includes(k)) return;
       e.preventDefault();
       const qs = Array.from(root.querySelectorAll('input[data-oc-qty]')), i = qs.indexOf(t);
