@@ -1069,6 +1069,37 @@
     const fs = [...new Set(porT.flatMap((x) => Object.keys(x.d)))].sort();
     return { act, claves, porT, fs, uq };
   }
+  /* «Por entregar»: lo que falta de cada producto desde la fecha elegida (incluida), en el total de las
+     temporadas y en cada una. Por día de entrega (o de carga, con el switch). Sigue el switch QQ | Unidades. */
+  function tarjetaPorEntregar(D, enQQ) {
+    const desde = /^\d{4}-\d{2}-\d{2}$/.test(UI.tPeDesde || '') && UI.tPeDia === T.hoy() ? UI.tPeDesde : T.hoy();   // al día siguiente vuelve a hoy
+    const modo = UI.tPeModo === 'carga' ? 'carga' : 'entrega';
+    const por = D.porT.map(({ t }) => {
+      const q = {}, dias = new Set();
+      (t.lineas || []).forEach((l) => { const f = l[modo] || (modo === 'entrega' ? T.sumar(l.carga, 1) : ''); if (!f || f < desde) return; let algo = false;
+        Object.entries(l.q || {}).forEach(([c, n]) => { if (+n) { q[c] = (q[c] || 0) + +n; algo = true; } }); if (algo) dias.add(f); });
+      return { t, q, dias };
+    });
+    const tot = {}; por.forEach(({ q }) => Object.entries(q).forEach(([c, n]) => { tot[c] = (tot[c] || 0) + n; }));
+    const cs = D.claves.filter((c) => tot[c]);
+    const v = (c, n) => (n ? (enQQ ? fmt(n / D.uq(c), 1) : fmt(n, 0)) : '');
+    const suma = (q) => (enQQ ? fmt(cs.reduce((a, c) => a + (q[c] || 0) / D.uq(c), 0), 1) : fmt(cs.reduce((a, c) => a + (q[c] || 0), 0), 0));
+    const ult = (dias) => { const l = [...dias].sort(); return l.length ? T.corta(l[l.length - 1]) : '—'; };
+    const todosDias = new Set(); por.forEach((x) => x.dias.forEach((f) => todosDias.add(f)));
+    const conPend = por.filter((x) => Object.keys(x.q).length);
+    return `<div class="card">
+      <div class="evhead" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+        <div><h2>Por entregar</h2><p class="sub" style="margin:0">Lo que falta de cada producto desde el ${esc(T.corta(desde))} (incluido), por día de ${modo}, en ${enQQ ? 'QQ' : 'unidades'}.</p></div>
+        <div class="fila"><label class="muted" style="font-size:12px">Desde <input type="date" id="tdPeDesde" value="${desde}" style="margin-left:6px"></label>
+          <div class="seg" id="tdPeModo"><button data-m="entrega" class="${modo === 'entrega' ? 'on' : ''}">Día de entrega</button><button data-m="carga" class="${modo === 'carga' ? 'on' : ''}">Día de carga</button></div></div>
+      </div>
+      ${cs.length ? `<div class="kpis kp-mini" style="margin-top:10px">${cs.map((c) => `<div class="kpi"><small>${esc(c)} · total</small><b>${v(c, tot[c])}</b></div>`).join('')}<div class="kpi"><small>Todo</small><b>${suma(tot)}</b><span class="muted" style="font-size:11px">${todosDias.size} días · hasta ${ult(todosDias)}</span></div></div>
+      <div class="tbox"><table class="tb"><thead><tr><th>Temporada</th>${cs.map((c) => `<th class="r">${esc(c)}</th>`).join('')}<th class="r">Total ${enQQ ? 'QQ' : 'unidades'}</th><th class="r">Días</th><th>Hasta</th></tr></thead><tbody>
+        ${conPend.map(({ t, q, dias }) => `<tr><td><span class="sw" style="background:${colorDe(t.id)};display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px"></span>${esc(t.cadena || t.nombre)} <span class="muted">${esc(t.cadena && t.nombre !== t.cadena ? t.nombre : '')}</span></td>${cs.map((c) => `<td class="r">${v(c, q[c])}</td>`).join('')}<td class="r b">${suma(q)}</td><td class="r">${dias.size}</td><td>${ult(dias)}</td></tr>`).join('')}
+        ${conPend.length > 1 ? `<tr class="b"><td><b>Total de las temporadas</b></td>${cs.map((c) => `<td class="r b">${v(c, tot[c])}</td>`).join('')}<td class="r b">${suma(tot)}</td><td class="r">${todosDias.size}</td><td>${ult(todosDias)}</td></tr>` : ''}
+      </tbody></table></div>` : `<p class="muted" style="margin:10px 0 0">No queda nada por entregar desde el ${esc(T.corta(desde))}.</p>`}
+    </div>`;
+  }
   function pintarTodas() {
     const el = $('#t-todas'), D = datosTodas();
     if (!D.act.length) { el.innerHTML = '<div class="card"><p class="muted">No hay temporadas activas con pedido.</p></div>'; return; }
@@ -1106,6 +1137,7 @@
         <div class="tdleg">${serie.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.nombre)} <span class="muted">${esc(s.nom2 !== s.nombre ? s.nom2 : '')}</span></span>`).join('')}</div>
         <div id="tdChart" class="tdchart"></div>
       </div>
+      ${tarjetaPorEntregar(D, enQQ)}
       <div class="tdcards">
         ${D.act.length > 1 ? tarjeta('Total de las ' + D.act.length + ' temporadas', 'en ' + unidadTarj, null, totDia) : ''}
         ${D.porT.map(({ t, d }) => tarjeta(t.cadena || t.nombre, t.nombre + ' · en ' + unidadTarj, colorDe(t.id), (f) => d[f])).join('')}
@@ -1113,6 +1145,8 @@
     graficaTodas($('#tdChart'), dias, serie, tot, fmtV, unidad);
     $$('#tdProd button', el).forEach((b) => { b.onclick = () => { UI.tProd = b.dataset.p; guardaUI(); rzSinSaltos($('#t-todas'), pintarTodas); }; });
     $$('#tdUni button', el).forEach((b) => { b.onclick = () => { UI.tUni = b.dataset.u; guardaUI(); rzSinSaltos($('#t-todas'), pintarTodas); }; });
+    const pe = $('#tdPeDesde'); if (pe) pe.onchange = () => { UI.tPeDesde = pe.value || ''; UI.tPeDia = T.hoy(); guardaUI(); rzSinSaltos($('#t-todas'), pintarTodas); };
+    $$('#tdPeModo button', el).forEach((b) => { b.onclick = () => { UI.tPeModo = b.dataset.m; guardaUI(); rzSinSaltos($('#t-todas'), pintarTodas); }; });
     $('#tdShare').onclick = () => compartirSvg($('#tdChart svg'), 'Traslape de temporadas ' + (sel === '__todos' ? '' : sel + ' ') + (enQQ ? 'QQ' : 'unidades'));
   }
   /* Barras apiladas por día (una barra por día de carga, un segmento por temporada), con 2 px de separación
