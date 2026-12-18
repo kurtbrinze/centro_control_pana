@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.47';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.48';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Walmart Análisis · Centro de Control</title>
@@ -12,11 +12,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-/* Venta por día · detalle por ítem */
-#cardVD tr.vd-sep td{padding-top:14px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--rz-tx3,#9CA3AF);border-bottom:1px solid var(--rz-line,#374151)}
-#cardVD tr.vd-it td{border-top:1px solid var(--rz-line,#374151)}
-#cardVD tr.vd-it small{font-size:11px;margin-left:4px}
-#cardVD tr.vd-pr td{color:var(--rz-tx3,#9CA3AF);font-size:12px;padding-top:0}
+/* Venta por día por producto: botones del mismo tamaño en columnas alineadas, uno a la vez */
+.vp-claves{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin:4px 0 14px}
+.vp-cl{height:34px;border-radius:8px;border:1px solid var(--rz-line,#374151);background:transparent;color:var(--rz-tx2,#D1D5DB);font:600 13px/1 Inter,sans-serif;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vp-cl:hover{border-color:var(--rz-tx3,#9CA3AF)}
+.vp-cl.on{background:var(--rz-act,#262A32);color:var(--rz-act-tx,#fff);border-color:var(--rz-act-ind,#E5E7EB)}
 
 :root{--bg:var(--rz-bg,#0D0F12);--s1:var(--rz-card,#16191E);--s2:var(--rz-elev,#1F232B);--line:var(--rz-card-borde,#262A32);--line2:var(--rz-elev-borde,#323741);--tx:var(--rz-tx,#F3F4F6);--tx2:var(--rz-tx2,#9CA3AF);--tx3:var(--rz-tx3,#6B7280)}
 *{box-sizing:border-box}

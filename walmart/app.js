@@ -675,14 +675,6 @@
     g.textAlign = 'left'; g.fillStyle = '#999'; g.font = '10px Arial'; g.fillText('Walmart Análisis · ' + RZFmt.hora(), P, H - 10);
     return cv;
   }
-  /* «Por ítem» en Venta por día: abre/cierra el detalle sin redibujar el resto ni mover la pantalla. */
-  document.addEventListener('click', (e) => {
-    const b = e.target.closest && e.target.closest('[data-vditem]'); if (!b) return;
-    UI.vdItem = !UI.vdItem; lsSet('wm.vdItem', UI.vdItem);
-    const c = $('#cardVD'); if (!c) return;
-    const y = window.scrollY; c.outerHTML = tablaSemana(UI.dia); window.scrollTo(0, y);
-    const n = $('#cardVD'); if (n) wireCompartir(n);
-  });
   function wireCompartir(el) {
     el.querySelectorAll('[data-share]').forEach((b) => {
       b.onclick = async () => {
@@ -762,7 +754,7 @@
   }
 
   /* ---------- pantalla ---------- */
-  const UI = { vdItem: lsGet('wm.vdItem', false) === true, vista: 'resumen', dia: null, filtro: { q: '', canal: '', formato: '', clave: '', item: '', solo: '' } };
+  const UI = { vpClave: lsGet('wm.vpClave', ''), vpFmt: lsGet('wm.vpFmt', ''), vista: 'resumen', dia: null, filtro: { q: '', canal: '', formato: '', clave: '', item: '', solo: '' } };
   function filasDia(dia) { return memo('fd' + dia, () => filasDiaCalc(dia)); }
   function filasDiaCalc(dia) {
     const d = DIAS.get(dia); if (!d) return [];
@@ -836,7 +828,7 @@
 
   /* Venta por día de la semana Walmart del día elegido contra el promedio de ese día de la semana en las
      últimas N semanas completas (todas las combinaciones). */
-  function tablaSemana(dia) { return memo('ts' + dia + (UI.vdItem ? 'i' : ''), () => tablaSemanaCalc(dia)); }
+  function tablaSemana(dia) { return memo('ts' + dia, () => tablaSemanaCalc(dia)); }
   function tablaSemanaCalc(dia) {
     const sab = sabadoDe(dia), dias = [0, 1, 2, 3, 4, 5, 6].map((j) => sumarIso(sab, j));
     const tot = (f) => { const d = DIAS.get(f); if (!d) return null; let t = 0, hay = false; for (const v of Object.values(d.c)) if (v[1] != null) { t += v[1]; hay = true; } return hay ? t : null; };
@@ -847,28 +839,75 @@
     const sv = vt.reduce((a, v) => a + (v || 0), 0), spTot = prom.reduce((a, v) => a + (v || 0), 0), spHasta = prom.slice(0, hasta + 1).reduce((a, v) => a + (v || 0), 0);
     const pct = (a, b) => (a == null || !b ? '' : `<span class="${a / b - 1 < 0 ? 'neg' : 'pos'}">${Math.round((a / b - 1) * 100)}%</span>`);
     const nom = ['Sáb', 'Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie'];
-    /* Detalle por ítem (se abre con «Por ítem»): venta diaria de la semana en curso y promedio de cada día. */
-    let detalle = '';
-    if (UI.vdItem) {
-      const porIt = (f) => memo('vit' + f, () => { const d = DIAS.get(f), m = new Map(); if (!d) return m; for (const [k, v] of Object.entries(d.c)) if (v[1] != null) { const it = k.split('|')[1]; m.set(it, (m.get(it) || 0) + v[1]); } return m; });
-      const its = new Set(); dias.forEach((f) => porIt(f).forEach((_, it) => its.add(it))); sems.forEach((w) => [0, 1, 2, 3, 4, 5, 6].forEach((j) => porIt(sumarIso(w.desde, j)).forEach((_, it) => its.add(it))));
-      const filas = [...its].map((it) => {
-        const v = dias.map((f) => (f <= dia && DIAS.get(f) ? porIt(f).get(it) || 0 : null));
-        const p = dias.map((_, j) => { const xs = sems.map((w) => (DIAS.get(sumarIso(w.desde, j)) ? porIt(sumarIso(w.desde, j)).get(it) || 0 : null)).filter((x) => x != null); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; });
-        const sv = v.reduce((a, x) => a + (x || 0), 0), sp = p.reduce((a, x) => a + (x || 0), 0), sph = p.slice(0, hasta + 1).reduce((a, x) => a + (x || 0), 0);
-        return { it, clave: claveVis(it), v, p, sv, sp, sph };
-      }).filter((r) => r.sv || r.sp).sort((a, b) => b.sp - a.sp || b.sv - a.sv);
-      detalle = `<tr class="vd-sep"><td colspan="${dias.length + 2}">Por ítem · venta de la semana y promedio diario de ${sems.length} semanas</td></tr>` + filas.map((r) => `
-        <tr class="vd-it"><td><b>${esc(r.clave)}</b> <span style="color:var(--rz-tx3,#9CA3AF);font-weight:400">${esc(r.it)}</span></td>${r.v.map((x, j) => `<td class="r">${x == null ? '' : n0(x)}${x != null && r.p[j] ? ` <small>${pct(x, r.p[j])}</small>` : ''}</td>`).join('')}<td class="r"><b>${n0(r.sv)}</b> <small>${pct(hasta >= 0 ? r.sv : null, r.sph)}</small></td></tr>
-        <tr class="vd-pr"><td>prom. ${sems.length} sem.</td>${r.p.map((x) => `<td class="r">${x == null ? '' : n0(x)}</td>`).join('')}<td class="r">${n0(r.sp)}</td></tr>`).join('');
-    }
-    return `<div class="card" id="cardVD"><div class="fila" style="justify-content:space-between"><h2>Venta por día · semana WM ${semWM(deIso(sab))}</h2><div class="fila" style="gap:8px"><button class="btn sec mini" data-vditem aria-expanded="${UI.vdItem ? 'true' : 'false'}">${UI.vdItem ? 'Ocultar ítems ▴' : 'Por ítem ▾'}</button><button class="btn sec mini ico" title="Compartir tabla" aria-label="Compartir tabla" data-share="Venta por día · semana WM ${semWM(deIso(sab))}" data-sub="Al cierre del ${corta(dia)} · promedio de ${sems.length} semanas">${ICO_COMP}</button></div></div><p class="sub">Todos los formatos. Promedio por día de la semana de las ${sems.length} semanas completas anteriores (${sems.map((w) => w.wm).join(', ')}). La variación de la semana compara lo vendido a la fecha contra el promedio de esos mismos días.</p>
+    return `<div class="card"><div class="fila" style="justify-content:space-between"><h2>Venta por día · semana WM ${semWM(deIso(sab))}</h2><button class="btn sec mini ico" title="Compartir tabla" aria-label="Compartir tabla" data-share="Venta por día · semana WM ${semWM(deIso(sab))}" data-sub="Al cierre del ${corta(dia)} · promedio de ${sems.length} semanas">${ICO_COMP}</button></div><p class="sub">Todos los formatos. Promedio por día de la semana de las ${sems.length} semanas completas anteriores (${sems.map((w) => w.wm).join(', ')}). La variación de la semana compara lo vendido a la fecha contra el promedio de esos mismos días.</p>
       <div class="tbox"><table class="tb"><thead><tr><th></th>${dias.map((f, j) => `<th class="r">${nom[j]} ${p2(deIso(f).getDate())}</th>`).join('')}<th class="r">Semana</th></tr></thead><tbody>
       <tr><td><b>Venta diaria</b></td>${vt.map((v) => `<td class="r">${v == null ? '' : n0(v)}</td>`).join('')}<td class="r"><b>${n0(sv)}</b></td></tr>
       <tr><td>Prom. diario ${sems.length} semanas</td>${prom.map((v) => `<td class="r">${n0(v)}</td>`).join('')}<td class="r">${n0(spTot)}</td></tr>
       <tr><td>Variación</td>${vt.map((v, j) => `<td class="r">${pct(v, prom[j])}</td>`).join('')}<td class="r" title="A la fecha: ${n0(sv)} contra ${n0(spHasta)}">${pct(hasta >= 0 ? sv : null, spHasta)}</td></tr>
-      ${detalle}</tbody></table></div></div>`;
+      </tbody></table></div></div>`;
   }
+
+  /* Venta por día de UN producto (clave madre: Directo + CD sumados), con filtro de formato.
+     Mismas filas que «Venta por día»: venta de la semana en curso, promedio diario de N semanas y variación. */
+  const claveBase = (it) => String(claveVis(it) || '').replace(/\s*CD$/i, '').trim();
+  function ventaProdDia(f, fmt) {
+    return memo('vp' + f + '|' + fmt, () => {
+      const d = DIAS.get(f), m = new Map(); if (!d) return null;
+      for (const [k, v] of Object.entries(d.c)) {
+        if (v[1] == null) continue;
+        const [s, it] = k.split('|');
+        if (fmt && (tienda(s).formato || '') !== fmt) continue;
+        const c = claveBase(it); m.set(c, (m.get(c) || 0) + v[1]);
+      }
+      return m;
+    });
+  }
+  function tablaProducto(dia) {
+    const fmt = UI.vpFmt || '';
+    const sab = sabadoDe(dia), dias = [0, 1, 2, 3, 4, 5, 6].map((j) => sumarIso(sab, j));
+    const sems = semanasCompletas(NSEM()).filter((w) => w.hasta < sab);
+    // Claves disponibles, de mayor a menor venta promedio (orden fijo mientras no cambie la base).
+    const peso = new Map();
+    sems.forEach((w) => [0, 1, 2, 3, 4, 5, 6].forEach((j) => { const m = ventaProdDia(sumarIso(w.desde, j), ''); if (m) m.forEach((v, c) => peso.set(c, (peso.get(c) || 0) + v)); }));
+    dias.forEach((f) => { const m = f <= dia ? ventaProdDia(f, '') : null; if (m) m.forEach((v, c) => { if (!peso.has(c)) peso.set(c, v); }); });
+    const claves = [...peso.entries()].filter(([c]) => c).sort((a, b) => b[1] - a[1]).map(([c]) => c);
+    if (!claves.length) return '';
+    if (!UI.vpClave || !claves.includes(UI.vpClave)) UI.vpClave = claves[0];
+    const cl = UI.vpClave;
+    const val = (f) => { const m = ventaProdDia(f, fmt); return m ? m.get(cl) || 0 : null; };
+    const vt = dias.map((f) => (f <= dia ? val(f) : null));
+    const prom = dias.map((_, j) => { const xs = sems.map((w) => val(sumarIso(w.desde, j))).filter((x) => x != null); return xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null; });
+    const hasta = vt.reduce((a, v, j) => (v != null ? j : a), -1);
+    const sv = vt.reduce((a, v) => a + (v || 0), 0), spTot = prom.reduce((a, v) => a + (v || 0), 0), spHasta = prom.slice(0, hasta + 1).reduce((a, v) => a + (v || 0), 0);
+    const pct = (a, b) => (a == null || !b ? '' : `<span class="${a / b - 1 < 0 ? 'neg' : 'pos'}">${Math.round((a / b - 1) * 100)}%</span>`);
+    const nom = ['Sáb', 'Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie'];
+    const fmts = [...new Set([...DIAS.get(dia) ? Object.keys(DIAS.get(dia).c).map((k) => tienda(k.split('|')[0]).formato || '') : []])].filter(Boolean).sort();
+    const tit = `Venta por día · ${cl}${fmt ? ' · ' + fmt : ''} · semana WM ${semWM(deIso(sab))}`;
+    return `<div class="card" id="cardVP"><div class="fila" style="justify-content:space-between"><h2>Venta por día por producto</h2>
+        <div class="fila" style="gap:10px"><label>Formato <select id="vpFmt"><option value="">Todos los formatos</option>${fmts.map((f) => `<option${f === fmt ? ' selected' : ''}>${esc(f)}</option>`).join('')}</select></label>
+        <button class="btn sec mini ico" title="Compartir tarjeta" aria-label="Compartir tarjeta" data-share="${esc(tit)}" data-sub="Al cierre del ${corta(dia)} · ${fmt ? esc(fmt) : 'todos los formatos'} · Directo + CD · promedio de ${sems.length} semanas">${ICO_COMP}</button></div></div>
+      <p class="sub">Directo y CD sumados en la clave. Promedio por día de la semana de las ${sems.length} semanas completas anteriores; la variación de la semana compara lo vendido a la fecha contra el promedio de esos mismos días.</p>
+      <div class="vp-claves" role="radiogroup" aria-label="Producto">${claves.map((c) => `<button type="button" role="radio" aria-checked="${c === cl}" class="vp-cl${c === cl ? ' on' : ''}" data-vpclave="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+      <div class="tbox"><table class="tb"><thead><tr><th>${esc(cl)}</th>${dias.map((f, j) => `<th class="r">${nom[j]} ${p2(deIso(f).getDate())}</th>`).join('')}<th class="r">Semana</th></tr></thead><tbody>
+      <tr><td><b>Venta diaria</b></td>${vt.map((v) => `<td class="r">${v == null ? '' : n0(v)}</td>`).join('')}<td class="r"><b>${n0(sv)}</b></td></tr>
+      <tr><td>Prom. diario ${sems.length} semanas</td>${prom.map((v) => `<td class="r">${n0(v)}</td>`).join('')}<td class="r">${n0(spTot)}</td></tr>
+      <tr><td>Variación</td>${vt.map((v, j) => `<td class="r">${pct(v, prom[j])}</td>`).join('')}<td class="r" title="A la fecha: ${n0(sv)} contra ${n0(spHasta)}">${pct(hasta >= 0 ? sv : null, spHasta)}</td></tr>
+      </tbody></table></div></div>`;
+  }
+  /* Cambiar clave o formato redibuja sólo esta tarjeta, sin mover la pantalla. */
+  function repintarVP() {
+    const c = $('#cardVP'); if (!c) return;
+    const y = window.scrollY; c.outerHTML = tablaProducto(UI.dia); window.scrollTo(0, y);
+    const n = $('#cardVP'); if (n) wireCompartir(n);
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-vpclave]'); if (!b) return;
+    UI.vpClave = b.dataset.vpclave; lsSet('wm.vpClave', UI.vpClave); repintarVP();
+  });
+  document.addEventListener('change', (e) => {
+    if (!e.target || e.target.id !== 'vpFmt') return;
+    UI.vpFmt = e.target.value; lsSet('wm.vpFmt', UI.vpFmt); repintarVP();
+  });
 
   function pintarResumen() {
     const el = $('#v-resumen');
@@ -897,6 +936,7 @@
         <div class="kpi"><small>Regularizadas</small><b>${n0(K.cruce)}</b><span>tiendas con ítem del otro canal</span></div>
       </div></div>
       ${tablaSemana(UI.dia)}
+      ${tablaProducto(UI.dia)}
       <div class="dos"><div class="card"><div class="fila" style="justify-content:space-between"><h2>Por clave</h2><button class="btn sec mini ico" title="Compartir tabla" aria-label="Compartir tabla" data-share="Por clave · cierre ${corta(UI.dia)}" data-sub="Semana WM ${semWM(deIso(UI.dia))} · días de inventario con promedio de ${NSEM()} semanas">${ICO_COMP}</button></div><p class="sub">Días de inventario = OH ÷ venta diaria promedio (${NSEM()} semanas).</p>
         ${tablaHTML('resClave', colsClave, [...porItem.values()], { orden: { k: 'vsem', d: -1 }, total: { clave: 'Total', oh: n0(K.oh), vt: n0(K.vt), vsem: n0(K.vsem), ins: pc(K.ins), cero: n0(rows.filter((r) => r.oh <= 0).length) } })}</div>
       <div class="card"><div class="fila" style="justify-content:space-between"><h2>Por formato</h2><button class="btn sec mini ico" title="Compartir tabla" aria-label="Compartir tabla" data-share="Por formato · cierre ${corta(UI.dia)}" data-sub="Semana WM ${semWM(deIso(UI.dia))}">${ICO_COMP}</button></div><p class="sub">Formato de la tienda según el maestro de tiendas.</p>
