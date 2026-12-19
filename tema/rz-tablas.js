@@ -320,6 +320,13 @@
     let f = parseFloat(getComputedStyle(b).fontSize) || 13;
     while (b.scrollWidth > b.clientWidth + 1 && f > 8) { f -= 0.5; b.style.fontSize = f + 'px'; }
   }
+  /* Cuando terminan de cargar las letras, los tamaños se vuelven a medir (con otra letra el texto mide distinto). */
+  function soltarFijos() {
+    TAM.clear();
+    document.querySelectorAll('.rz-fijo').forEach((b) => { ['width', 'minWidth', 'maxWidth', 'height', 'minHeight', 'maxHeight', 'fontSize'].forEach((p) => { b.style[p] = ''; }); b.classList.remove('rz-fijo'); delete b.dataset.rzFijo; });
+    document.querySelectorAll('table').forEach((t) => { try { fijarBotones(t); } catch (_) {} });
+  }
+  try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => setTimeout(soltarFijos, 50)); } catch (_) {}
   function fijarBotones(t) {
     if (t.closest('[data-rz-libre]')) return;
     const bs = t.querySelectorAll(SEL_BTN); if (!bs.length) return;
@@ -332,7 +339,8 @@
       nuevos.push([b, k]);
     });
     // Medir primero (sin tocar nada) y luego fijar, para no forzar el dibujo en cada botón.
-    const med = nuevos.map(([b, k]) => [b, k, b.offsetWidth, b.offsetHeight]);
+    // Ancho natural: lo que mide, o lo que necesita su texto si ya viene recortado.
+    const med = nuevos.map(([b, k]) => [b, k, Math.max(b.offsetWidth, b.scrollWidth + (b.offsetWidth - b.clientWidth)), b.offsetHeight]);
     med.forEach(([b, k, w, h]) => { if (!w || !h) return; const o = TAM.get(k); if (!o) TAM.set(k, { w, h }); else { if (w > o.w && !o.fijo) o.w = w; if (h > o.h && !o.fijo) o.h = h; } });
     med.forEach(([b, k, w]) => {
       const o = TAM.get(k); if (!o || !w) return;
