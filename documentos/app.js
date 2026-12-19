@@ -1068,13 +1068,21 @@
   /* Los sábados: el rango del crudo de ventas de 4 semanas (sábado a viernes) que toca cargar, y si ya se subió. */
   function pintarRango() {
     const el = $('#rango4s'); if (!el) return;
-    const h = hoy(); if (h.getDay() !== 6) { el.hidden = true; return; }
+    const h = hoy(); if (h.getDay() !== 6) { el.hidden = true; const e2 = $('#rango35'); if (e2) e2.hidden = true; return; }
     const hasta = iso(sumar(h, -1)), desde = iso(sumar(h, -28)), L = subidas();
     const ya = (t) => L.some((x) => x.t === t && x.h >= hasta && (x.d || x.h) <= desde);
     const b = ya('bodega'), d = ya('despacho');
     el.hidden = false; el.className = b && d ? 'ok' : 'falta';
     el.innerHTML = `<small>Ventas 4 semanas · hoy sábado</small><b>${corta(desde)} al ${corta(hasta)}</b>
       <span>${b ? '✔' : '○'} Bodega &nbsp; ${d ? '✔' : '○'} Despacho</span>`;
+    /* Instock de Retail Link: 35 días que terminan el viernes (p. ej. sáb 19/DIC → 13/NOV al 18/DIC). */
+    const e2 = $('#rango35');
+    if (e2) {
+      const d35 = iso(sumar(h, -36));
+      const i = L.some((x) => x.t === 'instock' && (x.s === iso(h) || x.h >= hasta));
+      e2.hidden = false; e2.className = i ? 'ok' : 'falta';
+      e2.innerHTML = `<small>Instock 35 días · Retail Link</small><b>${corta(d35)} al ${corta(hasta)}</b><span>${i ? '✔ Subido' : '○ Falta subirlo'}</span>`;
+    }
   }
   function pintarTodo() { pintarRango(); pintarFalta(); pintarDev(); publicar(); }
 
