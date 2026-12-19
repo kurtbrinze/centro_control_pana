@@ -316,9 +316,10 @@
   }
   function ajustarLetra(b) {
     b.style.fontSize = '';
-    if (b.scrollWidth <= b.clientWidth) return;
+    const cabe = () => { try { const r = document.createRange(); r.selectNodeContents(b); const cs = getComputedStyle(b); return r.getBoundingClientRect().width <= b.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) + 0.5 && b.scrollWidth <= b.clientWidth; } catch (_) { return b.scrollWidth <= b.clientWidth; } };
+    if (cabe()) return;
     let f = parseFloat(getComputedStyle(b).fontSize) || 13;
-    while (b.scrollWidth > b.clientWidth && f > 8) { f -= 0.5; b.style.fontSize = f + 'px'; }
+    while (!cabe() && f > 8) { f -= 0.5; b.style.fontSize = f + 'px'; }
   }
   /* Cuando terminan de cargar las letras, los tamaños se vuelven a medir (con otra letra el texto mide distinto). */
   function soltarFijos() {
@@ -340,7 +341,8 @@
     });
     // Medir primero (sin tocar nada) y luego fijar, para no forzar el dibujo en cada botón.
     // Ancho natural: lo que mide, o lo que necesita su texto si ya viene recortado.
-    const med = nuevos.map(([b, k]) => [b, k, Math.ceil(Math.max(b.offsetWidth, b.scrollWidth + (b.offsetWidth - b.clientWidth)) + 2), b.offsetHeight]);
+    const anchoTexto = (b) => { try { const r = document.createRange(); r.selectNodeContents(b); const cs = getComputedStyle(b); return r.getBoundingClientRect().width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth); } catch (_) { return 0; } };
+    const med = nuevos.map(([b, k]) => [b, k, Math.ceil(Math.max(b.offsetWidth, anchoTexto(b)) + 3), b.offsetHeight]);
     med.forEach(([b, k, w, h]) => { if (!w || !h) return; const o = TAM.get(k); if (!o) TAM.set(k, { w, h }); else { if (w > o.w && !o.fijo) o.w = w; if (h > o.h && !o.fijo) o.h = h; } });
     med.forEach(([b, k, w]) => {
       const o = TAM.get(k); if (!o || !w) return;
