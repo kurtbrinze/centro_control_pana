@@ -9,9 +9,9 @@
    los colores de estado y su texto. Cada gráfica lleva el botón de compartir (rz-tablas.js). */
 window.ReportesWM = function (api) {
   'use strict';
-  const { esc, tienda, frSemana, filasDia, conOH, semWM, deIso, iso, sumarIso, rangoWM, desvDatos } = api;
+  const { esc, tienda, frSemana, filasDia, conOH, semWM, deIso, iso, sumarIso, rangoWM, desvDatos, datosSemana, semanasConVenta } = api;
   const META = 0.95;
-  const R = { n: 13, sem: null, mot: null, charts: [], desv: null, cargandoDesv: false };
+  const R = { n: 13, sem: null, mot: null, charts: [], desv: null, cargandoDesv: false, vista: (localStorage.getItem('wm.rpVista') || 'sem'), anCanal: 'Total', hist: null };
   const el = () => document.getElementById('v-reportes');
   const n0 = (v) => (v == null || !isFinite(v) ? '—' : Math.round(v).toLocaleString('en-US'));
   const pc = (v, d = 1) => (v == null || !isFinite(v) ? '—' : (v * 100).toFixed(d) + '%');
@@ -68,9 +68,14 @@ window.ReportesWM = function (api) {
   }
 
   /* ---------- pantalla ---------- */
+  /* Selector arriba de Reportes: semanales (lo de siempre) o anuales (año en curso y 4 anteriores). */
+  const selVista = () => `<div class="card"><div class="fila" style="gap:10px;flex-wrap:wrap"><div class="seg rp-vista" role="tablist" aria-label="Tipo de reporte">${[['sem', 'Semanales'], ['anual', 'Anuales']].map(([k, t]) => `<button type="button" role="tab" data-rpv="${k}" aria-selected="${R.vista === k}" class="${R.vista === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <span class="muted">${R.vista === 'anual' ? 'Venta y devolución por semana Walmart: año en curso contra los 4 anteriores.' : 'Fill Rate, OH 0, Desviaciones y Ajuste FCST por semana.'}</span></div></div>`;
+  function enlazarVista() { el().querySelectorAll('[data-rpv]').forEach((b) => { b.onclick = () => { if (R.vista === b.dataset.rpv) return; R.vista = b.dataset.rpv; localStorage.setItem('wm.rpVista', R.vista); const y = window.scrollY; pintar(); window.scrollTo(0, y); }; }); }
   function pintar() {
     const e = el(); if (!e) return;
     R.charts.forEach((c) => { try { c.destroy(); } catch (_) {} }); R.charts = [];
+    if (R.vista === 'anual') { pintarAnual(); return; }
     const W = semanas(R.n);
     if (!R.sem || !W.includes(R.sem)) R.sem = W[W.length - 1];
     const FRs = W.map((w) => frSemana(w)), fu = frSemana(R.sem);
@@ -78,7 +83,7 @@ window.ReportesWM = function (api) {
     const ff = frFormato(fu);
     const kpiFR = (t, v, sub) => `<div class="kpi"><small>${t}</small><b class="${v == null ? '' : v >= META ? 'pos' : 'neg'}">${pc(v)}</b><span>${sub}</span></div>`;
     const tieneOH = O.some(Boolean);
-    e.innerHTML = `
+    e.innerHTML = selVista() + `
       <div class="card"><div class="fila" style="gap:14px;flex-wrap:wrap">
         <label>Semanas <select id="rpN">${[8, 13, 26].map((n) => `<option value="${n}"${n === R.n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
         <label>Semana a detallar <select id="rpSem">${W.slice().reverse().map((w) => `<option value="${w}"${w === R.sem ? ' selected' : ''}>${SEMTX(w)} · ${String(w).slice(0, 4)}</option>`).join('')}</select></label>
@@ -144,9 +149,101 @@ window.ReportesWM = function (api) {
           options: Object.assign(base({ beginAtZero: true, ticks: { color: K.tx, font: { size: 11 }, precision: 0 } }), { plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => { const a = ou.clave[claves[c.dataIndex] + '|' + c.dataset.label]; return ' ' + c.dataset.label + ': ' + (a ? a.cero + ' de ' + a.n + ' tiendas (' + (a.cero / a.n * 100).toFixed(1) + '%)' : 'no la maneja'); } } } } }) });
       }
     }
+    enlazarVista();
     $('#rpN').onchange = (ev) => { R.n = +ev.target.value; pintar(); };
     $('#rpSem').onchange = (ev) => { R.sem = ev.target.value; pintar(); };
     pintarDesv();
+  }
+
+  /* ======================= REPORTES ANUALES =======================
+     Historia: historia-anual.json (VT SEMANAL y DEV SEMANAL de los libros DB 2021–2026, por semana WM,
+     total / canal de la tienda / formato). Las semanas que el archivo todavía no tiene salen de la base
+     de la app (venta diaria y devolución semanal). Cada año = las 52 semanas WM que terminan en la misma
+     semana que la última cerrada del año en curso (como las gráficas de Excel: S1 … S52). */
+  async function historia() {
+    if (R.hist) return R.hist;
+    try { const r = await fetch('historia-anual.json', { cache: 'no-cache' }); R.hist = r.ok ? await r.json() : { vt: {}, dev: {} }; } catch (_) { R.hist = { vt: {}, dev: {} }; }
+    return R.hist;
+  }
+  function semanaApp(w) {
+    const D = datosSemana(String(w)); if (!D || !(D.vt > 0) || D.dias < 7) return null;
+    const vt = { t: 0, c: {}, f: {} }, dv = { t: 0, c: {}, f: {} };
+    D.filas.forEach((x) => { const c = x.canal, f = x.formato;
+      vt.t += x.vt; vt.c[c] = (vt.c[c] || 0) + x.vt; vt.f[f] = (vt.f[f] || 0) + x.vt;
+      if (D.hayDev) { dv.t += x.dev; dv.c[c] = (dv.c[c] || 0) + x.dev; dv.f[f] = (dv.f[f] || 0) + x.dev; } });
+    return { vt, dev: D.hayDev ? dv : null };
+  }
+  function serieAnual(H) {
+    const VT = Object.assign({}, H.vt), DEV = Object.assign({}, H.dev);
+    const hoy = iso(new Date());
+    (semanasConVenta() || []).map(String).forEach((w) => { if (VT[w]) return; if (rangoWM(w).hasta >= hoy) return; const a = semanaApp(w); if (a) { VT[w] = a.vt; if (a.dev) DEV[w] = a.dev; } });
+    const todas = Object.keys(VT).sort();
+    const ult = todas[todas.length - 1]; if (!ult) return null;
+    const y0 = +ult.slice(0, 4), wn = +ult.slice(4);
+    const anios = [y0 - 4, y0 - 3, y0 - 2, y0 - 1, y0];
+    const series = anios.map((y) => {
+      let fin = String(y * 100 + wn); if (!VT[fin]) { const prev = todas.filter((w) => w <= fin).pop(); fin = prev && prev.slice(0, 4) === String(y) ? prev : fin; }
+      const i = todas.indexOf(fin); const ws = i >= 0 ? todas.slice(Math.max(0, i - 51), i + 1) : [];
+      while (ws.length < 52) ws.unshift(null);
+      return { y, ws };
+    });
+    return { VT, DEV, anios, series, ult, etiquetas: series[series.length - 1].ws.map((w, j) => (w ? 'S' + (+w.slice(4)) : 'S' + (j + 1))) };
+  }
+  /* Colores por año: un solo tono, del más claro (más antiguo) al más fuerte (año en curso). */
+  function colAnios(K, n) {
+    const base = K.serie[0], sup = K.sup;
+    const hx = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+    const mez = (a, b, t) => '#' + hx(a).map((v, i) => Math.round(v * (1 - t) + hx(b)[i] * t).toString(16).padStart(2, '0')).join('');
+    const tSup = /^#/.test(sup) ? sup : (K.oscuro ? '#191919' : '#ffffff');
+    return Array.from({ length: n }, (_, i) => (i === n - 1 ? base : mez(base, tSup, 0.72 - i * 0.16)));
+  }
+  function devMeta() { try { const o = JSON.parse(localStorage.getItem('rz.wm.devMeta') || 'null'); if (o != null && +o > 0) return +o / 100; const p = JSON.parse(localStorage.getItem('ad_paramsDev') || '{}') || {}; if (+p.devMeta > 0) return +p.devMeta / 100; } catch (_) {} return 0.035; }
+  async function pintarAnual() {
+    const e = el(); if (!e) return;
+    e.innerHTML = selVista() + '<div class="card"><p class="muted">Cargando la historia anual…</p></div>'; enlazarVista();
+    const H = await historia(); if (R.vista !== 'anual') return;
+    const S = serieAnual(H);
+    if (!S) { e.innerHTML = selVista() + '<div class="card"><p class="muted">No hay historia semanal para graficar.</p></div>'; enlazarVista(); return; }
+    const K = tema(), COL = colAnios(K, S.anios.length);
+    const val = (M, w, g, k) => { const o = w && M[w]; if (!o) return null; return g === 't' ? o.t : (o[g] && o[g][k] != null ? o[g][k] : null); };
+    const fmtN = (v) => (v == null ? '' : n0(v));
+    const tabla = (filas, fmt) => `<details class="rp-tbl"><summary>Ver datos</summary><div class="tbox"><table class="tb"><thead><tr><th>Año</th>${S.etiquetas.map((l) => `<th class="r">${l}</th>`).join('')}</tr></thead><tbody>${filas.map((f) => `<tr><td><b>${f.y}</b></td>${f.d.map((v) => `<td class="r">${fmt(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+    const ley = S.anios.map((y, i) => ({ t: String(y), col: COL[i] }));
+    const leyHTML = `<div class="rp-ley">${ley.map((x, i) => `<span><i style="width:18px;height:0;border-top:${i === ley.length - 1 ? 3 : 2}px solid ${x.col}"></i>${esc(x.t)}</span>`).join('')}</div>`;
+    const datosDe = (M, g, k) => S.series.map((s) => ({ y: s.y, ws: s.ws, d: s.ws.map((w) => val(M, w, g, k)) }));
+    const pctDev = (g, k) => S.series.map((s) => ({ y: s.y, ws: s.ws, d: s.ws.map((w) => { const v = val(S.VT, w, g, k), d = val(S.DEV, w, g, k); return v > 0 && d != null ? d / v : null; }) }));
+    const CAN = ['Total', 'CrossDock', 'Directo'];
+    const titCan = R.anCanal === 'Total' ? 'todos los canales' : R.anCanal === 'CrossDock' ? 'CrossDock (CEDI)' : 'Directo';
+    const T = datosDe(S.VT, 't'), F = FORMATOS.map((f) => ({ f, s: datosDe(S.VT, 'f', f) }));
+    const D = R.anCanal === 'Total' ? pctDev('t') : pctDev('c', R.anCanal);
+    const sufT = (d) => d.reduce((a, v) => a + (v || 0), 0);
+    e.innerHTML = selVista() + `
+      <h2 class="rp-h">Venta anual por semana <span class="rp-nota">${S.anios[0]}–${S.anios[S.anios.length - 1]} · 52 semanas que terminan en la ${S.etiquetas[51]} (última cerrada: ${S.ult})</span></h2>
+      <div class="card"><div class="fila" style="justify-content:space-between"><h2>Total unidades vendidas · todos los formatos de Walmart</h2></div>
+        <p class="sub">Venta POS por semana Walmart. ${S.anios.map((y, i) => `${y}: ${n0(sufT(T[i].d))}`).join(' · ')} unidades en las 52 semanas.</p>${leyHTML}
+        <div class="rp-c" style="height:320px"><canvas id="anTot" role="img" aria-label="Venta semanal total por año"></canvas></div>${tabla(T, fmtN)}</div>
+      <h2 class="rp-h">Venta anual por semana por formato</h2>
+      <div class="rp-grid">${F.map((x) => `<div class="card"><h2>Venta semanal ${esc(x.f)}</h2><p class="sub">${S.anios[S.anios.length - 1]}: ${n0(sufT(x.s[x.s.length - 1].d))} u · ${S.anios[S.anios.length - 2]}: ${n0(sufT(x.s[x.s.length - 2].d))} u (52 semanas)</p>${leyHTML}<div class="rp-c"><canvas id="anF_${esc(x.f)}" role="img" aria-label="Venta semanal ${esc(x.f)} por año"></canvas></div>${tabla(x.s, fmtN)}</div>`).join('')}</div>
+      <h2 class="rp-h">Devolución anual por semana</h2>
+      <div class="card"><div class="fila" style="justify-content:space-between;flex-wrap:wrap;gap:10px"><h2>% devolución por semana · ${titCan}</h2>
+          <div class="seg" role="group" aria-label="Canal">${CAN.map((c) => `<button type="button" data-ancan="${c}" class="${R.anCanal === c ? 'on' : ''}">${c === 'CrossDock' ? 'CrossDock (CEDI)' : c}</button>`).join('')}</div></div>
+        <p class="sub">Devolución ÷ venta POS de la semana, por canal de distribución de la tienda. Línea punteada: meta ${(devMeta() * 100).toFixed(1)}%.</p>
+        <div class="rp-ley">${ley.map((x, i) => `<span><i style="width:18px;height:0;border-top:${i === ley.length - 1 ? 3 : 2}px solid ${x.col}"></i>${esc(x.t)}</span>`).join('')}<span><i style="width:18px;height:0;border-top:2px dashed ${K.base}"></i>Meta</span></div>
+        <div class="rp-c" style="height:300px"><canvas id="anDev" role="img" aria-label="Porcentaje de devolución semanal por año"></canvas></div>${tabla(D, (v) => (v == null ? '' : (v * 100).toFixed(2) + '%'))}</div>`;
+    enlazarVista();
+    e.querySelectorAll('[data-ancan]').forEach((b) => { b.onclick = () => { R.anCanal = b.dataset.ancan; const y = window.scrollY; R.charts.forEach((c) => { try { c.destroy(); } catch (_) {} }); R.charts = []; pintarAnual().then(() => window.scrollTo(0, y)); }; });
+    const ds = (rows, pct) => rows.map((r, i) => { const ult = i === rows.length - 1; return { label: String(r.y), data: r.d.map((v) => (v == null ? null : pct ? Math.round(v * 10000) / 100 : Math.round(v))), _ws: r.ws, borderColor: COL[i], backgroundColor: COL[i], borderWidth: ult ? 3 : 2, pointRadius: ult ? 2.5 : 0, pointHoverRadius: 5, spanGaps: false, tension: 0.15, order: rows.length - i }; });
+    const opt = (pct, extra) => ({ responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: false }, tooltip: { itemSort: (a, b) => b.datasetIndex - a.datasetIndex, callbacks: {
+        title: (x) => 'Semana ' + x[0].label,
+        label: (c) => { const w = (c.dataset._ws || [])[c.dataIndex]; return ' ' + c.dataset.label + (w ? ' (' + w + ')' : '') + ': ' + (c.parsed.y == null ? '—' : pct ? c.parsed.y.toFixed(2) + '%' : n0(c.parsed.y)); } } } },
+      scales: { x: { grid: { display: false }, ticks: { color: K.tx, font: { size: 10 }, maxRotation: 0, autoSkip: true, autoSkipPadding: 6 } },
+        y: Object.assign({ beginAtZero: true, grid: { color: K.grid }, border: { display: false }, ticks: { color: K.tx, font: { size: 11 }, callback: (v) => (pct ? v + '%' : n0(v)) } }, extra || {}) } });
+    const nueva = (id, cfg) => { const c = document.getElementById(id); if (c) R.charts.push(new Chart(c, cfg)); };
+    nueva('anTot', { type: 'line', data: { labels: S.etiquetas, datasets: ds(T) }, options: opt(false) });
+    F.forEach((x) => nueva('anF_' + x.f, { type: 'line', data: { labels: S.etiquetas, datasets: ds(x.s) }, options: opt(false) }));
+    const meta = devMeta() * 100;
+    nueva('anDev', { type: 'line', data: { labels: S.etiquetas, datasets: [...ds(D, true), { label: 'Meta', data: S.etiquetas.map(() => meta), borderColor: K.base, borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, order: 99 }] }, options: opt(true) });
   }
   const $ = (s) => el().querySelector(s);
   const ORDEN = ['S19', 'SR16', '5HM4', '6PC4', '10HR3', '10HD7', '5HD2', '5CHD', '1CHD', 'S13', 'S26', 'S11', 'S25'];

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.48';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.49';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Walmart Análisis · Centro de Control</title>
@@ -68,7 +68,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
 .aviso-crudos{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 4px;padding:8px 12px;border:1px solid var(--rz-warn-borde,#a16207);background:var(--rz-warn-bg,rgba(251,191,36,.1));color:var(--rz-warn,#fbbf24);border-radius:10px;font-size:13px}
 .rp-h{font-size:17px;font-weight:600;margin:22px 0 10px}.rp-nota{font-size:13px;font-weight:400;color:var(--rz-tx2,var(--tx2))}
 .rp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:14px}.rp-grid>.card{margin:0}
-.rp-c{position:relative;height:240px}.rp-ley{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--rz-tx2,var(--tx2));margin:2px 0 8px}.rp-ley span{display:inline-flex;align-items:center;gap:6px}.rp-ley i{display:inline-block}
+.rp-c{position:relative;height:240px}.rp-tbl{margin-top:10px}.rp-tbl summary{cursor:pointer;font-size:12px;color:var(--rz-tx2,var(--tx2))}.rp-tbl .tb td,.rp-tbl .tb th{white-space:nowrap;font-size:11px;padding:4px 6px}.rp-ley{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--rz-tx2,var(--tx2));margin:2px 0 8px}.rp-ley span{display:inline-flex;align-items:center;gap:6px}.rp-ley i{display:inline-block}
 .rp-st{font-size:12px;font-weight:500}.rp-st.r{color:var(--rz-crit)}.rp-st.a{color:var(--rz-warn)}
 .rp-mot .chip{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;border:1px solid var(--line2,var(--line));font-size:12px;cursor:pointer}.rp-mot .chip.on{border-color:var(--rz-tx2,#888)}
 .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 6px}

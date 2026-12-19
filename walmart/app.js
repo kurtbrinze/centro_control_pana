@@ -1573,7 +1573,7 @@
   /* Reportes (reportes.js): Fill Rate, OH 0, Desviaciones y Ajuste FCST por canal y formato. */
   let REP = null;
   function pintarReportes() {
-    if (!REP) REP = window.ReportesWM({ esc, tienda, frSemana, filasDia, conOH, semWM, deIso, iso, sumarIso, rangoWM,
+    if (!REP) REP = window.ReportesWM({ esc, tienda, frSemana, filasDia, conOH, semWM, deIso, iso, sumarIso, rangoWM, datosSemana, semanasConVenta,
       desvDatos: async () => { if (!DESV) DESV = window.DesvWM({ esc, tienda, devol: getDevol, onResumen: () => publicarInsight() }); return DESV.datos(); } });
     REP.pintar();
   }
