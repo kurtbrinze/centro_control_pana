@@ -191,11 +191,9 @@ window.ReportesWM = function (api) {
   }
   /* Colores por año: un solo tono, del más claro (más antiguo) al más fuerte (año en curso). */
   function colAnios(K, n) {
-    const base = K.serie[0], sup = K.sup;
-    const hx = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-    const mez = (a, b, t) => '#' + hx(a).map((v, i) => Math.round(v * (1 - t) + hx(b)[i] * t).toString(16).padStart(2, '0')).join('');
-    const tSup = /^#/.test(sup) ? sup : (K.oscuro ? '#191919' : '#ffffff');
-    return Array.from({ length: n }, (_, i) => (i === n - 1 ? base : mez(base, tSup, 0.72 - i * 0.16)));
+    /* Escalera fija: los años viejos más tenues, el año en curso con el color principal (y línea más gruesa). */
+    const esc4 = K.oscuro ? ['#3a4656', '#4e6684', '#6b8fbd', '#97b9e4'] : ['#d3e1f3', '#adc9ec', '#80aae0', '#5089d4'];
+    return Array.from({ length: n }, (_, i) => (i === n - 1 ? K.serie[0] : esc4[Math.max(0, esc4.length - (n - 1) + i)]));
   }
   function devMeta() { try { const o = JSON.parse(localStorage.getItem('rz.wm.devMeta') || 'null'); if (o != null && +o > 0) return +o / 100; const p = JSON.parse(localStorage.getItem('ad_paramsDev') || '{}') || {}; if (+p.devMeta > 0) return +p.devMeta / 100; } catch (_) {} return 0.035; }
   async function pintarAnual() {
