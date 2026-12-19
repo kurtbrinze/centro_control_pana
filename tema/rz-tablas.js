@@ -6,6 +6,9 @@
    3. Sin saltos: al escribir, cambiar un botón o modificar datos la pantalla no se mueve (ver abajo).
    2. Compartir gráficas: cada gráfica (canvas) lleva un botón pequeño con el ícono de compartir que manda
       la imagen al menú Compartir del sistema (WhatsApp u otra app); si el equipo no lo tiene, la copia.
+   4. Botones fijos en tablas: los botones dentro de una celda (estados, selecciones, ✓/P, Guardar…) toman
+      el tamaño que tienen la primera vez que se ven y ya no cambian de ancho ni de alto al cambiar su texto;
+      si el texto nuevo no cabe, se achica la letra. Así la columna no salta. Fuera con data-rz-libre.
    Una tabla o gráfica queda fuera con el atributo data-rz-no (en ella o en un contenedor). Las tablas
    que ya traen su propio manejo de columnas (data-tabla) también quedan fuera. */
 (function () {
@@ -29,6 +32,7 @@
   const css = document.createElement('style');
   css.textContent = `th.rz-th{cursor:pointer;user-select:none}th.rz-th.rz-sobre{box-shadow:inset 3px 0 0 var(--rz-warn,#FBBF24)}th.rz-th .rz-o{font-size:9px;margin-left:4px;opacity:.8}
   .rz-comp{position:absolute;top:6px;right:6px;z-index:3;width:28px;height:28px;border-radius:50%;border:1px solid var(--rz-elev-borde,#323741);background:var(--rz-elev,#1F232B);color:var(--rz-tx,#F3F4F6);display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:.75;padding:0}
+.rz-fijo{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis;box-sizing:border-box!important;flex:none!important}
   .rz-comp:hover{opacity:1}.rz-comp svg{width:15px;height:15px}.rz-comp.ok{color:var(--rz-ok,#4ADE80);border-color:var(--rz-ok,#4ADE80)}`;
   document.head.appendChild(css);
   const ICONO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l5 5-5 5"/><path d="M20 10h-7a8 8 0 0 0-8 8v1"/></svg>';
@@ -273,7 +277,11 @@
     SS.obs.observe(document.body, { childList: true, subtree: true, characterData: true });
   }
   const soltar = () => { if (SS.foto) SS.foto = null; if (SS.minH) { document.body.style.minHeight = ''; SS.minH = false; } };
-  document.addEventListener('pointerdown', (e) => { if (e.button === 0 || e.pointerType !== 'mouse') tomarFoto(e.target); }, true);
+  document.addEventListener('pointerdown', (e) => {
+    // Antes de que el botón cambie: fijar el tamaño que tiene ahora (por si la tabla estaba oculta al dibujarse).
+    try { const t = e.target.closest && e.target.closest('table'); if (t) fijarBotones(t); } catch (_) {}
+    if (e.button === 0 || e.pointerType !== 'mouse') tomarFoto(e.target);
+  }, true);
   document.addEventListener('change', (e) => tomarFoto(e.target), true);
   document.addEventListener('input', (e) => tomarFoto(e.target), true);
   document.addEventListener('keydown', (e) => {
@@ -295,15 +303,57 @@
   /* Mover con las flechas entre campos sí cambia de lugar a propósito: se suelta. */
   document.addEventListener('keydown', (e) => { if (/^Arrow/.test(e.key) && SS.foto && /input|select|textarea/i.test(e.target.tagName)) SS.foto = null; }, true);
 
+
+  /* ---------- botones de tamaño fijo dentro de las tablas ---------- */
+  const TAM = new Map(); // tabla|columna|n.º de botón → { w, h }
+  const SEL_BTN = 'td button, td [role=button], td .chip, td .stb';
+  function claveCol(t, td) {
+    const ths = encabezado(t);
+    const kt = t.dataset.rzKey || (ths ? claveTabla(ths) : PATH + '|' + (t.id || t.className || 'tabla'));
+    const ids = ths ? idsDe(ths) : null;
+    const col = ids && ids[td.cellIndex] != null ? ids[td.cellIndex] : 'c' + td.cellIndex;
+    return kt + '|' + col;
+  }
+  function ajustarLetra(b) {
+    b.style.fontSize = '';
+    if (b.scrollWidth <= b.clientWidth + 1) return;
+    let f = parseFloat(getComputedStyle(b).fontSize) || 13;
+    while (b.scrollWidth > b.clientWidth + 1 && f > 8) { f -= 0.5; b.style.fontSize = f + 'px'; }
+  }
+  function fijarBotones(t) {
+    if (t.closest('[data-rz-libre]')) return;
+    const bs = t.querySelectorAll(SEL_BTN); if (!bs.length) return;
+    const nuevos = [];
+    bs.forEach((b) => {
+      if (b.closest('[data-rz-libre]') || b.classList.contains('rz-comp')) return;
+      const td = b.closest('td'); if (!td || td.closest('table') !== t) return;
+      if (b.dataset.rzFijo) { if (b.dataset.rzTxt !== b.textContent) { b.dataset.rzTxt = b.textContent; if (b.dataset.rzTit) b.title = b.textContent.trim(); ajustarLetra(b); } return; }
+      const k = claveCol(t, td) + '|' + [...td.querySelectorAll(SEL_BTN)].indexOf(b);
+      nuevos.push([b, k]);
+    });
+    // Medir primero (sin tocar nada) y luego fijar, para no forzar el dibujo en cada botón.
+    const med = nuevos.map(([b, k]) => [b, k, b.offsetWidth, b.offsetHeight]);
+    med.forEach(([b, k, w, h]) => { if (!w || !h) return; const o = TAM.get(k); if (!o) TAM.set(k, { w, h }); else { if (w > o.w && !o.fijo) o.w = w; if (h > o.h && !o.fijo) o.h = h; } });
+    med.forEach(([b, k, w]) => {
+      const o = TAM.get(k); if (!o || !w) return;
+      o.fijo = true;
+      b.style.width = b.style.minWidth = b.style.maxWidth = o.w + 'px';
+      b.style.height = b.style.minHeight = b.style.maxHeight = o.h + 'px';
+      b.classList.add('rz-fijo'); b.dataset.rzFijo = '1'; b.dataset.rzTxt = b.textContent;
+      if (!b.title && b.textContent.trim()) { b.title = b.textContent.trim(); b.dataset.rzTit = '1'; }
+      ajustarLetra(b);
+    });
+  }
+
   /* ---------- vigilar la página ---------- */
   let pend = false;
   function revisar() {
     pend = false;
-    document.querySelectorAll('table').forEach((t) => { if (!t.dataset.rzKey) mejorar(t); else revisarFilas(t); });
+    document.querySelectorAll('table').forEach((t) => { if (!t.dataset.rzKey) mejorar(t); else revisarFilas(t); try { fijarBotones(t); } catch (_) {} });
     document.querySelectorAll('canvas').forEach(botonGrafica);
   }
   const pedir = () => { if (!pend) { pend = true; requestAnimationFrame(() => setTimeout(revisar, 30)); } };
-  function iniciar() { revisar(); new MutationObserver(pedir).observe(document.body, { childList: true, subtree: true }); setInterval(() => document.querySelectorAll('canvas:not([data-rz-comp])').forEach(botonGrafica), 1500); }
+  function iniciar() { revisar(); new MutationObserver(pedir).observe(document.body, { childList: true, subtree: true, characterData: true }); setInterval(() => document.querySelectorAll('canvas:not([data-rz-comp])').forEach(botonGrafica), 1500); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
   window.RZTablas = { icono: ICONO, compartirCanvas: compartir, revisar, sinSaltos: { foto: tomarFoto, soltar, estado: () => SS } };
 })();
