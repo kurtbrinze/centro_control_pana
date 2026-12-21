@@ -325,7 +325,9 @@
     const ws = celdas.map((c) => { const cs = getComputedStyle(c); return c.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth); });
     celdas.forEach((c, i) => {
       const id = c.textContent.trim() || '#' + i;
-      const w = Math.floor(Math.max(ws[i], m[id] || 0));
+      // Sólo crece si de verdad hace falta (más de 3 px): así no se arrastra por redondeos ni por
+      // la columna que absorbe el espacio sobrante en tablas de ancho completo.
+      const prev = m[id] || 0, w = ws[i] > prev + 3 || !prev ? Math.floor(ws[i]) : prev;
       if (!w) return;
       m[id] = w;
       if (c.style.minWidth !== w + 'px') c.style.minWidth = w + 'px';
