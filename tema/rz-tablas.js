@@ -9,6 +9,9 @@
    4. Botones fijos en tablas: los botones dentro de una celda (estados, selecciones, ✓/P, Guardar…) toman
       el tamaño que tienen la primera vez que se ven y ya no cambian de ancho ni de alto al cambiar su texto;
       si el texto nuevo no cabe, se achica la letra. Así la columna no salta. Fuera con data-rz-libre.
+   5. Columnas que no saltan: cada tabla recuerda el ancho más grande que ha tenido cada columna y no
+      lo achica cuando se vuelve a dibujar (al escribir un dato cambian textos y las columnas se movían).
+      Se vuelve a medir si cambia el tamaño de la ventana. Fuera con data-rz-libre.
    Una tabla o gráfica queda fuera con el atributo data-rz-no (en ella o en un contenedor). Las tablas
    que ya traen su propio manejo de columnas (data-tabla) también quedan fuera. */
 (function () {
@@ -304,6 +307,41 @@
   document.addEventListener('keydown', (e) => { if (/^Arrow/.test(e.key) && SS.foto && /input|select|textarea/i.test(e.target.tagName)) SS.foto = null; }, true);
 
 
+
+  /* ---------- columnas que no se achican al repintar ---------- */
+  const ANCHO = new Map(); // tabla → { encabezado: ancho máximo }
+  function claveAnchos(t, celdas) {
+    // Por la página y los títulos de las columnas (ordenados, para que mover columnas no cambie la clave).
+    return PATH + '|' + celdas.map((c) => c.textContent.trim().slice(0, 24)).sort().join('¦');
+  }
+  function anchosEstables(t) {
+    if (t.closest('[data-rz-libre]') || !t.offsetParent) return;
+    const fila = t.tHead && t.tHead.rows.length ? t.tHead.rows[t.tHead.rows.length - 1] : (t.rows[0] || null);
+    if (!fila) return;
+    const celdas = [...fila.cells]; if (!celdas.length) return;
+    const k = claveAnchos(t, celdas);
+    const m = ANCHO.get(k) || {};
+    // Ancho del contenido (sin relleno ni borde), que es lo que mide min-width en una celda.
+    const ws = celdas.map((c) => { const cs = getComputedStyle(c); return c.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth); });
+    celdas.forEach((c, i) => {
+      const id = c.textContent.trim() || '#' + i;
+      const w = Math.round(Math.max(ws[i], m[id] || 0));
+      if (!w) return;
+      m[id] = w;
+      if (c.style.minWidth !== w + 'px') c.style.minWidth = w + 'px';
+    });
+    ANCHO.set(k, m);
+  }
+  let tAncho = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(tAncho);
+    tAncho = setTimeout(() => {
+      ANCHO.clear();
+      document.querySelectorAll('table th, table td').forEach((c) => { if (c.style.minWidth) c.style.minWidth = ''; });
+      document.querySelectorAll('table').forEach((t) => { try { anchosEstables(t); } catch (_) {} });
+    }, 250);
+  });
+
   /* ---------- botones de tamaño fijo dentro de las tablas ---------- */
   const TAM = new Map(); // tabla|columna|n.º de botón → { w, h }
   const SEL_BTN = 'td button, td [role=button], td .chip, td .stb';
@@ -359,11 +397,23 @@
   let pend = false;
   function revisar() {
     pend = false;
-    document.querySelectorAll('table').forEach((t) => { if (!t.dataset.rzKey) mejorar(t); else revisarFilas(t); try { fijarBotones(t); } catch (_) {} });
+    document.querySelectorAll('table').forEach((t) => { if (!t.dataset.rzKey) mejorar(t); else revisarFilas(t); try { fijarBotones(t); } catch (_) {} try { anchosEstables(t); } catch (_) {} });
     document.querySelectorAll('canvas').forEach(botonGrafica);
   }
   const pedir = () => { if (!pend) { pend = true; requestAnimationFrame(() => setTimeout(revisar, 30)); } };
-  function iniciar() { revisar(); new MutationObserver(pedir).observe(document.body, { childList: true, subtree: true, characterData: true }); setInterval(() => document.querySelectorAll('canvas:not([data-rz-comp])').forEach(botonGrafica), 1500); }
+  /* Antes de que el navegador pinte (el observador corre antes del dibujo): las tablas que cambiaron
+     recuperan sus anchos y botones, así no se alcanza a ver el salto. */
+  function alInstante(recs) {
+    const ts = new Set();
+    for (const r of recs) {
+      const n = r.target && r.target.nodeType === 1 ? r.target : r.target && r.target.parentElement;
+      const t = n && n.closest && n.closest('table'); if (t) ts.add(t);
+      r.addedNodes && r.addedNodes.forEach((a) => { if (a.nodeType !== 1) return; if (a.tagName === 'TABLE') ts.add(a); else a.querySelectorAll && a.querySelectorAll('table').forEach((x) => ts.add(x)); });
+      if (ts.size > 40) break;
+    }
+    ts.forEach((t) => { try { fijarBotones(t); } catch (_) {} try { anchosEstables(t); } catch (_) {} });
+  }
+  function iniciar() { revisar(); new MutationObserver((recs) => { alInstante(recs); pedir(); }).observe(document.body, { childList: true, subtree: true, characterData: true }); setInterval(() => document.querySelectorAll('canvas:not([data-rz-comp])').forEach(botonGrafica), 1500); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
   window.RZTablas = { icono: ICONO, compartirCanvas: compartir, revisar, sinSaltos: { foto: tomarFoto, soltar, estado: () => SS } };
 })();
