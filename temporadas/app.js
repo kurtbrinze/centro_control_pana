@@ -105,7 +105,7 @@
         <p class="sub">Las rutas (vendedores) salen del Excel y son las mismas de Resumen Rutas. Marca las que quieres ver <b>aparte</b> en los resúmenes (p. ej. la central de la cadena).</p>
         <div class="chips">${rts.map((x) => `<label class="chip${(t.rutasAparte || []).includes(x) ? ' on' : ''}"><input type="checkbox" data-aparte="${esc(x)}"${(t.rutasAparte || []).includes(x) ? ' checked' : ''}>${esc(x)}</label>`).join('') || '<span class="muted">Sin rutas todavía.</span>'}</div>
         <h3 class="sub2">Llevar a la Agenda</h3>
-        <p class="sub">Las rutas marcadas aparecen en la Agenda el <b>día de carga</b>, en «Por programar», para que no se te olvide programarlas.</p>
+        <p class="sub">Las rutas marcadas aparecen en la Agenda el <b>día de entrega</b>, en «Por programar», para que no se te olvide programarlas.</p>
         <div class="chips">${rts.map((x) => `<label class="chip${(t.agendaRutas || []).includes(x) ? ' on' : ''}"><input type="checkbox" data-agenda="${esc(x)}"${(t.agendaRutas || []).includes(x) ? ' checked' : ''}>${esc(x)}</label>`).join('') || '<span class="muted">Sin rutas todavía.</span>'}</div>
       </div>
       ${tarjetaDespachos(t)}

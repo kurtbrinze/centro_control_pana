@@ -10,7 +10,8 @@
       el tamaño que tienen la primera vez que se ven y ya no cambian de ancho ni de alto al cambiar su texto;
       si el texto nuevo no cabe, se achica la letra. Así la columna no salta. Fuera con data-rz-libre.
    5. Columnas de ancho fijo: cada tabla se mide una vez, con datos, y conserva esos anchos exactos al
-      volver a dibujarse. Una columna sólo crece si su contenido no cabe. Se vuelve a medir si cambia el tamaño de la ventana. Fuera con data-rz-libre.
+      volver a dibujarse. Una columna sólo crece si su contenido no cabe. Las filas tampoco cambian de alto mientras se escribe.
+      Se vuelve a medir si cambia el tamaño de la ventana. Fuera con data-rz-libre.
    Una tabla o gráfica queda fuera con el atributo data-rz-no (en ella o en un contenedor). Las tablas
    que ya traen su propio manejo de columnas (data-tabla) también quedan fuera. */
 (function () {
@@ -414,8 +415,26 @@
     m.w = w.map((x) => Math.round(x * 100) / 100);
     ponerAnchos(t, k, m.w);
   }
+  /* ---------- filas que no cambian de alto al escribir ----------
+     Mientras se están ingresando datos en una tabla, cada fila conserva el alto más grande que ha tenido:
+     si un texto pequeño aparece y desaparece debajo de un número, las filas de abajo no suben ni bajan. */
+  const ALTO = new Map(); // tabla → { fila: alto }
+  function altosEstables(t) {
+    if (!t.dataset.rzAk || !t.dataset.rzAnchos || !t.offsetParent) return;
+    const k = t.dataset.rzAnchos.split('|').slice(0, -1).join('|');
+    const rs = [...t.rows].filter((r) => r.parentElement.tagName !== 'THEAD' && r.cells.length > 1).slice(0, 400);
+    const act = document.activeElement, editando = Date.now() - tDato < 3000 || (act && /INPUT|SELECT|TEXTAREA/.test(act.tagName) && t.contains(act));
+    if (!editando) ALTO.delete(k);
+    const m = ALTO.get(k) || {}, vez = {};
+    const id = rs.map((r) => { const x = (r.dataset.fila || r.cells[0].textContent.trim().slice(0, 30)) || '-'; vez[x] = (vez[x] || 0) + 1; return x + '#' + vez[x]; });
+    if (editando) rs.forEach((r, i) => { const h = m[id[i]]; if (h && r.style.height !== h + 'px') r.style.height = h + 'px'; });
+    const hs = rs.map((r) => r.getBoundingClientRect().height);
+    hs.forEach((h, i) => { if (h && h > (m[id[i]] || 0) + 0.3) m[id[i]] = Math.round(h * 100) / 100; });
+    ALTO.set(k, m);
+  }
   function remedirAnchos() {
-    ANCHO.clear();
+    ANCHO.clear(); ALTO.clear();
+    document.querySelectorAll('tr').forEach((x) => { if (x.style.height) x.style.height = ''; });
     const ts = [...document.querySelectorAll('table')];
     ts.forEach(soltarAnchos);
     ts.forEach((t) => { try { anchosEstables(t); } catch (_) {} });
@@ -485,7 +504,7 @@
   let pend = false;
   function revisar() {
     pend = false;
-    document.querySelectorAll('table').forEach((t) => { if (!t.dataset.rzKey) mejorar(t); else revisarFilas(t); try { fijarBotones(t); } catch (_) {} try { anchosEstables(t); } catch (_) {} });
+    document.querySelectorAll('table').forEach((t) => { if (!t.dataset.rzKey) mejorar(t); else revisarFilas(t); try { fijarBotones(t); } catch (_) {} try { anchosEstables(t); altosEstables(t); } catch (_) {} });
     document.querySelectorAll('canvas').forEach(botonGrafica);
   }
   const pedir = () => { if (!pend) { pend = true; requestAnimationFrame(() => setTimeout(revisar, 30)); } };
@@ -499,7 +518,7 @@
       r.addedNodes && r.addedNodes.forEach((a) => { if (a.nodeType !== 1) return; if (a.tagName === 'TABLE') ts.add(a); else a.querySelectorAll && a.querySelectorAll('table').forEach((x) => ts.add(x)); });
       if (ts.size > 40) break;
     }
-    ts.forEach((t) => { try { fijarBotones(t); } catch (_) {} try { anchosEstables(t); } catch (_) {} });
+    ts.forEach((t) => { try { fijarBotones(t); } catch (_) {} try { anchosEstables(t); altosEstables(t); } catch (_) {} });
   }
   function iniciar() { revisar(); new MutationObserver((recs) => { alInstante(recs); pedir(); }).observe(document.body, { childList: true, subtree: true, characterData: true }); setInterval(() => document.querySelectorAll('canvas:not([data-rz-comp])').forEach(botonGrafica), 1500); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
