@@ -9,9 +9,8 @@
    4. Botones fijos en tablas: los botones dentro de una celda (estados, selecciones, ✓/P, Guardar…) toman
       el tamaño que tienen la primera vez que se ven y ya no cambian de ancho ni de alto al cambiar su texto;
       si el texto nuevo no cabe, se achica la letra. Así la columna no salta. Fuera con data-rz-libre.
-   5. Columnas que no saltan: cada tabla recuerda el ancho más grande que ha tenido cada columna y no
-      lo achica cuando se vuelve a dibujar (al escribir un dato cambian textos y las columnas se movían).
-      Se vuelve a medir si cambia el tamaño de la ventana. Fuera con data-rz-libre.
+   5. Columnas de ancho fijo: cada tabla se mide una vez, con datos, y conserva esos anchos exactos al
+      volver a dibujarse. Una columna sólo crece si su contenido no cabe. Se vuelve a medir si cambia el tamaño de la ventana. Fuera con data-rz-libre.
    Una tabla o gráfica queda fuera con el atributo data-rz-no (en ella o en un contenedor). Las tablas
    que ya traen su propio manejo de columnas (data-tabla) también quedan fuera. */
 (function () {
@@ -308,41 +307,128 @@
 
 
 
-  /* ---------- columnas que no se achican al repintar ---------- */
-  const ANCHO = new Map(); // tabla → { encabezado: ancho máximo }
-  function claveAnchos(t, celdas) {
-    // Por la página y los títulos de las columnas (ordenados, para que mover columnas no cambie la clave).
-    return PATH + '|' + celdas.map((c) => c.textContent.trim().slice(0, 24)).sort().join('¦');
+  /* ---------- columnas de ancho fijo ----------
+     La primera vez que una tabla tiene datos se mide como la reparte el navegador y desde ahí queda con
+     esos anchos exactos (table-layout: fixed + <colgroup>). Al repintarse recibe los mismos anchos antes
+     de que se dibuje, así que ninguna columna se corre por mucho que cambien los números o los textos.
+     Sólo si algo de verdad no cabe, esa columna crece tomando el espacio de las que tienen de sobra. */
+  const ANCHO = new Map(); // tabla → { w: anchos de cada columna, base: lo que ya se salía, filas, caja }
+  let tDato = 0;
+  ['input', 'change'].forEach((ev) => document.addEventListener(ev, (e) => { if (e.target.closest && e.target.closest('table')) tDato = Date.now(); }, true));
+  /* Celdas que dan el ancho de cada columna: una fila sin celdas combinadas. */
+  function filaGuia(t) {
+    const f0 = t.rows[0]; if (!f0) return null;
+    const visibles = (r) => [...r.cells].filter((c) => c.offsetWidth > 0);
+    const n = visibles(f0).reduce((a, c) => a + c.colSpan, 0);
+    for (const tb of t.tBodies) for (let i = 0; i < Math.min(tb.rows.length, 60); i++) {
+      const cs = visibles(tb.rows[i]);
+      if (cs.length === n && cs.every((c) => c.colSpan === 1)) return cs;
+    }
+    return null;
+  }
+  function claveAnchos(t) {
+    const hs = t.tHead ? [...t.tHead.rows].map((r) => [...r.cells].map((c) => etiqueta(c).slice(0, 24) + (c.colSpan > 1 ? '*' + c.colSpan : '')).join('¦')).join('‖') : '';
+    const k = PATH + '|' + (t.id || t.dataset.anchos || '') + '|' + hs;
+    // Varias tablas iguales en la pantalla (una tarjeta por cliente, por ejemplo): cada una con lo suyo.
+    let n = 0;
+    for (const x of document.querySelectorAll('table')) { if (x === t) break; if (x.offsetParent && x.id === t.id && x.dataset.rzAk === k) n++; }
+    return [k, k + '|' + n];
+  }
+  function soltarAnchos(t) {
+    const g = t.querySelector(':scope > colgroup[data-rz-cols]'); if (g) g.remove();
+    if (t.dataset.rzAnchos) { t.style.tableLayout = ''; t.style.width = t.dataset.rzW0 || ''; delete t.dataset.rzAnchos; delete t.dataset.rzW0; }
+  }
+  function ponerAnchos(t, k, w) {
+    const total = w.reduce((a, b) => a + b, 0), firma = k + '|' + w.join(',');
+    const g0 = t.querySelector(':scope > colgroup[data-rz-cols]');
+    if (g0 && t.dataset.rzAnchos === firma) return;
+    if (!t.dataset.rzAnchos) t.dataset.rzW0 = t.style.width || '';
+    const g = g0 || document.createElement('colgroup');
+    g.dataset.rzCols = '1';
+    g.innerHTML = w.map((x) => `<col style="width:${x}px">`).join('');
+    if (!g0) t.insertBefore(g, t.caption ? t.caption.nextSibling : t.firstChild);
+    t.style.tableLayout = 'fixed'; t.style.width = total + 'px';
+    t.dataset.rzAnchos = firma;
+  }
+  const sale = (c) => c.scrollWidth - c.clientWidth;
+  /* Cuánto se sale el contenido en cada columna (la peor celda). */
+  function salidas(t, n) {
+    const m = new Array(n).fill(0); let vistas = 0;
+    for (const r of t.rows) {
+      if (++vistas > 400) break;
+      let i = 0;
+      for (const c of r.cells) { if (!c.offsetWidth) continue; if (c.colSpan === 1 && i < n && c.rowSpan === 1) { const s = sale(c); if (s > m[i]) m[i] = s; } i += c.colSpan; }
+    }
+    return m;
+  }
+  /* Espacio libre de cada columna: lo que sobra en su celda más llena. */
+  function sobras(t, n) {
+    const m = new Array(n).fill(Infinity), rg = document.createRange(); let vistas = 0;
+    for (const r of t.rows) {
+      if (++vistas > 400) break;
+      let i = 0;
+      for (const c of r.cells) {
+        if (!c.offsetWidth) continue;
+        if (c.colSpan === 1 && i < n) {
+          rg.selectNodeContents(c); const cs = getComputedStyle(c);
+          const libre = c.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - rg.getBoundingClientRect().width;
+          if (libre < m[i]) m[i] = libre;
+        }
+        i += c.colSpan;
+      }
+    }
+    return m.map((x) => (x === Infinity ? 0 : Math.max(0, x - 4)));
   }
   function anchosEstables(t) {
-    if (t.closest('[data-rz-libre]') || !t.offsetParent) return;
-    const fila = t.tHead && t.tHead.rows.length ? t.tHead.rows[t.tHead.rows.length - 1] : (t.rows[0] || null);
-    if (!fila) return;
-    const celdas = [...fila.cells]; if (!celdas.length) return;
-    const k = claveAnchos(t, celdas);
-    const m = ANCHO.get(k) || {};
-    // Ancho del contenido (sin relleno ni borde), que es lo que mide min-width en una celda.
-    const ws = celdas.map((c) => { const cs = getComputedStyle(c); return c.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth); });
-    celdas.forEach((c, i) => {
-      const id = c.textContent.trim() || '#' + i;
-      // Sólo crece si de verdad hace falta (más de 3 px): así no se arrastra por redondeos ni por
-      // la columna que absorbe el espacio sobrante en tablas de ancho completo.
-      const prev = m[id] || 0, w = ws[i] > prev + 3 || !prev ? Math.floor(ws[i]) : prev;
-      if (!w) return;
-      m[id] = w;
-      if (c.style.minWidth !== w + 'px') c.style.minWidth = w + 'px';
+    if (t.closest('[data-rz-libre]') || !t.offsetParent || t.parentElement.closest('table')) return;
+    const propio = t.querySelector(':scope > colgroup:not([data-rz-cols])');
+    if (propio || (!t.dataset.rzAnchos && getComputedStyle(t).tableLayout === 'fixed')) return; // ya trae sus anchos
+    const [ak, k] = claveAnchos(t); t.dataset.rzAk = ak;
+    if (t.dataset.rzAnchos && !t.dataset.rzAnchos.startsWith(k + '|')) soltarAnchos(t);
+    const guia = filaGuia(t); if (!guia) { soltarAnchos(t); return; }
+    const n = guia.length, caja = t.parentElement.clientWidth, filas = t.rows.length;
+    let m = ANCHO.get(k);
+    // Se vuelve a medir si llegaron datos nuevos (muchas más filas) y no es por estar escribiendo.
+    if (m && (m.w.length !== n || Math.abs(m.caja - caja) > 24 || (filas > m.filas * 2 + 3 && Date.now() - tDato > 2000))) { m = null; soltarAnchos(t); }
+    if (!m) {
+      soltarAnchos(t);
+      const g = filaGuia(t); if (!g) return;
+      const w = g.map((c) => Math.round(c.getBoundingClientRect().width * 100) / 100);
+      if (w.some((x) => !x)) return;
+      m = { w, base: salidas(t, n), filas, caja };
+      ANCHO.set(k, m);
+      ponerAnchos(t, k, m.w);
+      return;
+    }
+    ponerAnchos(t, k, m.w);
+    const falta = salidas(t, n).map((s, i) => (s > m.base[i] + 1 ? s - m.base[i] + 6 : 0));
+    if (!falta.some(Boolean)) return;
+    let libre = sobras(t, n).map((x, i) => (falta[i] ? 0 : x));
+    const w = m.w.slice();
+    falta.forEach((f, i) => {
+      if (!f) return;
+      w[i] += f;
+      let q = f;
+      while (q > 0.5) { const j = libre.indexOf(Math.max(...libre)); if (j < 0 || libre[j] < 1) break; const d = Math.min(q, libre[j]); w[j] -= d; libre[j] -= d; q -= d; }
     });
-    ANCHO.set(k, m);
+    m.w = w.map((x) => Math.round(x * 100) / 100);
+    ponerAnchos(t, k, m.w);
   }
-  let tAncho = null;
+  function remedirAnchos() {
+    ANCHO.clear();
+    const ts = [...document.querySelectorAll('table')];
+    ts.forEach(soltarAnchos);
+    ts.forEach((t) => { try { anchosEstables(t); } catch (_) {} });
+  }
+  let tAncho = null, vw = window.innerWidth;
   window.addEventListener('resize', () => {
-    clearTimeout(tAncho);
-    tAncho = setTimeout(() => {
-      ANCHO.clear();
-      document.querySelectorAll('table th, table td').forEach((c) => { if (c.style.minWidth) c.style.minWidth = ''; });
-      document.querySelectorAll('table').forEach((t) => { try { anchosEstables(t); } catch (_) {} });
-    }, 250);
+    if (window.innerWidth === vw) return; // sólo cambió el alto (teclado del teléfono, por ejemplo)
+    vw = window.innerWidth;
+    clearTimeout(tAncho); tAncho = setTimeout(remedirAnchos, 200);
   });
+  /* En papel manda el ancho de la hoja. */
+  window.addEventListener('beforeprint', () => document.querySelectorAll('table').forEach(soltarAnchos));
+  window.addEventListener('afterprint', () => document.querySelectorAll('table').forEach((t) => { try { anchosEstables(t); } catch (_) {} }));
 
   /* ---------- botones de tamaño fijo dentro de las tablas ---------- */
   const TAM = new Map(); // tabla|columna|n.º de botón → { w, h }
@@ -367,7 +453,7 @@
     document.querySelectorAll('.rz-fijo').forEach((b) => { ['width', 'minWidth', 'maxWidth', 'height', 'minHeight', 'maxHeight', 'fontSize'].forEach((p) => { b.style[p] = ''; }); b.classList.remove('rz-fijo'); delete b.dataset.rzFijo; });
     document.querySelectorAll('table').forEach((t) => { try { fijarBotones(t); } catch (_) {} });
   }
-  try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => setTimeout(soltarFijos, 50)); } catch (_) {}
+  try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => setTimeout(() => { soltarFijos(); remedirAnchos(); }, 50)); } catch (_) {}
   function fijarBotones(t) {
     if (t.closest('[data-rz-libre]')) return;
     const bs = t.querySelectorAll(SEL_BTN); if (!bs.length) return;
