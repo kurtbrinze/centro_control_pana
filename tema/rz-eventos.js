@@ -78,6 +78,7 @@
       const doc = await getAnio(y); if (!doc || !doc.dias) continue;
       Object.assign(desc, doc.desc || {});
       Object.entries(doc.dias).forEach(([f, ar]) => {
+        if (!ar || !ar.d || !ar.e) return; // día con una sola área cargada (bodega sin despacho o al revés): no es un día normal
         const m = {}; Object.values(ar || {}).forEach((x) => Object.entries(x || {}).forEach(([c, v]) => { m[c] = (m[c] || 0) + (+(v && v[0]) || 0); }));
         dias[f] = m;
       });
