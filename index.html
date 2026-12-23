@@ -330,7 +330,7 @@ table,.tb,.big strong,.sts b{font-variant-numeric:tabular-nums}
 </div>
 
 <script>
-const VERSION = 'V.2026.80';
+const VERSION = 'V.2026.81';
 
 /* Copia de respaldo del registro. La fuente principal es apps.json. */
 const RESPALDO = [
@@ -1436,7 +1436,19 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   window.addEventListener('hashchange', leerHash);
   leerHash();
   precargar();
+  setTimeout(fotoForecast, 25000); setInterval(fotoForecast, 3600000);
 })();
+/* Forecast de Tendencias: se guarda solo el último día del mes y cada viernes, aunque no se abra esa app.
+   Tendencias escondida revisa si falta y lo guarda; aquí sólo se le abre una vez al día, y se cierra. */
+function fotoForecast(){
+  try {
+    const d = new Date(), k = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+    if (localStorage.getItem('cc.fotoForecast') === k || !localStorage.getItem('pedpana.clave')) return;
+    if (document.querySelector('iframe[src*="/tendencias/"]')) { localStorage.setItem('cc.fotoForecast', k); return; }
+    const f = document.createElement('iframe'); f.src = '/tendencias/?foto=1'; f.id = 'fotoFc'; f.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;border:0'; f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
+    document.body.appendChild(f); localStorage.setItem('cc.fotoForecast', k); setTimeout(() => f.remove(), 90000);
+  } catch (_) {}
+}
 </script>
 <!-- Maestro único de tiendas Walmart: se publica al abrir el Centro para que todas las apps usen el mismo (Walmart Análisis › Tiendas). -->
 <script src="/tema/rz-fmt.js"></script>

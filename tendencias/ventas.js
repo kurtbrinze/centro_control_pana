@@ -31,8 +31,10 @@
   }
   const vista = (a) => vistas[a] || (vistas[a] = K.vista(P, a));
   const kAj = () => U.desde + '|' + U.hasta;
-  const ajustes = () => (lee('td.ventas.aj', {})[kAj()] || {});
-  function ponAjuste(m, v) { const t = lee('td.ventas.aj', {}), k = kAj(), o = t[k] || {}; delete t[k]; if (v) o[m] = v; else delete o[m]; if (Object.keys(o).length) t[k] = o; const ks = Object.keys(t); while (ks.length > 30) delete t[ks.shift()]; pon('td.ventas.aj', t); }
+  /* Ajuste % de un período: las sugerencias aprobadas para ese mes, y encima lo escrito a mano. */
+  const aprobados = (desde) => (window.Forecast ? window.Forecast.aprobados(desde) : {});
+  const ajustesDe = (desde, hasta) => ({ ...aprobados(desde), ...(lee('td.ventas.aj', {})[desde + '|' + hasta] || {}) });
+  function ponAjuste(m, v) { const t = lee('td.ventas.aj', {}), k = kAj(), o = t[k] || {}; delete t[k]; const ap = aprobados(U.desde)[m] || 0; if (v !== ap) o[m] = v; else delete o[m]; if (Object.keys(o).length) t[k] = o; const ks = Object.keys(t); while (ks.length > 30) delete t[ks.shift()]; pon('td.ventas.aj', t); }
   /** Lo programado en Temporadas de una clave, por día de entrega. */
   function programado(m, a, b) {
     let t = 0; const T = lee('rz.temporadas', null);
@@ -40,16 +42,17 @@
     return t;
   }
 
-  function calcular() {
-    const esT = U.area === 'T' || U.area === 'x', W = vista(esT ? 'T' : U.area), VA = { e: vista('e'), d: vista('d') }, a = K.aN(U.desde), b = K.aN(U.hasta), y0 = +U.desde.slice(0, 4), dy = +U.hasta.slice(0, 4) - y0;
+  /** Ventas y forecast de un período. corte: calcular como si las ventas llegaran sólo hasta ese día. */
+  function calcular(o) {
+    const { area, desde, hasta, corte, sinErr } = o, alDia = (v) => (corte != null && corte < v.corte ? { ...v, corte } : v), esT = area === 'T' || area === 'x', W = alDia(vista(esT ? 'T' : area)), VA = { e: alDia(vista('e')), d: alDia(vista('d')) }, a = K.aN(desde), b = K.aN(hasta), y0 = +desde.slice(0, 4), dy = +hasta.slice(0, 4) - y0;
     const conF = b > W.corte, fa = Math.max(a, W.corte + 1), anios = [];
     for (let y = Math.max(2021, y0 - 5); y <= y0; y++) {
-      const i = K.aN(K.enAnio(U.desde, y)), j = K.aN(K.enAnio(U.hasta, y + dy)); if (j < P.n0 || i > W.corte) continue;
+      const i = K.aN(K.enAnio(desde, y)), j = K.aN(K.enAnio(hasta, y + dy)); if (j < P.n0 || i > W.corte) continue;
       const d = K.diasDe(W, i, j); if (!d.hay && !d.faltan.length) continue;
       anios.push({ y, i, j, hay: d.hay, faltan: d.faltan, parcial: j > W.corte, corto: d.hay < (d.hay + d.faltan.length) / 2 });
     }
     let dF = 0; if (conF) for (let n = fa; n <= b; n++) if (!K.cerrado(n)) dF++;
-    const act = anios.find((x) => x.y === y0) || null, ant = anios.find((x) => x.y === y0 - 1 && !x.corto) || null, dias = (act ? act.hay : 0) + dF, aj = ajustes();
+    const act = anios.find((x) => x.y === y0) || null, ant = anios.find((x) => x.y === y0 - 1 && !x.corto) || null, dias = (act ? act.hay : 0) + dF, aj = o.aj || {};
     const filas = Object.values(W.M).map((M) => {
       const r = { m: M.m, otros: M.otros, u: {}, q: {}, cods: M.cods };
       anios.forEach((x) => { r.u[x.y] = K.suma(W, M.u, x.i, x.j); r.q[x.y] = K.suma(W, M.q, x.i, x.j); });
@@ -59,14 +62,14 @@
         r.aj = +aj[M.m] || 0; const v = act ? r.u[y0] : 0, k = 1 + r.aj / 100; let f = 0, e = 0;
         const PA = esT ? ['e', 'd'].filter((z) => VA[z].M[M.m]).map((z) => [VA[z], VA[z].M[M.m].u, z]) : null, por = {};
         if (TEMP.has(M.m)) {
-          const i1 = K.aN(K.enAnio(K.aF(fa), +K.aF(fa).slice(0, 4) - 1)), j1 = K.aN(K.enAnio(U.hasta, y0 + dy - 1)), de1 = (z, i, j) => (VA[z].M[M.m] ? K.suma(VA[z], VA[z].M[M.m].u, i, j) : 0);
+          const i1 = K.aN(K.enAnio(K.aF(fa), +K.aF(fa).slice(0, 4) - 1)), j1 = K.aN(K.enAnio(hasta, y0 + dy - 1)), de1 = (z, i, j) => (VA[z].M[M.m] ? K.suma(VA[z], VA[z].M[M.m].u, i, j) : 0);
           const prog = programado(M.m, fa, b); r.de = prog ? 'temp' : 'ant';
           // El programa de Temporadas no dice el área: se reparte como salió el año pasado (el período, o los 60 días antes).
           let ve = de1('e', i1, j1), vd = de1('d', i1, j1); if (prog && !(ve + vd > 0)) { ve = de1('e', i1 - 60, j1); vd = de1('d', i1 - 60, j1); }
-          por.e = prog ? (ve + vd > 0 ? (prog * ve) / (ve + vd) : 0) : ve; por.d = prog ? prog - por.e : vd; f = esT ? por.e + por.d : por[U.area];
+          por.e = prog ? (ve + vd > 0 ? (prog * ve) / (ve + vd) : 0) : ve; por.d = prog ? prog - por.e : vd; f = esT ? por.e + por.d : por[area];
         } else {
           const p = PA ? K.pronSuma(PA, W.corte, fa, b) : K.pronostico(W, M.u, W.corte, fa, b);
-          if (p) { f = p.total; r.diaF = p.dia; if (PA) PA.forEach((z, n) => { por[z[2]] = p.partes[n] ? p.partes[n].total : 0; }); e = K.errorDe(W, M.u, fa, b, PA); r.err = e; if (e == null) e = 0.4; }
+          if (p) { f = p.total; r.diaF = p.dia; if (PA) PA.forEach((z, n) => { por[z[2]] = p.partes[n] ? p.partes[n].total : 0; }); e = sinErr ? null : K.errorDe(W, M.u, fa, b, PA); r.err = e; if (e == null) e = 0.4; }
         }
         if (esT) { // cada área con su propio precio; el del total sale de los dos
           const px = {}; r.ar = {}; ['e', 'd'].forEach((z) => { const Z = VA[z].M[M.m], u = Z ? K.suma(W, Z.u, W.corte - 55, W.corte) : 0; px[z] = u > 0 ? K.suma(W, Z.q, W.corte - 55, W.corte) / u : r.precio; r.ar[z] = { resto: (por[z] || 0) * k, precio: px[z] }; });
@@ -127,6 +130,7 @@
       <div class="chips">${E.map((r) => `<button type="button" class="chip on" data-vq="${esc(r.m)}" title="Quitar ${esc(nomCorto(r.m))}">${esc(nomCorto(r.m))} ×</button>`).join('')}</div>
       <div class="fila" style="gap:8px;margin-left:auto;flex-wrap:nowrap"><button type="button" class="btn sec mini" id="vtSolo"${n ? '' : ' disabled'} aria-pressed="${!!(U.solo && n)}">${U.solo && n ? 'Ver todos los productos' : 'Ver sólo estos'}</button><button type="button" class="btn mini" id="vtJuntos"${n > 1 ? '' : ' disabled'}>Gráfica juntos</button><button type="button" class="btn sec mini" id="vtLimpia"${n ? '' : ' disabled'}>Quitar marcas</button></div></div>`;
   }
+  const apr = (r) => { const p = aprobados(U.desde)[r.m]; return p && p === r.aj ? ' title="Sugerencia aprobada en Precisión"' : ''; };
   /* Despacho | Bodega | Total lado a lado: año anterior, forecast (o el año), variación y QQ. */
   function tablaAreas() {
     const L = filtradas(), todas = L.length > 0 && L.every((r) => marcado(r.m)), q = U.med === 'q', ya = R.ant && R.ant.y, aj = R.conF, GR = [['e', 'Despacho'], ['d', 'Bodega'], ['t', 'Total']];
@@ -135,7 +139,7 @@
     const pa = (v) => (v == null ? null : U.prom ? v / R.ant.hay : v), ph = (v) => (v == null ? null : U.prom ? v / R.dias : v), vr = (h, x) => (h == null || !x ? null : porDia() ? h / R.dias / (x / R.ant.hay) - 1 : h / x - 1);
     const qz = (r, z) => (r.sinQQ || r.otros ? null : z === 't' ? r.qq : r.ar[z].qq), nh = aj ? 'Forecast' : R.y0, s = (f) => L.reduce((t, r) => t + (f(r) || 0), 0);
     const cab = `<th class="ck"><input type="checkbox" id="vtTodas"${todas ? ' checked' : ''} aria-label="Marcar todos los productos de la lista" title="Marcar todos los de la lista"></th><th>Clave</th><th>Producto</th>${GR.map(([z, t]) => `${ya ? `<th class="r ga">${t} ${ya}</th>` : ''}<th class="r">${nh} ${t}</th>${ya ? '<th class="r">Var.</th>' : ''}`).join('')}${aj ? '<th class="r">Ajuste %</th>' : ''}${GR.map(([z, t]) => `<th class="r${z === 'e' ? ' ga' : ''}">QQ ${t}</th>`).join('')}`;
-    const f1 = (r) => `<tr${marcado(r.m) ? ' class="mk"' : ''}><td class="ck"><input type="checkbox" data-vm="${esc(r.m)}"${marcado(r.m) ? ' checked' : ''} aria-label="Marcar ${esc(nomCorto(r.m))}"></td><td><a href="#" class="lk" data-vg="${esc(r.m)}" title="Ver gráfica"><b>${esc(nomCorto(r.m))}</b></a></td><td class="gr">${esc(r.otros ? 'Bolsas, cajas y otros' : nombre(r.m) || nombre(r.cods[0]))}${r.de === 'temp' ? ' <span class="pill" title="Sale de lo programado en Temporadas, repartido entre áreas como el año pasado">Temporadas</span>' : r.de === 'ant' ? ` <span class="pill a" title="Sin programa en Temporadas: igual que el año pasado">como ${R.y0 - 1}</span>` : ''}</td>${GR.map(([z]) => { const h = vh(r, z), x = va(r, z); return `${ya ? `<td class="r ga">${num(pa(x))}</td>` : ''}<td class="r b">${num(ph(h))}</td>${ya ? `<td class="r">${pct(vr(h, x))}</td>` : ''}`; }).join('')}${aj ? `<td class="r"><input class="num aj" inputmode="decimal" data-aj="${esc(r.m)}" value="${r.aj || 0}" aria-label="Ajuste ${esc(r.m)}"></td>` : ''}${GR.map(([z]) => `<td class="r${z === 'e' ? ' ga' : ''}${z === 't' ? ' b' : ''}">${r.otros ? '' : r.sinQQ ? '<span class="warn" title="Sin rendimiento en DB › Rendimientos">—</span>' : n1(qz(r, z))}</td>`).join('')}</tr>`;
+    const f1 = (r) => `<tr${marcado(r.m) ? ' class="mk"' : ''}><td class="ck"><input type="checkbox" data-vm="${esc(r.m)}"${marcado(r.m) ? ' checked' : ''} aria-label="Marcar ${esc(nomCorto(r.m))}"></td><td><a href="#" class="lk" data-vg="${esc(r.m)}" title="Ver gráfica"><b>${esc(nomCorto(r.m))}</b></a></td><td class="gr">${esc(r.otros ? 'Bolsas, cajas y otros' : nombre(r.m) || nombre(r.cods[0]))}${r.de === 'temp' ? ' <span class="pill" title="Sale de lo programado en Temporadas, repartido entre áreas como el año pasado">Temporadas</span>' : r.de === 'ant' ? ` <span class="pill a" title="Sin programa en Temporadas: igual que el año pasado">como ${R.y0 - 1}</span>` : ''}</td>${GR.map(([z]) => { const h = vh(r, z), x = va(r, z); return `${ya ? `<td class="r ga">${num(pa(x))}</td>` : ''}<td class="r b">${num(ph(h))}</td>${ya ? `<td class="r">${pct(vr(h, x))}</td>` : ''}`; }).join('')}${aj ? `<td class="r"><input class="num aj" inputmode="decimal" data-aj="${esc(r.m)}" value="${r.aj || 0}"${apr(r)} aria-label="Ajuste ${esc(r.m)}"></td>` : ''}${GR.map(([z]) => `<td class="r${z === 'e' ? ' ga' : ''}${z === 't' ? ' b' : ''}">${r.otros ? '' : r.sinQQ ? '<span class="warn" title="Sin rendimiento en DB › Rendimientos">—</span>' : n1(qz(r, z))}</td>`).join('')}</tr>`;
     const tot = `<tr class="tot"><td class="ck"></td><td>TOTAL</td><td>${q ? '' : 'Las unidades no se suman entre productos'}</td>${GR.map(([z]) => { const x = q && ya ? s((r) => va(r, z)) : null, h = q && !sinBase() ? s((r) => vh(r, z)) : null; return `${ya ? `<td class="r ga">${q ? num(pa(x)) : ''}</td>` : ''}<td class="r">${q ? num(ph(h)) : ''}</td>${ya ? `<td class="r">${q ? pct(vr(h, x)) : ''}</td>` : ''}`; }).join('')}${aj ? '<td></td>' : ''}${GR.map(([z]) => `<td class="r${z === 'e' ? ' ga' : ''}">${n1(s((r) => qz(r, z)))}</td>`).join('')}</tr>`;
     return `<div class="tbox" style="max-height:none"><table class="tb" id="vtTabla"><thead><tr>${cab}</tr></thead><tbody>${L.map(f1).join('')}</tbody><tfoot>${tot}</tfoot></table></div>`;
   }
@@ -147,7 +151,7 @@
       const nom = r.otros ? 'Bolsas, cajas y otros' : nombre(r.m) || nombre(r.cods[0]);
       const marca = r.de === 'temp' ? ' <span class="pill" title="Sale de lo programado en Temporadas">Temporadas</span>' : r.de === 'ant' ? ` <span class="pill a" title="Sin programa en Temporadas: igual que el año pasado">como ${R.y0 - 1}</span>` : '';
       let h = `<tr${marcado(r.m) ? ' class="mk"' : ''}><td class="ck"><input type="checkbox" data-vm="${esc(r.m)}"${marcado(r.m) ? ' checked' : ''} aria-label="Marcar ${esc(nomCorto(r.m))}"></td><td><a href="#" class="lk" data-vg="${esc(r.m)}" title="Ver gráfica"><b>${r.otros ? 'Otros' : esc(r.m)}</b></a></td><td class="gr">${esc(nom)}${marca}</td>${X.map((x) => `<td class="r">${num(vAnio(r, x))}</td>`).join('')}`;
-      if (aj) h += `<td class="r b">${num(vF(r, r.F))}</td><td class="r gr">${num(vF(r, r.min))}</td><td class="r gr">${num(vF(r, r.max))}</td><td class="r"><input class="num aj" inputmode="decimal" data-aj="${esc(r.m)}" value="${r.aj || 0}" aria-label="Ajuste ${esc(r.m)}"></td>`;
+      if (aj) h += `<td class="r b">${num(vF(r, r.F))}</td><td class="r gr">${num(vF(r, r.min))}</td><td class="r gr">${num(vF(r, r.max))}</td><td class="r"><input class="num aj" inputmode="decimal" data-aj="${esc(r.m)}" value="${r.aj || 0}"${apr(r)} aria-label="Ajuste ${esc(r.m)}"></td>`;
       h += `<td class="r">${pct(variacion(r))}</td><td class="r b">${r.sinQQ ? '<span class="warn" title="Sin rendimiento en DB › Rendimientos">—</span>' : r.otros ? '' : n1(r.qq)}</td>${aj ? `<td class="r gr">${r.sinQQ || r.otros ? '' : n1(r.qqMin) + '–' + n1(r.qqMax)}</td>` : ''}</tr>`;
       if (U.det && r.cods.length > 1) h += pres(r).map((c) => `<tr class="pre"><td class="ck"></td><td>${r.otros ? 'Otros' : esc(r.m)} › ${esc(c.c)}</td><td class="gr">${esc(nombre(c.c))}</td>${X.map((x) => `<td class="r">${num(x.corto ? null : U.prom ? c.v[x.y] / x.hay : c.v[x.y])}</td>`).join('')}${aj ? `<td class="r">${num(U.prom ? c.F / R.dias : c.F)}</td><td></td><td></td><td></td>` : ''}<td class="r">${pct(c.var)}</td><td></td>${aj ? '<td></td>' : ''}</tr>`).join('');
       return h;
@@ -179,10 +183,11 @@
 
   /* ---------- pantalla ---------- */
   const seg = (k, ops) => `<div class="seg" role="group">${ops.map(([v, t]) => `<button type="button" data-vs="${k}" data-v="${v}" class="${String(U[k]) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>`;
-  const ATAJOS = [['mes', 'Este mes'], ['prox', 'Próximo mes'], ['u4', 'Últimas 4 semanas'], ['p4', 'Próximas 4 semanas'], ['ytd', 'Año a la fecha']];
+  const ATAJOS = [['mes', 'Este mes'], ['prox', 'Próximo mes'], ['psem', 'Próxima semana'], ['u4', 'Últimas 4 semanas'], ['p4', 'Próximas 4 semanas'], ['ytd', 'Año a la fecha']];
   function atajo(k) {
     const h = hoy(), c = P ? K.aF(vista('T').corte) : h;
     if (k === 'mes') return mes(0); if (k === 'prox') return mes(1);
+    if (k === 'psem' && window.Forecast) return window.Forecast.semana(K.aF(K.aN(h) + 7));
     if (k === 'u4') return [K.aF(K.aN(c) - 27), c]; if (k === 'p4') return [K.aF(K.aN(h) + 1), K.aF(K.aN(h) + 28)];
     return [c.slice(0, 4) + '-01-01', c];
   }
@@ -192,11 +197,12 @@
       if (!cargando && !error) cargando = cargar().catch((e) => { error = e.message || String(e); }).finally(() => { cargando = null; window.Tendencias && window.Tendencias.pintar(); });
       return;
     }
-    R = calcular();
+    R = calcular({ area: U.area, desde: U.desde, hasta: U.hasta, aj: ajustesDe(U.desde, U.hasta) });
     el.innerHTML = `<div class="card">
       <div class="fila" style="gap:14px;align-items:flex-end">
         <label class="campo">Desde<input type="date" id="vtDesde" value="${U.desde}" style="width:150px"></label><label class="campo">Hasta<input type="date" id="vtHasta" value="${U.hasta}" style="width:150px"></label>
-        <div class="chips">${ATAJOS.map(([k, t]) => { const [x, y] = atajo(k); return `<button type="button" class="btn sec mini" data-vat="${k}"${x === U.desde && y === U.hasta ? ' style="border-color:var(--rz-act-ind,#E5E7EB)"' : ''}>${t}</button>`; }).join('')}</div></div>
+        <div class="chips">${ATAJOS.map(([k, t]) => { const [x, y] = atajo(k); return `<button type="button" class="btn sec mini" data-vat="${k}"${x === U.desde && y === U.hasta ? ' style="border-color:var(--rz-act-ind,#E5E7EB)"' : ''}>${t}</button>`; }).join('')}</div>
+        ${window.Forecast ? `<div class="fila" style="gap:10px;margin-left:auto;flex-wrap:nowrap"><span class="gr" id="vtGuardado" style="font-size:12px">${esc(window.Forecast.estado(U.desde, U.hasta))}</span><button type="button" class="btn mini" id="vtFoto"${R.conF ? '' : ' disabled title="Este período ya cerró"'}>Guardar forecast</button></div>` : ''}</div>
       <div class="fila" style="gap:12px;margin-top:12px">${seg('area', AREAS)}${seg('med', [['u', 'Unidades'], ['q', 'Quetzales']])}${seg('prom', [['false', 'Total del período'], ['true', 'Promedio por día de venta']])}${seg('det', [['false', 'Clave madre'], ['true', 'Con presentaciones']]).replace(/<button /g, U.area === 'x' ? '<button disabled title="En esta vista se ve por clave madre" ' : '<button ')}<input class="tx" id="vtBusca" placeholder="Buscar: S19, 10HR3, pastel…" title="Puedes buscar varios separados por coma" value="${esc(U.q)}" style="width:210px"></div></div>
       ${barra()}${avisos()}${kpis()}
       <div class="card" id="vtCard"><div class="fila" style="justify-content:space-between;flex-wrap:nowrap"><div><h2>${esc(titulo())}${visibles() !== R.filas && visibles().length !== R.filas.length ? ` · ${visibles().length} productos` : ''}</h2><p class="sub">${U.med === 'q' ? 'En quetzales' : 'En unidades'}${U.prom ? ', promedio por día de venta' : ''}. Mismas fechas de cada año. ${R.conF ? 'El forecast suma lo ya vendido más lo que falta; el mínimo y el máximo salen de cuánto ha fallado este cálculo con cada producto.' : ''} Toca una clave para ver su gráfica.</p></div>
@@ -292,13 +298,14 @@
     ley.forEach(([t, col, o]) => { g.globalAlpha = o; g.fillStyle = col; g.fillRect(x, 64, 16, 4); g.globalAlpha = 1; g.fillStyle = '#8B93A1'; g.fillText(t, x + 22, 70); x += 34 + g.measureText(t).width; });
     g.drawImage(im, 20, 84, 900, 300); URL.revokeObjectURL(u); compartir(cv, tit);
   }
-  function imgTabla() {
-    const F = [...document.querySelectorAll('#vtTabla tr')].map((tr) => [...tr.cells].filter((c) => !c.classList.contains('ck')).map((c) => { const i = c.querySelector('input'); return { t: i ? i.value + '%' : c.textContent.replace(/\s+/g, ' ').trim(), r: c.classList.contains('r'), h: c.tagName === 'TH', b: c.classList.contains('b') || !!c.querySelector('b') || tr.classList.contains('tot'), col: c.querySelector('.neg') ? '#B91C1C' : c.querySelector('.pos') ? '#15803D' : '#111', tot: tr.classList.contains('tot') }; }));
+  function imgTabla(sel, tit, sub) {
+    sel = sel || '#vtTabla'; tit = tit || titulo(); sub = sub || (U.med === 'q' ? 'Quetzales' : 'Unidades') + (U.prom ? ', promedio por día de venta' : '');
+    const F = [...document.querySelectorAll(sel + ' tr')].map((tr) => [...tr.cells].filter((c) => !c.classList.contains('ck')).map((c) => { const i = c.querySelector('input'); return { t: i ? i.value + '%' : c.textContent.replace(/\s+/g, ' ').trim(), r: c.classList.contains('r'), h: c.tagName === 'TH', b: c.classList.contains('b') || !!c.querySelector('b') || tr.classList.contains('tot'), col: c.querySelector('.neg') ? '#B91C1C' : c.querySelector('.pos') ? '#15803D' : '#111', tot: tr.classList.contains('tot') }; }));
     const cuerpo = F.slice(1, -1), max = 60, L = [F[0], ...cuerpo.slice(0, max), F[F.length - 1]], cv = document.createElement('canvas'), g = cv.getContext('2d'), rh = 24, f = '12.5px Arial'; g.font = 'bold ' + f;
     const an = F[0].map((_, j) => Math.max(...L.map((r) => (r[j] ? g.measureText(r[j].t).width : 0))) + 18), W = an.reduce((a, b) => a + b, 0) + 28, H = 60 + L.length * rh + 26, k = 2; cv.width = W * k; cv.height = H * k; g.scale(k, k);
-    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.textBaseline = 'middle'; g.fillStyle = '#111'; g.font = 'bold 16px Arial'; g.fillText(titulo(), 14, 22); g.fillStyle = '#666'; g.font = '12px Arial'; g.fillText((U.med === 'q' ? 'Quetzales' : 'Unidades') + (U.prom ? ', promedio por día de venta' : '') + (cuerpo.length > max ? ` · los ${max} productos con más venta` : ''), 14, 42);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.textBaseline = 'middle'; g.fillStyle = '#111'; g.font = 'bold 16px Arial'; g.fillText(tit, 14, 22); g.fillStyle = '#666'; g.font = '12px Arial'; g.fillText(sub + (cuerpo.length > max ? ` · los ${max} productos con más venta` : ''), 14, 42);
     L.forEach((r, i) => { const y = 60 + i * rh; g.fillStyle = r[0].h ? '#1F2937' : r[0].tot ? '#E5E7EB' : i % 2 ? '#fff' : '#F3F4F6'; g.fillRect(14, y, W - 28, rh); let x = 14; r.forEach((c, j) => { g.font = (c.h || c.b ? 'bold ' : '') + f; g.fillStyle = c.h ? '#fff' : c.col; g.textAlign = c.r ? 'right' : 'left'; g.fillText(c.t, c.r ? x + an[j] - 9 : x + 9, y + rh / 2); x += an[j]; }); });
-    compartir(cv, titulo());
+    compartir(cv, tit);
   }
 
   /* ---------- eventos ---------- */
@@ -308,6 +315,7 @@
     else if ((b = q('[data-vat]'))) { [U.desde, U.hasta] = atajo(b.dataset.vat); repinta(); }
     else if ((b = q('[data-vg]'))) { e.preventDefault(); abrir(b.dataset.vg); }
     else if (q('#vtImg')) imgTabla();
+    else if ((b = q('#vtFoto'))) { b.disabled = true; window.Forecast.guardar(U.desde, U.hasta, 'man').then((m) => window.Tendencias.toast(m)).catch((x) => window.Tendencias.toast('No se pudo guardar: ' + (x.message || x))).finally(repinta); }
     else if ((b = q('[data-vq]'))) { U.sel = U.sel.filter((m) => m !== b.dataset.vq); if (!U.sel.length) U.solo = false; repinta(); }
     else if (q('#vtSolo')) { U.solo = !U.solo; repinta(); }
     else if (q('#vtJuntos')) abrirVarios();
@@ -330,5 +338,8 @@
   const de0 = () => { P = null; error = ''; if (!document.querySelector('#t-ventas').classList.contains('oculto')) window.Tendencias.pintar(); };
   window.addEventListener('rz-rend-cambio', de0);
   window.addEventListener('storage', (e) => { if (e.key === 'rz.rendimientos' || e.key === 'rz.ventas.cambio') de0(); });
-  window.VentasVista = { pintar, _calc: () => R };
+  /* Para Forecast (fotos y precisión): mismos datos y mismo cálculo. */
+  async function listo() { if (P) return; if (!cargando) cargando = cargar().catch((e) => { error = e.message || String(e); }).finally(() => { cargando = null; }); await cargando; if (!P) throw new Error(error || 'Sin historial de ventas'); }
+  function qqDe(m, u) { const pq = K.piezasQQ(fila(m)), pz = P.G[m] ? P.G[m].pz : 1; return pq ? Math.ceil(((u * pz) / pq) * 2 - 1e-9) / 2 : null; }
+  window.VentasVista = { pintar, _calc: () => R, listo, calcular, ajustesDe, qqDe, nombre: (m) => nombre(m), corte: () => vista('T').corte, dias: (a, b) => K.diasDe(vista('T'), a, b), mes, imgTabla, TEMP, hoy, ICO };
 })();

@@ -8,7 +8,7 @@
    Forecast, por día y sumado:
      ritmo     = venta promedio de ese día de la semana en las últimas 8 semanas.
      temporada = cuánto se movió ese mismo período contra sus 8 semanas de referencia, mediana de 3 años.
-     combinado = promedio de «ritmo» y «ritmo × temporada»; en diciembre, sólo «ritmo × temporada».
+     combinado = promedio de «ritmo» y «ritmo × temporada»; en diciembre y en Semana Santa (± 1 semana), sólo «ritmo × temporada».
    Mínimo y máximo: ± el error que ese mismo cálculo tuvo con el producto en los 12 períodos parecidos de atrás.
    Total: suma del forecast de Despacho y el de Bodega.
    MG4 y MGN no salen de tendencia: se toma lo programado en Temporadas. */
@@ -102,22 +102,28 @@
     const tot = t.reduce((a, b) => a + b, 0), cc = c.reduce((a, b) => a + b, 0);
     return { w: t.map((x, i) => (c[i] ? x / c[i] : i === 0 ? 0 : tot / cc)), media: tot / cc, dias: cc };
   }
+  /* Semana Santa cambia de fecha: del Miércoles de Ceniza a 2 semanas después de Pascua, el día parecido de otro
+     año es el que está a la misma distancia de Pascua, no el de la misma fecha. */
+  const memPas = {}, pas = (y) => memPas[y] || (memPas[y] = pascua(y)), CUA = [-46, 14];
+  const anioDe = (n) => +aF(n).slice(0, 4);
+  const enCuaresma = (n) => { const d = n - pas(anioDe(n)); return d >= CUA[0] && d <= CUA[1]; };
+  function parecido(n, y) { const Y = anioDe(n); return enCuaresma(n) ? pas(Y - y) + (n - pas(Y)) : aN(enAnio(aF(n), Y - y)); }
   function pronostico(V, s, fin, a, b) {
     const B = porDia(V, s, fin); if (!B) return null;
-    const yF = +aF(fin).slice(0, 4), meses = {}; let total = 0; const dia = {};
+    const yF = anioDe(fin), meses = {}; let total = 0; const dia = {};
     for (let n = a; n <= b; n++) { if (cerrado(n)) continue; const k = aF(n).slice(0, 7); (meses[k] = meses[k] || []).push(n); }
     Object.entries(meses).forEach(([k, ns]) => {
-      const idx = [];
+      const idx = [], toca = ns.some(enCuaresma), Y = +k.slice(0, 4), santa = ns.some((n) => Math.abs(n - pas(Y)) <= 7), dF = fin - pas(yF);
+      const i0 = ns[0], i1 = ns[ns.length - 1], ex = Math.max(0, Math.ceil((6 - (i1 - i0)) / 2)); // con pocos días se abre la ventana a 7
       for (let y = 1; y <= 5 && idx.length < 3; y++) {
-        const fk = aN(enAnio(aF(fin), yF - y)); if (fk - 40 < V.P.n0) break;
+        const fk = toca && dF >= -60 && dF <= 70 ? pas(yF - y) + dF : aN(enAnio(aF(fin), yF - y)); if (fk - 40 < V.P.n0) break;
         const Bk = porDia(V, s, fk); if (!Bk || !(Bk.media > 0)) continue;
-        const yy = +aF(ns[0]).slice(0, 4) - y, i0 = aN(enAnio(aF(ns[0]), yy)), i1 = aN(enAnio(aF(ns[ns.length - 1]), yy)); let r = 0, e = 0, c = 0, h = 0;
-        // Con pocos días se abre la ventana a 7 para que un solo día raro no mande.
-        const ex = Math.max(0, Math.ceil((6 - (i1 - i0)) / 2));
-        for (let n = i0 - ex; n <= i1 + ex; n++) { if (cerrado(n)) continue; h++; const i = n - V.P.n0; if (i < 0 || i >= V.P.N || !V.ok[i] || n <= fk) continue; r += s[i]; e += Bk.w[dow(n)]; c++; }
+        let ds = []; if (toca) { for (let n = i0 - ex; n <= i1 + ex; n++) ds.push(parecido(n, y)); ds = [...new Set(ds)]; } else for (let n = parecido(i0, y) - ex; n <= parecido(i1, y) + ex; n++) ds.push(n);
+        let r = 0, e = 0, c = 0, h = 0;
+        ds.forEach((n) => { if (cerrado(n)) return; h++; const i = n - V.P.n0; if (i < 0 || i >= V.P.N || !V.ok[i] || n <= fk) return; r += s[i]; e += Bk.w[dow(n)]; c++; });
         if (h && c / h >= 0.6 && e > 0) idx.push(r / e);
       }
-      const t = idx.length ? Math.min(3, Math.max(0.33, mediana(idx))) : 1, f = k.slice(5) === '12' ? t : (1 + t) / 2;
+      const t = idx.length ? Math.min(3, Math.max(0.33, mediana(idx))) : 1, f = k.slice(5) === '12' || santa ? t : (1 + t) / 2;
       ns.forEach((n) => { dia[n] = B.w[dow(n)] * f; total += dia[n]; });
     });
     return { total, dia, ritmo: B.media };
@@ -140,5 +146,5 @@
     return Math.min(0.6, Math.max(0.03, es.reduce((q, z) => q + z, 0) / es.length));
   }
 
-  raiz.VentasCalc = { aN, aF, dow, cerrado, enAnio, agrupar, piezasQQ, preparar, vista, suma, diasDe, lista, pronostico, pronSuma, errorDe, porDia, mediana };
+  raiz.VentasCalc = { aN, aF, dow, cerrado, enAnio, agrupar, piezasQQ, preparar, vista, suma, diasDe, lista, pronostico, pronSuma, errorDe, pascua, porDia, mediana };
 })(typeof window !== 'undefined' ? window : globalThis);

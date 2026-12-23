@@ -144,7 +144,15 @@
   }
   window.addEventListener('rz-eventos-cambio', publicar);
 
-  const PINTA = { ventas: () => window.VentasVista.pintar($('#t-ventas')), fechas: pintarFechas, prox: pintarProx, prec: () => window.Precision.pintar($('#t-prec')) };
+  const PINTA = { ventas: () => window.VentasVista.pintar($('#t-ventas')), fechas: pintarFechas, prox: pintarProx, prec: pintarPrec };
+  /* Precisión: el forecast de ventas contra lo vendido, o el cálculo de Control Producción. */
+  function pintarPrec() {
+    const el = $('#t-prec'), que = UI.prec === 'prod' ? 'prod' : 'fc';
+    if (!$('#pvFc')) { el.innerHTML = '<div class="seg" id="pvSeg" style="margin:0 0 12px"><button type="button" data-pv="fc">Forecast de ventas</button><button type="button" data-pv="prod">Cálculo de producción</button></div><div id="pvFc"></div><div id="pvProd"></div>'; $$('[data-pv]', el).forEach((b) => { b.onclick = () => { UI.prec = b.dataset.pv; guardaUI(); pintar(); }; }); }
+    $$('[data-pv]', el).forEach((b) => b.classList.toggle('on', b.dataset.pv === que));
+    $('#pvFc').classList.toggle('oculto', que !== 'fc'); $('#pvProd').classList.toggle('oculto', que !== 'prod');
+    return que === 'fc' ? window.Forecast.pintar($('#pvFc')) : window.Precision.pintar($('#pvProd'));
+  }
   function pintar() {
     pintarEstado();
     $$('.tabs[role=tablist] button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === UI.tab)));
@@ -158,5 +166,7 @@
   // Se recalcula solo si nunca se ha hecho o tiene más de una semana (el historial crece cada sábado).
   const d0 = E.datos();
   if (!d0.calculado || Date.now() - Date.parse(d0.calculado) > 7 * 86400000) setTimeout(() => recalcular(true), 800);
-  window.Tendencias = { pintar, recalcular };
+  window.Tendencias = { pintar, recalcular, toast };
+  setTimeout(() => window.Forecast.auto().catch(() => {}), 2500);
+  setInterval(() => window.Forecast.auto().catch(() => {}), 3600000); // si la app queda abierta de un día a otro
 })();

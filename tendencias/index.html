@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.9';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.10';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tendencias · Centro de Control</title>
@@ -86,6 +86,7 @@ textarea.tx{width:100%;min-height:120px;background:var(--s2);color:var(--tx);bor
 .tb td.ck,.tb th.ck{width:30px;text-align:center;padding-right:0}.tb .ck input{width:16px;height:16px;min-width:0;margin:0;padding:0;cursor:pointer;vertical-align:middle;accent-color:#4C9BE8}.tb tr.mk td{background:color-mix(in srgb,#4C9BE8 9%,transparent)}
 .selb{display:flex;align-items:center;gap:12px;min-height:46px;background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:7px 14px;margin:0 0 12px;font-size:13px}.selb .chips{flex:1;max-height:64px;overflow:auto}
 @media (max-width:900px){.selb{flex-wrap:wrap}}
+#fcHist tbody tr{cursor:pointer}#fcHist tr.sel td{background:var(--rz-act,#262A32)}.sug{display:grid;grid-template-columns:minmax(180px,1.1fr) 3fr auto;gap:14px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}@media (max-width:900px){.sug{grid-template-columns:1fr}}
 #vtTabla .ga{border-left:1px solid var(--line2)}.seg button:disabled{opacity:.45;cursor:default}
 .ley{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--tx2);margin-right:14px}.ley i{width:16px;height:4px;border-radius:2px;display:inline-block}
 .tb tr.hoy td{background:color-mix(in srgb,var(--rz-ok,#22c55e) 8%,transparent)}
@@ -161,6 +162,7 @@ details.dia .in{padding:0 12px 12px}
 <script src="/tema/rz-fechas.js"></script>
 <script src="precision.js"></script>
 <script src="ventas-calc.js"></script>
+<script src="forecast.js"></script>
 <script src="ventas.js"></script>
 <script src="app.js"></script>
 </body>
