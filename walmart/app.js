@@ -1566,6 +1566,9 @@
   /* Fill Rate de OC a tienda (fillrate.js), traído de Resumen Rutas. */
   let FILL = null;
   function pintarFill() { if (!FILL) FILL = window.FillRateWM({ carpetaCrudos, tienda, guardarLibro }); FILL.pintar(); }
+  /* OC Directas (ocdir.js): lo que pide Walmart por producto, Directas y CEDI, en parrillas y QQ. */
+  let OCD = null;
+  function pintarOcd(op) { if (!OCD) OCD = window.OCDirWM({ esc, tienda, claveDe, carpetaCrudos, tablaHTML, wireTablas, tablaACanvas, compartirCanvas, corta, n0, n1 }); OCD.pintar(op); }
   function pintarPromo() { if (!PROMO) PROMO = window.PromoWM({ esc, tienda, compartirCanvas, guardarLibro }); PROMO.pintar(); }
   /* Desviaciones: Resumen semanal y Detalle (desv.js) + la app completa para lo que falta pasar. */
   let DESV = null;
@@ -1596,9 +1599,9 @@
     estado();
     const clave = VER + '|' + UI.dia + (UI.vista === 'semanal' ? '|' + (UI.sem || '') : '');
     if (publicarInsight.ver !== VER && conOH().length) { publicarInsight.ver = VER; setTimeout(publicarInsight, 0); }
-    if (soloSiCambio && PINT[UI.vista] === clave && UI.vista !== 'base' && UI.vista !== 'promo' && UI.vista !== 'fill') return;
+    if (soloSiCambio && PINT[UI.vista] === clave && UI.vista !== 'base' && UI.vista !== 'promo' && UI.vista !== 'fill' && UI.vista !== 'ocd') return;
     PINT[UI.vista] = clave;
-    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase, tiendas: pintarTiendas, comb: pintarComb, devol: pintarDevol, desv: pintarDesv, promo: pintarPromo, reportes: pintarReportes, fill: pintarFill })[UI.vista]();
+    ({ resumen: pintarResumen, inventario: pintarInventario, promedios: pintarPromedios, semanal: pintarSemanal, exportar: pintarExportar, base: pintarBase, tiendas: pintarTiendas, comb: pintarComb, devol: pintarDevol, desv: pintarDesv, promo: pintarPromo, reportes: pintarReportes, fill: pintarFill, ocd: () => pintarOcd() })[UI.vista]();
   }
   document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
     UI.vista = b.dataset.v;
@@ -1607,11 +1610,21 @@
     pintarTodo(true);
   });
 
+  /* Documentos pide abrir el resumen del ZIP recién subido (localStorage 'wm.abrir'). */
+  function abrirPedido() {
+    const p = lsGet('wm.abrir', null); if (!p) return;
+    localStorage.removeItem('wm.abrir');
+    if (p.v !== 'ocd' || Date.now() - (p.ts || 0) > 120000) return;
+    const b = document.querySelector('.tabs button[data-v="ocd"]'); if (b.getAttribute('aria-selected') !== 'true') b.onclick();
+    pintarOcd({ dia: p.dia, vista: p.vista });
+  }
+  window.addEventListener('storage', (e) => { if (e.key === 'wm.abrir' && e.newValue && TI && TI.size) abrirPedido(); });
+
   (async function iniciar() {
     cargarItems(); cargarTiendas();
     try { DB = await abrir(); await cargarStatus(); await cargarDias(); await cargarSemanas(); FR = (await metaGet('fr')) || null; }
     catch (e) { $('#estadoBase').textContent = 'No se pudo abrir la base del navegador: ' + (e.message || e); return; }
-    pintarTodo();
+    pintarTodo(); abrirPedido();
     /* Al abrir, si ya hay permiso sobre Crudos, se procesan los crudos nuevos sin preguntar. */
     if (await carpetaCrudos(false)) await actualizarDesdeCrudos(false);
     else avisoPermisoCrudos();

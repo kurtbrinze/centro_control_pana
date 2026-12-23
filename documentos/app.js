@@ -586,7 +586,20 @@
         } catch (e) { notaProm = ' No se pudieron calcular los promedios: ' + esc(e.message || e); }
       }
     }
-    m.innerHTML = `${ok} ${ok === 1 ? 'archivo guardado' : 'archivos guardados'}.` + notaProm;
+    /* OC Directas recién subidas: total y botón al resumen por producto de Walmart Análisis. */
+    const nOC = pendientes.filter((r) => r.guardado && r.tipo === 'ocd').flatMap((r) => r.ocs || []);
+    let notaOC = '', diaOC = '';
+    if (nOC.length) {
+      const pd = {}; nOC.forEach((o) => { if (o.cancel) pd[o.cancel] = (pd[o.cancel] || 0) + (o.unidades || 0); });
+      diaOC = Object.keys(pd).sort((a, b) => pd[b] - pd[a])[0] || '';
+      notaOC = `<div class="fila" style="margin-top:10px;gap:12px"><span>OC Directas: ${num(nOC.length)} OC · ${num(nOC.reduce((a, o) => a + (o.unidades || 0), 0))} unidades.</span>${diaOC ? '<button type="button" class="btn sec mini" id="bResOC">Ver resumen por producto</button>' : ''}</div>`;
+    }
+    m.innerHTML = `${ok} ${ok === 1 ? 'archivo guardado' : 'archivos guardados'}.` + notaProm + notaOC;
+    if ($('#bResOC')) $('#bResOC').onclick = () => {
+      lsSet('wm.abrir', { v: 'ocd', vista: 'entrega', dia: diaOC, ts: Date.now() });
+      try { if (window.top !== window.self) { window.top.location.hash = '#/walmart'; return; } } catch (_) {}
+      location.href = '/#/walmart';
+    };
   }
 
 
