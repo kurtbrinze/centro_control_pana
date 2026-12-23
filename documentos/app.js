@@ -1056,6 +1056,80 @@
       ${r.map((x) => `<tr><td><b>${x.anio}</b></td><td class="r">${num(x.dias)}</td><td>${esc(RZFmt.larga(x.desde))}</td><td>${esc(RZFmt.larga(x.hasta))}</td><td class="muted">${x.actualizado ? esc(RZFmt.hora(x.actualizado)) : ''}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="muted">Todavía no hay historial. Carga los archivos ventas-AAAA.json una sola vez.</p>');
   }
+  /* Completar el historial con un crudo viejo. Sólo toca el historial de ventas: no archiva el crudo ni
+     recalcula los promedios de Producción. Primero muestra, por día y área, lo que trae y lo que ya hay. */
+  let viejo = null;
+  async function leerViejos(files) {
+    const m = $('#hvMsg'); m.className = 'msg'; m.textContent = 'Leyendo…'; $('#hvPrev').innerHTML = '';
+    const V = window.RZVentas, D = {}, mal = [], dowN = (f) => V.dow(f);
+    for (const file of files) {
+      try {
+        const filas = await filasDe(file), enc = (filas.slice(0, 25).find((f) => f && f.map(norm).includes('verificadofecha')) || []).map(norm);
+        if (!enc.length) throw new Error('no es un crudo de despacho ni de bodega');
+        if (!enc.includes('codigoqsystems') || !enc.includes('cantidad')) throw new Error('no trae código de producto ni cantidad; genera el reporte con el detalle');
+        const area = enc.includes('despachador') || enc.includes('qsyscodigocliente') ? 'despacho' : 'bodega';
+        (await lineasVentas(file, area)).forEach((l) => {
+          const a = area === 'despacho' ? 'e' : /cambio/i.test(l.tipo || '') ? 'dc' : (!l.tipo || /normal/i.test(l.tipo)) ? 'd' : 'do';
+          const k = l.dia + '|' + area, r = D[k] || (D[k] = { dia: l.dia, area, x: {} }), x = r.x[a] || (r.x[a] = {}), v = x[l.codigo] || [0, 0];
+          x[l.codigo] = [v[0] + (+l.cantidad || 0), Math.round((v[1] + (+l.monto || 0)) * 100) / 100];
+        });
+      } catch (e) { mal.push(file.name + ': ' + (e.message || e)); }
+    }
+    const L = Object.values(D).sort((a, b) => a.area.localeCompare(b.area) || a.dia.localeCompare(b.dia)), Q = (o) => Object.values(o || {}).reduce((t, v) => t + (+v[1] || 0), 0);
+    if (L.length) {
+      const h = await V.dias(V.sumar(L.reduce((a, r) => (r.dia < a ? r.dia : a), '9999'), -84), V.sumar(L.reduce((a, r) => (r.dia > a ? r.dia : a), ''), 84));
+      const p = (r) => (r.area === 'despacho' ? 'e' : 'd');
+      L.forEach((r) => {
+        r.trae = Q(r.x[p(r)]); r.hay = Q((h[r.dia] || {})[p(r)]);
+        const ref = []; for (let k = -12; k <= 12; k++) { if (!k) continue; const q = Q((h[V.sumar(r.dia, 7 * k)] || {})[p(r)]); if (q) ref.push(q); }
+        ref.sort((a, b) => a - b); r.normal = ref.length ? ref[ref.length >> 1] : null; const n = r.normal || r.trae || 1;
+        /* Vacío → agregar (si viene muy por debajo de lo normal, no). Con datos → conservar, salvo que las dos
+           partes juntas den un día normal (sumar) o que lo guardado esté incompleto y el crudo traiga más. */
+        if (!r.hay) r.que = r.trae < n * 0.68 ? 'no' : 'poner';
+        else if (r.hay >= n * 0.85 || r.trae < n * 0.03) r.que = 'no';
+        else if (Math.abs(r.hay + r.trae - n) < n * 0.2) r.que = 'sumar';
+        else r.que = r.trae > r.hay && r.trae >= n * 0.68 ? 'poner' : 'no';
+        r.bajo = r.trae < n * 0.68 && r.que !== 'sumar';
+      });
+      // Si el crudo de un área viene incompleto, no se propone ninguno de sus días.
+      ['despacho', 'bodega'].forEach((a) => { const x = L.filter((r) => r.area === a && !r.hay); if (x.length > 3 && x.filter((r) => r.bajo).length > x.length / 2) L.forEach((r) => { if (r.area === a) r.que = 'no'; }); });
+    }
+    viejo = L; m.className = mal.length ? 'msg err' : 'msg'; m.textContent = mal.join(' · ');
+    pintarViejo();
+  }
+  function pintarViejo() {
+    const el = $('#hvPrev'); if (!viejo || !viejo.length) { el.innerHTML = ''; return; }
+    const Q = (v) => (v ? 'Q' + num(Math.round(v)) : '—'), av = ['despacho', 'bodega'].filter((a) => { const x = viejo.filter((r) => r.area === a && !r.hay); return x.length > 3 && x.filter((r) => r.bajo).length > x.length / 2; });
+    const nA = viejo.filter((r) => r.que !== 'no').length;
+    el.innerHTML = `<div style="border:1px solid var(--line2);border-radius:10px;padding:12px 14px;margin:0 0 14px"><b>Días que trae el crudo</b>
+      ${av.map((a) => { const x = viejo.filter((r) => r.area === a && !r.hay), p = x.reduce((t, r) => t + r.trae, 0) / x.reduce((t, r) => t + (r.normal || 0), 0); return `<p class="msg err" style="margin:6px 0">El crudo de ${a} parece incompleto: trae cerca del ${Math.round(p * 100)} % de la venta normal de esos días. Quedó en «No tocar»; revisa que el reporte no lleve un filtro.</p>`; }).join('')}
+      <div style="overflow:auto;max-height:46vh;margin:8px 0"><table class="tb"><thead><tr><th>Día</th><th>Área</th><th class="r">Trae el crudo</th><th class="r">Ya guardado</th><th class="r">Día normal</th><th>Qué hacer</th></tr></thead><tbody>
+      ${viejo.map((r, i) => `<tr><td>${esc(corta(r.dia))}</td><td>${r.area === 'despacho' ? 'Despacho' : 'Bodega'}</td><td class="r">${Q(r.trae)}</td><td class="r">${Q(r.hay)}</td><td class="r">${Q(r.normal)}</td><td><select data-hvq="${i}" aria-label="Qué hacer con ${esc(corta(r.dia))}">${[['no', 'No tocar'], ['poner', r.hay ? 'Reemplazar lo guardado' : 'Agregar'], ...(r.hay ? [['sumar', 'Sumar a lo guardado']] : [])].map(([v, t]) => `<option value="${v}"${r.que === v ? ' selected' : ''}>${t}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>
+      <div class="fila"><button class="btn mini" id="hvAplicar"${nA ? '' : ' disabled'}>Guardar ${nA} ${nA === 1 ? 'día' : 'días'} en el historial</button><button class="btn sec mini" id="hvCancelar">Cancelar</button></div></div>`;
+    el.querySelectorAll('[data-hvq]').forEach((s) => { s.onchange = () => { viejo[+s.dataset.hvq].que = s.value; const n = viejo.filter((r) => r.que !== 'no').length, b = $('#hvAplicar'); b.disabled = !n; b.textContent = `Guardar ${n} ${n === 1 ? 'día' : 'días'} en el historial`; }; });
+    $('#hvCancelar').onclick = () => { viejo = null; pintarViejo(); $('#hvMsg').textContent = ''; };
+    $('#hvAplicar').onclick = aplicarViejo;
+  }
+  async function aplicarViejo() {
+    const V = window.RZVentas, m = $('#hvMsg'), L = viejo.filter((r) => r.que !== 'no'); $('#hvAplicar').disabled = true; m.className = 'msg'; m.textContent = 'Guardando…';
+    try {
+      const res = [];
+      for (const y of [...new Set(L.map((r) => r.dia.slice(0, 4)))]) {
+        const doc = (await V.anio(y, true)) || { v: 1, anio: +y, dias: {}, desc: {} }, dias = { ...doc.dias };
+        L.filter((r) => r.dia.slice(0, 4) === y).forEach((r) => {
+          const v = { ...(dias[r.dia] || {}) }, ks = r.area === 'despacho' ? ['e'] : ['d', 'dc', 'do'];
+          if (r.que === 'poner') { ks.forEach((k) => { delete v[k]; if (r.x[k]) v[k] = r.x[k]; }); }
+          else ks.forEach((k) => { if (!r.x[k]) return; const o = { ...(v[k] || {}) }; Object.entries(r.x[k]).forEach(([c, z]) => { const w = o[c] || [0, 0]; o[c] = [w[0] + z[0], Math.round((w[1] + z[1]) * 100) / 100]; }); v[k] = o; });
+          dias[r.dia] = v;
+        });
+        const g = await V.guardarAnio({ ...doc, dias: Object.fromEntries(Object.entries(dias).sort()) });
+        res.push(y + (g.ok ? '' : ' (en este equipo; nube: ' + g.error + ')'));
+      }
+      m.textContent = `Guardados ${L.length} días en el historial de ${res.join(', ')}.`; viejo = null; pintarViejo();
+      try { localStorage.setItem('rz.ventas.cambio', String(Date.now())); } catch (_) {}
+      pintarVentas();
+    } catch (e) { m.className = 'msg err'; m.textContent = 'No se guardó: ' + (e.message || e); const b = $('#hvAplicar'); if (b) b.disabled = false; }
+  }
   async function cargarHistorial(files) {
     const m = $('#hvMsg'); m.className = 'msg'; m.textContent = 'Cargando…';
     const ok = [], mal = [];
@@ -1112,6 +1186,8 @@
     $('#itArchivo').onchange = (e) => { if (e.target.files[0]) importarItems(e.target.files[0]); e.target.value = ''; };
     $('#itGuardar').onclick = guardarItems;
     $('#hvCargar').onclick = () => $('#hvArchivos').click();
+    $('#hvViejo').onclick = () => $('#hvViejoArch').click();
+    $('#hvViejoArch').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) leerViejos(fs); };
     $('#hvArchivos').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) cargarHistorial(fs); };
     $('#hvActualizar').onclick = () => pintarVentas(true);
     if (!lsGet(IT, null)) lsSet(IT, items);   // carga inicial

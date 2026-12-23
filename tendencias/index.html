@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.5';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.6';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tendencias · Centro de Control</title>
@@ -76,6 +76,14 @@ textarea.tx{width:100%;min-height:120px;background:var(--s2);color:var(--tx);bor
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--s2);color:var(--tx);border:1px solid var(--line2);border-radius:10px;padding:10px 16px;font-size:13px;z-index:50;max-width:90vw;box-shadow:0 8px 24px rgba(0,0,0,.35)}
 
 .tabla-dias input.num{width:70px}
+.neg{color:var(--rz-crit)}.pos{color:var(--rz-ok)}.warn{color:var(--rz-warn)}.gr{color:var(--tx3)}
+.lk{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.btn.ico{width:28px;height:28px;padding:0;justify-content:center;border-radius:50%;flex:none}
+.tb td.r{font-variant-numeric:tabular-nums}
+.tb input.num.aj{width:58px;min-width:0;padding:3px 6px;text-align:right}
+.tb tr.pre td{color:var(--tx2);font-size:12.5px}.tb tr.pre td:first-child{padding-left:18px}
+#dlgVt{width:min(980px,95vw);background:var(--s1);color:var(--tx);border:1px solid var(--line2);border-radius:14px;padding:18px 20px}#dlgVt::backdrop{background:rgba(0,0,0,.55)}
+.ley{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--tx2);margin-right:14px}.ley i{width:16px;height:4px;border-radius:2px;display:inline-block}
 .tb tr.hoy td{background:color-mix(in srgb,var(--rz-ok,#22c55e) 8%,transparent)}
 .tb tr.sinp td{color:var(--tx3)}
 .tb td.neg{color:var(--rz-crit)}
@@ -129,10 +137,12 @@ details.dia .in{padding:0 12px 12px}
   <p class="sub">Lo que dice el historial de ventas desde 2021. Fechas especiales: cuánto se mueve la venta de cada código alrededor de cada fecha; Control Producción ajusta la venta promedio con esos factores.</p>
   <div class="fila" id="estado" style="margin-bottom:8px"></div>
   <div class="tabs" role="tablist">
+    <button data-tab="ventas" aria-selected="false">Ventas</button>
     <button data-tab="fechas" aria-selected="true">Fechas especiales</button>
     <button data-tab="prox" aria-selected="false">Próximas fechas</button>
     <button data-tab="prec" aria-selected="false">Precisión</button>
   </div>
+  <section id="t-ventas" class="oculto"></section>
   <section id="t-fechas"></section>
   <section id="t-prox" class="oculto"></section>
   <section id="t-prec" class="oculto"></section>
@@ -143,7 +153,11 @@ details.dia .in{padding:0 12px 12px}
 <script src="/tema/rz-eventos.js"></script>
 <script src="/tema/rz-sinsaltos.js"></script>
 <script src="/tema/rz-flechas.js"></script>
+<script src="/tema/rz-rend.js"></script>
+<script src="/tema/rz-fechas.js"></script>
 <script src="precision.js"></script>
+<script src="ventas-calc.js"></script>
+<script src="ventas.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

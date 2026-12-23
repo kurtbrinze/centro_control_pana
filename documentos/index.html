@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.26';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.27';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Documentos · Centro de Control</title>
@@ -122,9 +122,12 @@ select{background:var(--s2);color:var(--tx);border:1px solid var(--line2);border
       <div class="fila" style="margin-bottom:10px">
         <button class="btn sec mini" id="hvCargar">Cargar historial (archivos ventas-AAAA.json)</button>
         <input type="file" id="hvArchivos" accept=".json" multiple class="oculto">
+        <button class="btn sec mini" id="hvViejo" title="Agrega al historial los días que faltan, con un crudo de despacho o de bodega de esas fechas">Completar días con un crudo…</button>
+        <input type="file" id="hvViejoArch" accept=".xlsx,.xls" multiple class="oculto">
         <button class="btn sec mini" id="hvActualizar">Actualizar</button>
         <span class="msg" id="hvMsg" style="margin:0"></span>
       </div>
+      <div id="hvPrev"></div>
       <div id="hvTabla"></div>
     </div>
   </section>
