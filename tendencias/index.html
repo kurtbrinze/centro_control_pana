@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.7';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.8';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tendencias · Centro de Control</title>
@@ -83,6 +83,9 @@ textarea.tx{width:100%;min-height:120px;background:var(--s2);color:var(--tx);bor
 .tb input.num.aj{width:58px;min-width:0;padding:3px 6px;text-align:right}
 .tb tr.pre td{color:var(--tx2);font-size:12.5px}.tb tr.pre td:first-child{padding-left:18px}
 #dlgVt{width:min(980px,95vw);background:var(--s1);color:var(--tx);border:1px solid var(--line2);border-radius:14px;padding:18px 20px}#dlgVt::backdrop{background:rgba(0,0,0,.55)}
+.tb td.ck,.tb th.ck{width:30px;text-align:center;padding-right:0}.tb .ck input{width:16px;height:16px;min-width:0;margin:0;padding:0;cursor:pointer;vertical-align:middle;accent-color:#4C9BE8}.tb tr.mk td{background:color-mix(in srgb,#4C9BE8 9%,transparent)}
+.selb{display:flex;align-items:center;gap:12px;min-height:46px;background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:7px 14px;margin:0 0 12px;font-size:13px}.selb .chips{flex:1;max-height:64px;overflow:auto}
+@media (max-width:900px){.selb{flex-wrap:wrap}}
 .ley{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--tx2);margin-right:14px}.ley i{width:16px;height:4px;border-radius:2px;display:inline-block}
 .tb tr.hoy td{background:color-mix(in srgb,var(--rz-ok,#22c55e) 8%,transparent)}
 .tb tr.sinp td{color:var(--tx3)}
