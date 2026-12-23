@@ -61,7 +61,7 @@
         f *= k; r.resto = f; r.F = v + f; r.min = v + f * (1 - e); r.max = v + f * (1 + e); r.k = k;
       }
       const rq = fila(M.m), pq = K.piezasQQ(rq), pz = P.G[M.m] ? P.G[M.m].pz : 1, qq = (u) => (pq ? Math.ceil(((u * pz) / pq) * 2 - 1e-9) / 2 : null);
-      r.base = conF ? r.F : act && !act.corto ? r.u[y0] : 0; r.sinQQ = !pq && !M.otros; r.qq = qq(r.base); if (conF) { r.qqMin = qq(r.min); r.qqMax = qq(r.max); }
+      r.base = conF ? r.F : act && !act.corto ? r.u[y0] : 0; r.sinQQ = !pq && !M.otros; r.qq = qq(conF ? r.resto : r.base); if (conF) { r.qqMin = qq(r.resto - (r.F - r.min)); r.qqMax = qq(r.resto + (r.max - r.F)); }
       r.peso = Math.max((conF ? r.F : 0) * r.precio, act ? r.q[y0] : 0, ant ? r.q[ant.y] : 0);
       return r;
     }).filter((r) => r.peso > 0 || Object.values(r.q).some((x) => x > 0)).sort((x, z) => (x.otros ? 1 : 0) - (z.otros ? 1 : 0) || z.peso - x.peso);
@@ -94,7 +94,7 @@
   function tabla() {
     const X = R.anios, q = U.q.trim().toUpperCase(), aj = R.conF;
     const L = R.filas.filter((r) => !q || r.m.includes(q) || nombre(r.m).toUpperCase().includes(q) || r.cods.some((c) => c.toUpperCase().includes(q)));
-    const cab = `<th>Clave</th><th>Producto</th>${X.map((x) => `<th class="r">${x.y}${x.parcial ? ' al ' + dm(K.aF(R.W.corte)) : ''}${x.faltan.length ? ' ⚠' : ''}</th>`).join('')}${aj ? `<th class="r">Forecast ${R.y0}</th><th class="r">Mínimo</th><th class="r">Máximo</th><th class="r">Ajuste %</th>` : ''}<th class="r">Var. vs ${R.y0 - 1}</th><th class="r">QQ</th>${aj ? '<th class="r">QQ mín–máx</th>' : ''}`;
+    const cab = `<th>Clave</th><th>Producto</th>${X.map((x) => `<th class="r">${x.y}${x.parcial ? ' al ' + dm(K.aF(R.W.corte)) : ''}${x.faltan.length ? ' ⚠' : ''}</th>`).join('')}${aj ? `<th class="r">Forecast ${R.y0}</th><th class="r">Mínimo</th><th class="r">Máximo</th><th class="r">Ajuste %</th>` : ''}<th class="r">Var. vs ${R.y0 - 1}</th><th class="r">${aj && R.act ? 'QQ por venir' : 'QQ'}</th>${aj ? '<th class="r">QQ mín–máx</th>' : ''}`;
     const f1 = (r) => {
       const nom = r.otros ? 'Bolsas, cajas y otros' : nombre(r.m) || nombre(r.cods[0]);
       const marca = r.de === 'temp' ? ' <span class="pill" title="Sale de lo programado en Temporadas">Temporadas</span>' : r.de === 'ant' ? ` <span class="pill a" title="Sin programa en Temporadas: igual que el año pasado">como ${R.y0 - 1}</span>` : '';
@@ -125,7 +125,7 @@
     const ta = R.ant ? s((r) => r.q[R.ant.y]) : null, v = R.act ? s((r) => r.q[R.y0]) : 0, F = R.conF ? v + s((r) => r.resto * r.precio) : v;
     const sin = R.filas.filter((r) => r.sinQQ && r.peso > 0), ps = sin.reduce((t, r) => t + (R.conF ? r.F * r.precio : r.q[R.y0] || 0), 0);
     const vt = ta && !sinBase() ? (porDia() ? F / R.dias / (ta / R.ant.hay) : F / ta) - 1 : null;
-    return `<div class="kpis">${R.conF ? k('Forecast ' + R.y0, Q(F), `${pct(vt)} contra ${R.y0 - 1}`) : ''}${R.act ? k(R.conF ? 'Ya vendido' : 'Vendido ' + R.y0, sinBase() ? '—' : Q(v), R.conF ? `${R.act.hay} días, al ${dm(K.aF(R.W.corte))}` : `${pct(vt)} contra ${R.y0 - 1}`) : ''}${R.ant ? k('Vendido ' + (R.y0 - 1), Q(ta), `${R.ant.hay} días de venta`) : ''}${k('Días de venta', n0(R.dias), R.conF ? `${R.dF} por venir` : 'en el período')}${k(R.conF ? 'QQ que necesitas' : 'QQ equivalentes', sinBase() ? '—' : n1(s((r) => r.qq)), R.conF ? `entre ${n1(s((r) => r.qqMin))} y ${n1(s((r) => r.qqMax))}` : 'de lo vendido')}</div>
+    return `<div class="kpis">${R.conF ? k('Forecast ' + R.y0, Q(F), `${pct(vt)} contra ${R.y0 - 1}`) : ''}${R.act ? k(R.conF ? 'Ya vendido' : 'Vendido ' + R.y0, sinBase() ? '—' : Q(v), R.conF ? `${R.act.hay} días, al ${dm(K.aF(R.W.corte))}` : `${pct(vt)} contra ${R.y0 - 1}`) : ''}${R.ant ? k('Vendido ' + (R.y0 - 1), Q(ta), `${R.ant.hay} días de venta`) : ''}${k('Días de venta', n0(R.dias), R.conF ? `${R.dF} por venir` : 'en el período')}${k(R.conF ? 'QQ que necesitas' : 'QQ equivalentes', sinBase() ? '—' : n1(s((r) => r.qq)), R.conF ? `entre ${n1(s((r) => r.qqMin))} y ${n1(s((r) => r.qqMax))}${R.act ? ' · del ' + dm(K.aF(R.fa)) + ' en adelante' : ''}` : 'de lo vendido')}</div>
       ${sin.length ? `<p class="sub" style="margin:0 0 10px"><span class="warn">Los QQ no incluyen ${sin.length} productos sin rendimiento</span> (${F ? Math.round((ps / F) * 100) : 0}% de la venta en quetzales): ${sin.slice(0, 8).map((r) => esc(r.m)).join(', ')}${sin.length > 8 ? '…' : ''}. Agrégalos en DB › Rendimientos y entran solos.</p>` : ''}`;
   }
 
@@ -153,7 +153,7 @@
       ${avisos()}${kpis()}
       <div class="card" id="vtCard"><div class="fila" style="justify-content:space-between;flex-wrap:nowrap"><div><h2>${esc(titulo())}</h2><p class="sub">${U.med === 'q' ? 'En quetzales' : 'En unidades'}${U.prom ? ', promedio por día de venta' : ''}. Mismas fechas de cada año. ${R.conF ? 'El forecast suma lo ya vendido más lo que falta; el mínimo y el máximo salen de cuánto ha fallado este cálculo con cada producto.' : ''} Toca una clave para ver su gráfica.</p></div>
         <button type="button" class="btn sec mini ico" id="vtImg" title="Compartir como imagen" aria-label="Compartir la tabla como imagen">${ICO}</button></div>${tabla()}
-        ${R.conF ? '<p class="sub" style="margin:10px 0 0">El total de mínimos y máximos supone que todos los productos fallan hacia el mismo lado. El ajuste % es por producto y sólo vale para este período; no cambia Control Producción.</p>' : ''}</div>`;
+        ${R.conF ? '<p class="sub" style="margin:10px 0 0">El total de mínimos y máximos supone que todos los productos fallan hacia el mismo lado. El ajuste % es por producto y sólo vale para este período; no cambia Control Producción. Los QQ son sólo de los días que faltan.</p>' : ''}</div>`;
   }
   const repinta = () => { guarda(); window.Tendencias.pintar(); };
 
