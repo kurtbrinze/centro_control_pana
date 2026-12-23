@@ -61,7 +61,7 @@
         f *= k; r.resto = f; r.F = v + f; r.min = v + f * (1 - e); r.max = v + f * (1 + e); r.k = k;
       }
       const rq = fila(M.m), pq = K.piezasQQ(rq), pz = P.G[M.m] ? P.G[M.m].pz : 1, qq = (u) => (pq ? Math.ceil(((u * pz) / pq) * 2 - 1e-9) / 2 : null);
-      r.base = conF ? r.F : act ? r.u[y0] : 0; r.sinQQ = !pq && !M.otros; r.qq = qq(r.base); if (conF) { r.qqMin = qq(r.min); r.qqMax = qq(r.max); }
+      r.base = conF ? r.F : act && !act.corto ? r.u[y0] : 0; r.sinQQ = !pq && !M.otros; r.qq = qq(r.base); if (conF) { r.qqMin = qq(r.min); r.qqMax = qq(r.max); }
       r.peso = Math.max((conF ? r.F : 0) * r.precio, act ? r.q[y0] : 0, ant ? r.q[ant.y] : 0);
       return r;
     }).filter((r) => r.peso > 0 || Object.values(r.q).some((x) => x > 0)).sort((x, z) => (x.otros ? 1 : 0) - (z.otros ? 1 : 0) || z.peso - x.peso);
@@ -72,8 +72,10 @@
   const vF = (r, u) => { const v = U.med === 'q' ? (R.act ? r.q[R.y0] : 0) + (u - (R.act ? r.u[R.y0] : 0)) * r.precio : u; return U.prom ? v / R.dias : v; };
   /* La variación se compara por día de venta cuando a algún año le faltan días cargados. */
   const porDia = () => U.prom || (R.ant && R.ant.faltan.length > 0) || (R.act && R.act.faltan.length > 0);
+  /* Período pasado con menos de la mitad de sus días cargados: no hay cifra que mostrar. */
+  const sinBase = () => !R.conF && (!R.act || R.act.corto);
   function variacion(r) {
-    if (!R.ant) return null; const s = U.med === 'q' ? r.q : r.u, z = s[R.ant.y]; if (!z) return null;
+    if (!R.ant || sinBase()) return null; const s = U.med === 'q' ? r.q : r.u, z = s[R.ant.y]; if (!z) return null;
     const ah = R.conF ? (U.med === 'q' ? (R.act ? r.q[R.y0] : 0) + r.resto * r.precio : r.F) : R.act ? s[R.y0] : null; if (ah == null) return null;
     return porDia() ? ah / R.dias / (z / R.ant.hay) - 1 : ah / z - 1;
   }
@@ -104,7 +106,7 @@
     };
     const s = (f) => L.reduce((t, r) => t + (f(r) || 0), 0), enQ = U.med === 'q', tv = (f) => (enQ ? num(s(f)) : '');
     const ta = R.ant ? s((r) => r.q[R.ant.y]) : 0, th = s((r) => (R.act ? r.q[R.y0] : 0) + (R.conF ? r.resto * r.precio : 0));
-    const vt = ta ? (porDia() ? th / R.dias / (ta / R.ant.hay) : th / ta) - 1 : null;
+    const vt = ta && !sinBase() ? (porDia() ? th / R.dias / (ta / R.ant.hay) : th / ta) - 1 : null;
     const tot = `<tr class="tot"><td>TOTAL</td><td>${enQ ? '' : 'Las unidades no se suman entre productos'}</td>${X.map((x) => `<td class="r">${tv((r) => vAnio(r, x))}</td>`).join('')}${aj ? `<td class="r">${tv((r) => vF(r, r.F))}</td><td class="r">${tv((r) => vF(r, r.min))}</td><td class="r">${tv((r) => vF(r, r.max))}</td><td></td>` : ''}<td class="r">${enQ ? pct(vt) : ''}</td><td class="r">${n1(s((r) => r.qq))}</td>${aj ? `<td class="r">${n1(s((r) => r.qqMin))}–${n1(s((r) => r.qqMax))}</td>` : ''}</tr>`;
     return `<div class="tbox" style="max-height:none"><table class="tb" id="vtTabla"><thead><tr>${cab}</tr></thead><tbody>${L.map(f1).join('')}</tbody><tfoot>${tot}</tfoot></table></div>`;
   }
@@ -114,7 +116,7 @@
     return r.cods.map((c, i) => {
       const o = { c, v: {} }; R.anios.forEach((x) => { o.v[x.y] = K.suma(W, W.C[c][s], x.i, x.j); });
       if (R.conF) { const parte = t8 > 0 ? u8[i] / t8 : 0, un = (r.resto * parte) / P.G[c].f, uu = K.suma(W, W.C[c].u, a8, W.corte), pr = uu ? K.suma(W, W.C[c].q, a8, W.corte) / uu : 0; o.F = (R.act ? o.v[R.y0] : 0) + (s === 'q' ? un * pr : un); }
-      const z = R.ant ? o.v[R.ant.y] : 0, ah = R.conF ? o.F : R.act ? o.v[R.y0] : 0; o.var = z ? (porDia() ? ah / R.dias / (z / R.ant.hay) : ah / z) - 1 : null; o.t = Object.values(o.v).reduce((a, b) => a + b, 0) + (o.F || 0);
+      const z = R.ant ? o.v[R.ant.y] : 0, ah = R.conF ? o.F : R.act ? o.v[R.y0] : 0; o.var = z && !sinBase() ? (porDia() ? ah / R.dias / (z / R.ant.hay) : ah / z) - 1 : null; o.t = Object.values(o.v).reduce((a, b) => a + b, 0) + (o.F || 0);
       return o;
     }).filter((o) => o.t > 0).sort((a, b) => b.t - a.t);
   }
@@ -122,8 +124,8 @@
     const s = (f) => R.filas.reduce((t, r) => t + (f(r) || 0), 0), k = (t, b, x) => `<div class="kpi"><small>${t}</small><b>${b}</b><div class="gr" style="font-size:12px">${x}</div></div>`, Q = (v) => 'Q' + n0(v);
     const ta = R.ant ? s((r) => r.q[R.ant.y]) : null, v = R.act ? s((r) => r.q[R.y0]) : 0, F = R.conF ? v + s((r) => r.resto * r.precio) : v;
     const sin = R.filas.filter((r) => r.sinQQ && r.peso > 0), ps = sin.reduce((t, r) => t + (R.conF ? r.F * r.precio : r.q[R.y0] || 0), 0);
-    const vt = ta ? (porDia() ? F / R.dias / (ta / R.ant.hay) : F / ta) - 1 : null;
-    return `<div class="kpis">${R.conF ? k('Forecast ' + R.y0, Q(F), `${pct(vt)} contra ${R.y0 - 1}`) : ''}${R.act ? k(R.conF ? 'Ya vendido' : 'Vendido ' + R.y0, Q(v), R.conF ? `${R.act.hay} días, al ${dm(K.aF(R.W.corte))}` : `${pct(vt)} contra ${R.y0 - 1}`) : ''}${R.ant ? k('Vendido ' + (R.y0 - 1), Q(ta), `${R.ant.hay} días de venta`) : ''}${k('Días de venta', n0(R.dias), R.conF ? `${R.dF} por venir` : 'en el período')}${k(R.conF ? 'QQ que necesitas' : 'QQ equivalentes', n1(s((r) => r.qq)), R.conF ? `entre ${n1(s((r) => r.qqMin))} y ${n1(s((r) => r.qqMax))}` : 'de lo vendido')}</div>
+    const vt = ta && !sinBase() ? (porDia() ? F / R.dias / (ta / R.ant.hay) : F / ta) - 1 : null;
+    return `<div class="kpis">${R.conF ? k('Forecast ' + R.y0, Q(F), `${pct(vt)} contra ${R.y0 - 1}`) : ''}${R.act ? k(R.conF ? 'Ya vendido' : 'Vendido ' + R.y0, sinBase() ? '—' : Q(v), R.conF ? `${R.act.hay} días, al ${dm(K.aF(R.W.corte))}` : `${pct(vt)} contra ${R.y0 - 1}`) : ''}${R.ant ? k('Vendido ' + (R.y0 - 1), Q(ta), `${R.ant.hay} días de venta`) : ''}${k('Días de venta', n0(R.dias), R.conF ? `${R.dF} por venir` : 'en el período')}${k(R.conF ? 'QQ que necesitas' : 'QQ equivalentes', sinBase() ? '—' : n1(s((r) => r.qq)), R.conF ? `entre ${n1(s((r) => r.qqMin))} y ${n1(s((r) => r.qqMax))}` : 'de lo vendido')}</div>
       ${sin.length ? `<p class="sub" style="margin:0 0 10px"><span class="warn">Los QQ no incluyen ${sin.length} productos sin rendimiento</span> (${F ? Math.round((ps / F) * 100) : 0}% de la venta en quetzales): ${sin.slice(0, 8).map((r) => esc(r.m)).join(', ')}${sin.length > 8 ? '…' : ''}. Agrégalos en DB › Rendimientos y entran solos.</p>` : ''}`;
   }
 
