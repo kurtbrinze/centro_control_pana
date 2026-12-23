@@ -10,6 +10,7 @@
      temporada = cuánto se movió ese mismo período contra sus 8 semanas de referencia, mediana de 3 años.
      combinado = promedio de «ritmo» y «ritmo × temporada»; en diciembre, sólo «ritmo × temporada».
    Mínimo y máximo: ± el error que ese mismo cálculo tuvo con el producto en los 12 períodos parecidos de atrás.
+   Total: suma del forecast de Despacho y el de Bodega.
    MG4 y MGN no salen de tendencia: se toma lo programado en Temporadas. */
 (function (raiz) {
   'use strict';
@@ -121,12 +122,17 @@
     });
     return { total, dia, ritmo: B.media };
   }
+  /** Total de una clave = forecast de Despacho + forecast de Bodega (cada área con su propio ritmo y temporada). */
+  function pronSuma(partes, fin, a, b) {
+    const ps = partes.map(([V, s]) => pronostico(V, s, fin, a, b)); if (!ps.some(Boolean)) return null;
+    const o = { total: 0, dia: {}, ritmo: 0, partes: ps }; ps.forEach((p) => { if (!p) return; o.total += p.total; o.ritmo += p.ritmo; Object.entries(p.dia).forEach(([n, v]) => { o.dia[n] = (o.dia[n] || 0) + v; }); }); return o;
+  }
   /** Error propio del producto: el mismo cálculo repetido en 12 períodos pasados. */
-  function errorDe(V, s, a, b) {
+  function errorDe(V, s, a, b, partes) {
     const lead = Math.min(60, Math.max(0, a - V.corte - 1)), largo = Math.min(62, b - a + 1), es = [];
     for (let j = 1; j <= 12; j++) {
       const fin = V.corte - lead - largo - 28 * (j - 1), x = fin + 1 + lead, y = x + largo - 1; if (y > V.corte || fin - 420 < V.P.n0) continue;
-      const p = pronostico(V, s, fin, x, y); if (!p) continue; let r = 0, f = 0, h = 0, c = 0;
+      const p = partes ? pronSuma(partes, fin, x, y) : pronostico(V, s, fin, x, y); if (!p) continue; let r = 0, f = 0, h = 0, c = 0;
       for (let n = x; n <= y; n++) { if (cerrado(n)) continue; h++; const i = n - V.P.n0; if (V.ok[i] !== 1) continue; c++; r += s[i]; f += p.dia[n] || 0; }
       if (h && c / h > 0.6 && r > 0) es.push(Math.abs(f - r) / r);
     }
@@ -134,5 +140,5 @@
     return Math.min(0.6, Math.max(0.03, es.reduce((q, z) => q + z, 0) / es.length));
   }
 
-  raiz.VentasCalc = { aN, aF, dow, cerrado, enAnio, agrupar, piezasQQ, preparar, vista, suma, diasDe, lista, pronostico, errorDe, porDia, mediana };
+  raiz.VentasCalc = { aN, aF, dow, cerrado, enAnio, agrupar, piezasQQ, preparar, vista, suma, diasDe, lista, pronostico, pronSuma, errorDe, porDia, mediana };
 })(typeof window !== 'undefined' ? window : globalThis);

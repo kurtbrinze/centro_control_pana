@@ -17,7 +17,7 @@
   if (!Array.isArray(U.sel)) U.sel = [];
   if (!U.desde || !U.hasta) [U.desde, U.hasta] = mes(0);
   const guarda = () => { const { q, ...x } = U; pon('td.ventas', x); };
-  const AREAS = [['T', 'Total'], ['e', 'Despacho'], ['d', 'Bodega']];
+  const AREAS = [['T', 'Total'], ['e', 'Despacho'], ['d', 'Bodega'], ['x', 'Despacho y Bodega']];
   const TEMP = new Set(['MG4', 'MGN']);          // se planean por cadena, no por tendencia
   let P = null, desc = {}, vistas = {}, cargando = null, error = '', R = null;
 
@@ -41,7 +41,7 @@
   }
 
   function calcular() {
-    const W = vista(U.area), a = K.aN(U.desde), b = K.aN(U.hasta), y0 = +U.desde.slice(0, 4), dy = +U.hasta.slice(0, 4) - y0;
+    const esT = U.area === 'T' || U.area === 'x', W = vista(esT ? 'T' : U.area), VA = { e: vista('e'), d: vista('d') }, a = K.aN(U.desde), b = K.aN(U.hasta), y0 = +U.desde.slice(0, 4), dy = +U.hasta.slice(0, 4) - y0;
     const conF = b > W.corte, fa = Math.max(a, W.corte + 1), anios = [];
     for (let y = Math.max(2021, y0 - 5); y <= y0; y++) {
       const i = K.aN(K.enAnio(U.desde, y)), j = K.aN(K.enAnio(U.hasta, y + dy)); if (j < P.n0 || i > W.corte) continue;
@@ -57,12 +57,30 @@
       r.precio = u8 > 0 ? q8 / u8 : ant && r.u[ant.y] ? r.q[ant.y] / r.u[ant.y] : 0;
       if (conF) {
         r.aj = +aj[M.m] || 0; const v = act ? r.u[y0] : 0, k = 1 + r.aj / 100; let f = 0, e = 0;
-        if (TEMP.has(M.m)) { f = programado(M.m, fa, b); r.de = 'temp'; if (!f) { f = K.suma(W, M.u, K.aN(K.enAnio(K.aF(fa), +K.aF(fa).slice(0, 4) - 1)), K.aN(K.enAnio(U.hasta, y0 + dy - 1))); r.de = 'ant'; } }
-        else { const p = K.pronostico(W, M.u, W.corte, fa, b); if (p) { f = p.total; r.diaF = p.dia; e = K.errorDe(W, M.u, fa, b); r.err = e; if (e == null) e = 0.4; } }
+        const PA = esT ? ['e', 'd'].filter((z) => VA[z].M[M.m]).map((z) => [VA[z], VA[z].M[M.m].u, z]) : null, por = {};
+        if (TEMP.has(M.m)) {
+          const i1 = K.aN(K.enAnio(K.aF(fa), +K.aF(fa).slice(0, 4) - 1)), j1 = K.aN(K.enAnio(U.hasta, y0 + dy - 1)), de1 = (z, i, j) => (VA[z].M[M.m] ? K.suma(VA[z], VA[z].M[M.m].u, i, j) : 0);
+          const prog = programado(M.m, fa, b); r.de = prog ? 'temp' : 'ant';
+          // El programa de Temporadas no dice el área: se reparte como salió el año pasado (el período, o los 60 días antes).
+          let ve = de1('e', i1, j1), vd = de1('d', i1, j1); if (prog && !(ve + vd > 0)) { ve = de1('e', i1 - 60, j1); vd = de1('d', i1 - 60, j1); }
+          por.e = prog ? (ve + vd > 0 ? (prog * ve) / (ve + vd) : 0) : ve; por.d = prog ? prog - por.e : vd; f = esT ? por.e + por.d : por[U.area];
+        } else {
+          const p = PA ? K.pronSuma(PA, W.corte, fa, b) : K.pronostico(W, M.u, W.corte, fa, b);
+          if (p) { f = p.total; r.diaF = p.dia; if (PA) PA.forEach((z, n) => { por[z[2]] = p.partes[n] ? p.partes[n].total : 0; }); e = K.errorDe(W, M.u, fa, b, PA); r.err = e; if (e == null) e = 0.4; }
+        }
+        if (esT) { // cada área con su propio precio; el del total sale de los dos
+          const px = {}; r.ar = {}; ['e', 'd'].forEach((z) => { const Z = VA[z].M[M.m], u = Z ? K.suma(W, Z.u, W.corte - 55, W.corte) : 0; px[z] = u > 0 ? K.suma(W, Z.q, W.corte - 55, W.corte) / u : r.precio; r.ar[z] = { resto: (por[z] || 0) * k, precio: px[z] }; });
+          if (f > 0) r.precio = ((por.e || 0) * px.e + (por.d || 0) * px.d) / f;
+        }
         f *= k; r.resto = f; r.F = v + f; r.min = v + f * (1 - e); r.max = v + f * (1 + e); r.k = k;
       }
       const rq = fila(M.m), pq = K.piezasQQ(rq), pz = P.G[M.m] ? P.G[M.m].pz : 1, qq = (u) => (pq ? Math.ceil(((u * pz) / pq) * 2 - 1e-9) / 2 : null);
       r.base = conF ? r.F : act && !act.corto ? r.u[y0] : 0; r.sinQQ = !pq && !M.otros; r.qq = qq(conF ? r.resto : r.base); if (conF) { r.qqMin = qq(r.resto - (r.F - r.min)); r.qqMax = qq(r.resto + (r.max - r.F)); }
+      if (esT) { // Despacho y Bodega: lo vendido por año, el forecast y los QQ de cada una (los QQ suman el total)
+        r.ar = r.ar || { e: { resto: 0, precio: 0 }, d: { resto: 0, precio: 0 } };
+        ['e', 'd'].forEach((z) => { const Z = VA[z].M[M.m], o = r.ar[z]; o.u = {}; o.q = {}; anios.forEach((x) => { o.u[x.y] = Z ? K.suma(W, Z.u, x.i, x.j) : 0; o.q[x.y] = Z ? K.suma(W, Z.q, x.i, x.j) : 0; }); });
+        if (r.qq != null) { const g = (o) => (conF ? o.resto : o.u[y0] || 0), t = g(r.ar.e) + g(r.ar.d); r.ar.e.qq = t > 0 ? Math.min(r.qq, Math.round(((r.qq * g(r.ar.e)) / t) * 2) / 2) : 0; r.ar.d.qq = r.qq - r.ar.e.qq; }
+      }
       r.peso = Math.max((conF ? r.F : 0) * r.precio, act ? r.q[y0] : 0, ant ? r.q[ant.y] : 0);
       return r;
     }).filter((r) => r.peso > 0 || Object.values(r.q).some((x) => x > 0)).sort((x, z) => (x.otros ? 1 : 0) - (z.otros ? 1 : 0) || z.peso - x.peso);
@@ -87,10 +105,12 @@
   const etqArea = () => AREAS.find((x) => x[0] === U.area)[1];
   const titulo = () => `Ventas ${dm(U.desde)} al ${dm(U.hasta)} · ${etqArea()}`;
 
+  /* Despacho de febrero 2025: el sistema sólo entrega una parte (el 1/FEB da 46 mil y ya había 90 mil), por eso no está cargado. */
+  const sinCrudo = (x) => x.faltan.every((n) => n >= K.aN('2025-02-03') && n <= K.aN('2025-02-28') && P.hay.d[n - P.n0] > 0);
   function avisos() {
     const o = [], tr = (l) => l.map(([x, y]) => (x === y ? dm(x) : dm(x) + ' al ' + dm(y))).join(', ');
-    R.anios.forEach((x) => { if (!x.faltan.length) return; const por = U.area === 'T' ? ['e', 'd'] : [U.area], n = por.filter((k) => x.faltan.some((z) => !(P.hay[k][z - P.n0] > 0))).map((k) => (k === 'e' ? 'Despacho' : 'Bodega')); o.push(`<b>${x.y}:</b> sin ventas de ${n.join(' ni ')} ${tr(K.lista(x.faltan))}`); });
-    return o.length ? `<p class="aviso">${o.join(' · ')}. ${porDia() && !U.prom ? 'Por eso la variación compara el promedio por día de venta.' : ''} Si tienes el crudo, complétalo en Documentos › Historial de ventas.</p>` : '';
+    R.anios.forEach((x) => { if (!x.faltan.length) return; const por = U.area === 'T' || U.area === 'x' ? ['e', 'd'] : [U.area], n = por.filter((k) => x.faltan.some((z) => !(P.hay[k][z - P.n0] > 0))).map((k) => (k === 'e' ? 'Despacho' : 'Bodega')); o.push(`<b>${x.y}:</b> sin ventas de ${n.join(' ni ')} ${tr(K.lista(x.faltan))}${sinCrudo(x) ? ' (el sistema no entrega ese mes completo)' : ''}`); });
+    return o.length ? `<p class="aviso">${o.join(' · ')}. ${porDia() && !U.prom ? 'Por eso la variación compara el promedio por día de venta.' : ''}${R.anios.some((x) => x.faltan.length && !sinCrudo(x)) ? ' Si tienes el crudo, complétalo en Documentos › Historial de ventas.' : ''}</p>` : '';
   }
   /* Productos marcados (varios a la vez). «Ver sólo estos» deja tabla, tarjetas y totales con ellos. */
   const marcado = (m) => U.sel.includes(m);
@@ -107,7 +127,20 @@
       <div class="chips">${E.map((r) => `<button type="button" class="chip on" data-vq="${esc(r.m)}" title="Quitar ${esc(nomCorto(r.m))}">${esc(nomCorto(r.m))} ×</button>`).join('')}</div>
       <div class="fila" style="gap:8px;margin-left:auto;flex-wrap:nowrap"><button type="button" class="btn sec mini" id="vtSolo"${n ? '' : ' disabled'} aria-pressed="${!!(U.solo && n)}">${U.solo && n ? 'Ver todos los productos' : 'Ver sólo estos'}</button><button type="button" class="btn mini" id="vtJuntos"${n > 1 ? '' : ' disabled'}>Gráfica juntos</button><button type="button" class="btn sec mini" id="vtLimpia"${n ? '' : ' disabled'}>Quitar marcas</button></div></div>`;
   }
+  /* Despacho | Bodega | Total lado a lado: año anterior, forecast (o el año), variación y QQ. */
+  function tablaAreas() {
+    const L = filtradas(), todas = L.length > 0 && L.every((r) => marcado(r.m)), q = U.med === 'q', ya = R.ant && R.ant.y, aj = R.conF, GR = [['e', 'Despacho'], ['d', 'Bodega'], ['t', 'Total']];
+    const de = (r, z) => (z === 't' ? r : r.ar[z]), va = (r, z) => { const o = de(r, z); return ya ? (q ? o.q : o.u)[ya] || 0 : null; };
+    const vh = (r, z) => { const o = de(r, z), s = q ? o.q : o.u; if (!aj) return sinBase() ? null : s[R.y0] || 0; return (R.act ? s[R.y0] || 0 : 0) + o.resto * (q ? o.precio : 1); };
+    const pa = (v) => (v == null ? null : U.prom ? v / R.ant.hay : v), ph = (v) => (v == null ? null : U.prom ? v / R.dias : v), vr = (h, x) => (h == null || !x ? null : porDia() ? h / R.dias / (x / R.ant.hay) - 1 : h / x - 1);
+    const qz = (r, z) => (r.sinQQ || r.otros ? null : z === 't' ? r.qq : r.ar[z].qq), nh = aj ? 'Forecast' : R.y0, s = (f) => L.reduce((t, r) => t + (f(r) || 0), 0);
+    const cab = `<th class="ck"><input type="checkbox" id="vtTodas"${todas ? ' checked' : ''} aria-label="Marcar todos los productos de la lista" title="Marcar todos los de la lista"></th><th>Clave</th><th>Producto</th>${GR.map(([z, t]) => `${ya ? `<th class="r ga">${t} ${ya}</th>` : ''}<th class="r">${nh} ${t}</th>${ya ? '<th class="r">Var.</th>' : ''}`).join('')}${aj ? '<th class="r">Ajuste %</th>' : ''}${GR.map(([z, t]) => `<th class="r${z === 'e' ? ' ga' : ''}">QQ ${t}</th>`).join('')}`;
+    const f1 = (r) => `<tr${marcado(r.m) ? ' class="mk"' : ''}><td class="ck"><input type="checkbox" data-vm="${esc(r.m)}"${marcado(r.m) ? ' checked' : ''} aria-label="Marcar ${esc(nomCorto(r.m))}"></td><td><a href="#" class="lk" data-vg="${esc(r.m)}" title="Ver gráfica"><b>${esc(nomCorto(r.m))}</b></a></td><td class="gr">${esc(r.otros ? 'Bolsas, cajas y otros' : nombre(r.m) || nombre(r.cods[0]))}${r.de === 'temp' ? ' <span class="pill" title="Sale de lo programado en Temporadas, repartido entre áreas como el año pasado">Temporadas</span>' : r.de === 'ant' ? ` <span class="pill a" title="Sin programa en Temporadas: igual que el año pasado">como ${R.y0 - 1}</span>` : ''}</td>${GR.map(([z]) => { const h = vh(r, z), x = va(r, z); return `${ya ? `<td class="r ga">${num(pa(x))}</td>` : ''}<td class="r b">${num(ph(h))}</td>${ya ? `<td class="r">${pct(vr(h, x))}</td>` : ''}`; }).join('')}${aj ? `<td class="r"><input class="num aj" inputmode="decimal" data-aj="${esc(r.m)}" value="${r.aj || 0}" aria-label="Ajuste ${esc(r.m)}"></td>` : ''}${GR.map(([z]) => `<td class="r${z === 'e' ? ' ga' : ''}${z === 't' ? ' b' : ''}">${r.otros ? '' : r.sinQQ ? '<span class="warn" title="Sin rendimiento en DB › Rendimientos">—</span>' : n1(qz(r, z))}</td>`).join('')}</tr>`;
+    const tot = `<tr class="tot"><td class="ck"></td><td>TOTAL</td><td>${q ? '' : 'Las unidades no se suman entre productos'}</td>${GR.map(([z]) => { const x = q && ya ? s((r) => va(r, z)) : null, h = q && !sinBase() ? s((r) => vh(r, z)) : null; return `${ya ? `<td class="r ga">${q ? num(pa(x)) : ''}</td>` : ''}<td class="r">${q ? num(ph(h)) : ''}</td>${ya ? `<td class="r">${q ? pct(vr(h, x)) : ''}</td>` : ''}`; }).join('')}${aj ? '<td></td>' : ''}${GR.map(([z]) => `<td class="r${z === 'e' ? ' ga' : ''}">${n1(s((r) => qz(r, z)))}</td>`).join('')}</tr>`;
+    return `<div class="tbox" style="max-height:none"><table class="tb" id="vtTabla"><thead><tr>${cab}</tr></thead><tbody>${L.map(f1).join('')}</tbody><tfoot>${tot}</tfoot></table></div>`;
+  }
   function tabla() {
+    if (U.area === 'x') return tablaAreas();
     const X = R.anios, aj = R.conF, L = filtradas(), todas = L.length > 0 && L.every((r) => marcado(r.m));
     const cab = `<th class="ck"><input type="checkbox" id="vtTodas"${todas ? ' checked' : ''} aria-label="Marcar todos los productos de la lista" title="Marcar todos los de la lista"></th><th>Clave</th><th>Producto</th>${X.map((x) => `<th class="r">${x.y}${x.parcial ? ' al ' + dm(K.aF(R.W.corte)) : ''}${x.faltan.length ? ' ⚠' : ''}</th>`).join('')}${aj ? `<th class="r">Forecast ${R.y0}</th><th class="r">Mínimo</th><th class="r">Máximo</th><th class="r">Ajuste %</th>` : ''}<th class="r">Var. vs ${R.y0 - 1}</th><th class="r">${aj && R.act ? 'QQ por venir' : 'QQ'}</th>${aj ? '<th class="r">QQ mín–máx</th>' : ''}`;
     const f1 = (r) => {
@@ -140,7 +173,7 @@
     const ta = R.ant ? s((r) => r.q[R.ant.y]) : null, v = R.act ? s((r) => r.q[R.y0]) : 0, F = R.conF ? v + s((r) => r.resto * r.precio) : v;
     const sin = B.filter((r) => r.sinQQ && r.peso > 0), ps = sin.reduce((t, r) => t + (R.conF ? r.F * r.precio : r.q[R.y0] || 0), 0);
     const vt = ta && !sinBase() ? (porDia() ? F / R.dias / (ta / R.ant.hay) : F / ta) - 1 : null;
-    return `<div class="kpis">${R.conF ? k('Forecast ' + R.y0, Q(F), `${pct(vt)} contra ${R.y0 - 1}`) : ''}${R.act ? k(R.conF ? 'Ya vendido' : 'Vendido ' + R.y0, sinBase() ? '—' : Q(v), R.conF ? `${R.act.hay} días, al ${dm(K.aF(R.W.corte))}` : `${pct(vt)} contra ${R.y0 - 1}`) : ''}${R.ant ? k('Vendido ' + (R.y0 - 1), Q(ta), `${R.ant.hay} días de venta`) : ''}${k('Días de venta', n0(R.dias), R.conF ? `${R.dF} por venir` : 'en el período')}${k(R.conF ? 'QQ que necesitas' : 'QQ equivalentes', sinBase() ? '—' : n1(s((r) => r.qq)), R.conF ? `entre ${n1(s((r) => r.qqMin))} y ${n1(s((r) => r.qqMax))}${R.act ? ' · del ' + dm(K.aF(R.fa)) + ' en adelante' : ''}` : 'de lo vendido')}</div>
+    return `<div class="kpis">${R.conF ? k('Forecast ' + R.y0, Q(F), `${pct(vt)} contra ${R.y0 - 1}`) : ''}${R.act ? k(R.conF ? 'Ya vendido' : 'Vendido ' + R.y0, sinBase() ? '—' : Q(v), R.conF ? `${R.act.hay} días, al ${dm(K.aF(R.W.corte))}` : `${pct(vt)} contra ${R.y0 - 1}`) : ''}${R.ant ? k('Vendido ' + (R.y0 - 1), Q(ta), `${R.ant.hay} días de venta`) : ''}${R.conF && B[0] && B[0].ar ? [['e', 'Despacho'], ['d', 'Bodega']].map(([z, t]) => k('Forecast ' + t, Q(s((r) => (R.act ? r.ar[z].q[R.y0] : 0) + r.ar[z].resto * r.ar[z].precio)), n1(s((r) => (r.sinQQ || r.otros ? 0 : r.ar[z].qq))) + ' QQ')).join('') : ''}${k('Días de venta', n0(R.dias), R.conF ? `${R.dF} por venir` : 'en el período')}${k(R.conF ? 'QQ que necesitas' : 'QQ equivalentes', sinBase() ? '—' : n1(s((r) => r.qq)), R.conF ? `entre ${n1(s((r) => r.qqMin))} y ${n1(s((r) => r.qqMax))}${R.act ? ' · del ' + dm(K.aF(R.fa)) + ' en adelante' : ''}` : 'de lo vendido')}</div>
       ${sin.length ? `<p class="sub" style="margin:0 0 10px"><span class="warn">Los QQ no incluyen ${sin.length} productos sin rendimiento</span> (${F ? Math.round((ps / F) * 100) : 0}% de la venta en quetzales): ${sin.slice(0, 8).map((r) => esc(r.m)).join(', ')}${sin.length > 8 ? '…' : ''}. Agrégalos en DB › Rendimientos y entran solos.</p>` : ''}`;
   }
 
@@ -164,7 +197,7 @@
       <div class="fila" style="gap:14px;align-items:flex-end">
         <label class="campo">Desde<input type="date" id="vtDesde" value="${U.desde}" style="width:150px"></label><label class="campo">Hasta<input type="date" id="vtHasta" value="${U.hasta}" style="width:150px"></label>
         <div class="chips">${ATAJOS.map(([k, t]) => { const [x, y] = atajo(k); return `<button type="button" class="btn sec mini" data-vat="${k}"${x === U.desde && y === U.hasta ? ' style="border-color:var(--rz-act-ind,#E5E7EB)"' : ''}>${t}</button>`; }).join('')}</div></div>
-      <div class="fila" style="gap:12px;margin-top:12px">${seg('area', AREAS)}${seg('med', [['u', 'Unidades'], ['q', 'Quetzales']])}${seg('prom', [['false', 'Total del período'], ['true', 'Promedio por día de venta']])}${seg('det', [['false', 'Clave madre'], ['true', 'Con presentaciones']])}<input class="tx" id="vtBusca" placeholder="Buscar: S19, 10HR3, pastel…" title="Puedes buscar varios separados por coma" value="${esc(U.q)}" style="width:210px"></div></div>
+      <div class="fila" style="gap:12px;margin-top:12px">${seg('area', AREAS)}${seg('med', [['u', 'Unidades'], ['q', 'Quetzales']])}${seg('prom', [['false', 'Total del período'], ['true', 'Promedio por día de venta']])}${seg('det', [['false', 'Clave madre'], ['true', 'Con presentaciones']]).replace(/<button /g, U.area === 'x' ? '<button disabled title="En esta vista se ve por clave madre" ' : '<button ')}<input class="tx" id="vtBusca" placeholder="Buscar: S19, 10HR3, pastel…" title="Puedes buscar varios separados por coma" value="${esc(U.q)}" style="width:210px"></div></div>
       ${barra()}${avisos()}${kpis()}
       <div class="card" id="vtCard"><div class="fila" style="justify-content:space-between;flex-wrap:nowrap"><div><h2>${esc(titulo())}${visibles() !== R.filas && visibles().length !== R.filas.length ? ` · ${visibles().length} productos` : ''}</h2><p class="sub">${U.med === 'q' ? 'En quetzales' : 'En unidades'}${U.prom ? ', promedio por día de venta' : ''}. Mismas fechas de cada año. ${R.conF ? 'El forecast suma lo ya vendido más lo que falta; el mínimo y el máximo salen de cuánto ha fallado este cálculo con cada producto.' : ''} Toca una clave para ver su gráfica.</p></div>
         <button type="button" class="btn sec mini ico" id="vtImg" title="Compartir como imagen" aria-label="Compartir la tabla como imagen">${ICO}</button></div>${tabla()}
